@@ -50,9 +50,10 @@ async function tap(label) {
       await page.mouse.click(at.x, at.y);
       return wait(400);
     }
-    if (at) {
+    // What is far below the screen is not built yet: after a moment for loading, look further down.
+    if (at || i > 7) {
       await page.mouse.move(195, 400);
-      await page.mouse.wheel({ deltaY: Math.max(-400, Math.min(400, at.y - 420)) });
+      await page.mouse.wheel({ deltaY: at ? Math.max(-400, Math.min(400, at.y - 420)) : 300 });
     }
     await wait(250);
   }

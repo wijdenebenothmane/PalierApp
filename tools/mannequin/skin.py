@@ -192,6 +192,20 @@ def _fit(points, weights, moves, cost, most=9, loyal=1e-5):
     return all_
 
 
+def _both(points, weights, names, flip, moves):
+    """[_fit] for points that both halves share."""
+    left, right = np.flatnonzero(flip > np.arange(len(names))), flip[flip > np.arange(len(names))]
+    both, joined, cost = weights.copy(), moves.copy(), np.ones(len(names))
+    both[:, left] += both[:, right]
+    both[:, right] = 0
+    joined[:, left] = (moves[:, left] + moves[:, right]) / 2
+    cost[left] = 2
+    both = _fit(points, both, joined, cost)
+    both[:, left] /= 2
+    both[:, right] = both[:, left]
+    return both
+
+
 def four(points, weights, middle, columns, moves):
     """The four joints of each point, and their weights. [moves]: matrices of all joints in many poses, to choose the best four by."""
     names = [str(c) for c in columns]
@@ -200,16 +214,8 @@ def four(points, weights, middle, columns, moves):
     for part in np.array_split(np.flatnonzero(~middle), 12):
         out[part] = _fit(points[part], weights[part], moves, np.ones(len(names)))
     # On the middle line left and right count the same, or the two halves would part.
-    left, right = np.flatnonzero(flip > np.arange(len(names))), flip[flip > np.arange(len(names))]
-    both, joined, cost = weights[middle].copy(), moves.copy(), np.ones(len(names))
-    both[:, left] += both[:, right]
-    both[:, right] = 0
-    joined[:, left] = (moves[:, left] + moves[:, right]) / 2
-    cost[left] = 2
-    both = _fit(points[middle], both, joined, cost)
-    both[:, left] /= 2
-    both[:, right] = both[:, left]
-    out[middle] = both
+    if middle.any():
+        out[middle] = _both(points[middle], weights[middle], names, flip, moves)
     order = np.argsort(-out, 1, kind="stable")[:, :4]
     top = np.take_along_axis(out, order, 1)
     return order, top / top.sum(1, keepdims=True)

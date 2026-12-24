@@ -2,7 +2,9 @@
 // node tools/e2e/guide.mjs [folder for screenshots]
 // With SOFTWARE=1 the browser has no graphics chip: the guide must fall back to the simpler mannequin, or at least keep working.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import puppeteer from 'puppeteer-core';
 
 const APP = process.env.APP_URL ?? 'http://localhost:5180';
@@ -82,17 +84,21 @@ async function tap(label) {
   await fail(`No button "${label}"`);
 }
 const picture = async (a) => Buffer.from(await page.screenshot({ clip: { x: a.left, y: a.top, width: a.width, height: a.height } })).toString('base64');
-// How much of a part of the screen has the warm colour of skin: the usual figure is grey, the fighter of the anime mode is not.
-const warm = async (a) => page.evaluate(async (data) => {
+// How much of a part of the screen has the warm colour of skin: the usual figure is grey, the fighter of the anime mode is not. And how much is
+// green, as the figure is that this test brings.
+const looks = async (a) => page.evaluate(async (data) => {
   const image = new Image();
   image.src = `data:image/png;base64,${data}`;
   await image.decode();
   const canvas = new OffscreenCanvas(image.width, image.height), pen = canvas.getContext('2d');
   pen.drawImage(image, 0, 0);
   const { data: p } = pen.getImageData(0, 0, image.width, image.height);
-  let n = 0;
-  for (let i = 0; i < p.length; i += 4) if (p[i] > 110 && p[i] - p[i + 2] > 45 && p[i + 1] > p[i] * 0.55 && p[i + 1] < p[i] * 0.85) n++; // not the red or yellow plates
-  return n / (p.length / 4);
+  let warm = 0, green = 0;
+  for (let i = 0; i < p.length; i += 4) {
+    if (p[i] > 110 && p[i] - p[i + 2] > 45 && p[i + 1] > p[i] * 0.55 && p[i + 1] < p[i] * 0.85) warm++; // not the red or yellow plates
+    if (p[i + 1] > p[i] + 50 && p[i + 1] > p[i + 2] + 50) green++;
+  }
+  return { warm: warm / (p.length / 4), green: green / (p.length / 4) };
 }, await picture(a));
 const shot = (name) => out && page.screenshot({ path: `${out}/guide-${name}.png` });
 let passed = 0;
@@ -156,7 +162,7 @@ try {
       const becomes = async (yes) => {
         let share;
         for (let i = 0; i < 150; i++) {
-          share = await warm(scene);
+          share = (await looks(scene)).warm;
           if (yes ? share > 0.03 : share < 0.01) return share;
           await wait(200);
         }
@@ -233,13 +239,14 @@ try {
     await shot('exercise-page');
   });
 
+  // Starts the app again on another page.
+  const open = async (path) => {
+    await page.goto(`${APP}${path}`, { waitUntil: 'networkidle0' });
+    await page.waitForSelector('flt-semantics-placeholder', { timeout: 30000 });
+    await page.evaluate(() => document.querySelector('flt-semantics-placeholder').click());
+    await wait(900);
+  };
   await step('anime mode from the profile is still on after a restart, and can be turned off again', async () => {
-    const open = async (path) => {
-      await page.goto(`${APP}${path}`, { waitUntil: 'networkidle0' });
-      await page.waitForSelector('flt-semantics-placeholder', { timeout: 30000 });
-      await page.evaluate(() => document.querySelector('flt-semantics-placeholder').click());
-      await wait(900);
-    };
     await open('/profile');
     await tap('Anime mode');
     await shot('profile');
@@ -258,6 +265,67 @@ try {
     await wait(1200);
     assert.ok(pictures.size >= 5 && animePictures.size === 0, `${animePictures.size} anime and ${pictures.size} usual pictures`);
   });
+
+  if (!software) {
+    await step("a figure of one's own comes from a file, stays on this device, and leaves again", async () => {
+      // What tools/mannequin/own_figure.py writes. This one is Azren, but in the colours of his map of muscles, mostly green.
+      const from = (name) => readFileSync(new URL(`../../app/assets/figure/anime/${name}`, import.meta.url));
+      const files = { 'figure.bin': from('figure.bin'), 'colour.webp': from('muscles.webp'), 'skin.webp': from('skin.webp'), 'muscles.webp': from('muscles.webp') };
+      const text = Buffer.from(JSON.stringify({ name: 'Test fighter', credits: { author: 'Somebody', license: 'CC-BY-4.0' }, files: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, v.length])) }));
+      const size = Buffer.alloc(4);
+      size.writeUInt32LE(text.length);
+      const folder = mkdtempSync(join(tmpdir(), 'palier-')), good = join(folder, 'fighter.palier'), bad = join(folder, 'holiday.palier');
+      const choose = async (path) => {
+        // Clear of the edge, where messages appear.
+        await page.mouse.move(195, 400);
+        for (let i = 0; i < 20 && !((await find('Your own figure'))?.y < 700); i++) {
+          await page.mouse.wheel({ deltaY: 200 });
+          await wait(250);
+        }
+        const [chooser] = await Promise.all([page.waitForFileChooser({ timeout: 15000 }), tap('Your own figure')]);
+        await chooser.accept([path]);
+      };
+      const inGuide = async (is, what) => {
+        await open('/exercises');
+        await sees('Yours');
+        await tap('How to do it: Squat');
+        await sees('Getting set');
+        let look;
+        for (let i = 0; i < 200; i++) {
+          const at = await find('Squat shown in 3D');
+          if (at && !(await read()).includes('Loading the 3D view') && is(look = await looks(at))) return look;
+          await wait(200);
+        }
+        await fail(`${what}: ${JSON.stringify(look)}`);
+      };
+      try {
+        writeFileSync(good, Buffer.concat([Buffer.from('PLOF'), size, text, ...Object.values(files)]));
+        writeFileSync(bad, from('colour.webp'));
+        await open('/profile');
+        await choose(bad);
+        await sees('This is not a .palier figure');
+        await sees('This is not a .palier figure', false);
+        await choose(good);
+        await sees('Test fighter, by Somebody, CC-BY-4.0');
+        await shot('profile-own');
+        const look = await inGuide((l) => l.green > 0.02 && l.warm < 0.01, 'The own figure is not on stage');
+        console.log(`        ${(look.green * 100).toFixed(1)}% of the scene has its colours`);
+        await wait(700);
+        await shot('own');
+        await open('/profile');
+        await sees('Test fighter, by Somebody, CC-BY-4.0');
+        await tap('Remove');
+        await sees('Remove your figure?');
+        await tap('Remove');
+        await sees('Test fighter', false);
+        await inGuide((l) => l.warm > 0.03 && l.green < 0.01, 'Azren is not back');
+        await open('/profile');
+        await tap('Anime mode');
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+      }
+    });
+  }
 
   if (errors.size) throw new Error('The browser reported errors');
   console.log(`\n${passed} passed, no browser errors`);

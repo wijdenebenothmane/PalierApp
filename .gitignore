@@ -27,3 +27,7 @@ app/ios/Flutter/flutter_export_environment.sh
 # What tools/mannequin computes on the way to app/assets
 tools/mannequin/work/
 __pycache__/
+
+# Models people bring for their own figure: their licences rarely allow publishing them
+3D_Models/
+*.palier

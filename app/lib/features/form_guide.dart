@@ -11,6 +11,7 @@ import '../core/i18n.dart';
 import '../core/models.dart';
 import '../core/performer.dart';
 import '../core/store.dart';
+import '../moves/actor.dart';
 import '../moves/body.dart';
 import '../moves/figure.dart';
 import '../moves/lens.dart';
@@ -214,8 +215,9 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
   Theatre? _leaving;
   Timer? _left;
 
-  /// Which figure [_theatre] shows, and whether the other one is on its way.
-  bool _anime = Performer.instance.anime, _changing = false;
+  /// Whom [_theatre] shows, and whether somebody else is on the way.
+  Actor _actor = Performer.instance.actor;
+  bool _changing = false;
 
   /// The mannequin drawn without the graphics chip, where that one cannot be used.
   Stage? _stage;
@@ -238,7 +240,7 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
       if (!mounted) return theatre.dispose();
       _theatre = theatre;
       await _prepare();
-      if (_anime != Performer.instance.anime) unawaited(_recast());
+      if (_actor != Performer.instance.actor) unawaited(_recast());
     } catch (e) {
       debugPrint('3D without the graphics chip: $e');
       _theatre?.dispose();
@@ -250,29 +252,34 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
   }
 
   Future<Theatre> _cast() async {
-    final anime = _anime = Performer.instance.anime;
+    final actor = _actor = Performer.instance.actor;
     try {
-      return await studio.openStudio(anime: anime);
+      return await studio.openStudio(actor);
     } catch (e) {
-      if (!anime) rethrow;
-      // The usual figure is better than none.
+      if (actor == Actor.usual) rethrow;
       debugPrint('No anime mode: $e');
-      _anime = false;
+      if (e is OwnFigureGone) {
+        // The browser cleared it away: Azren stands in, and the profile says that there is none.
+        if (Performer.instance.own == actor) await Performer.instance.dismiss();
+        return _cast();
+      }
+      // The usual figure is better than none.
+      _actor = Actor.usual;
       unawaited(Performer.instance.set(anime: false));
-      return studio.openStudio();
+      return studio.openStudio(_actor);
     }
   }
 
   /// The other figure takes over, in the middle of the movement.
   Future<void> _recast() async {
-    if (_changing || !_prepared || _theatre == null || _anime == Performer.instance.anime) return;
+    if (_changing || !_prepared || _theatre == null || _actor == Performer.instance.actor) return;
     setState(() => _changing = true);
     Theatre? next;
     try {
       next = await _cast();
       final move = _move;
       final (shot, figure) = _film.now(_plates);
-      await next.prepare(shot, figure, _lens(const Size(400, 400)), move.glow);
+      await next.prepare(shot, figure, _lens(const Size(400, 400), next), move.glow);
       if (!mounted || _theatre == null || move != _move) return next.dispose();
       _finishLeaving();
       setState(() {
@@ -287,7 +294,7 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
       _changing = false;
       if (mounted) setState(() {});
     }
-    if (mounted && _anime != Performer.instance.anime) unawaited(_recast()); // switched back meanwhile
+    if (mounted && _actor != Performer.instance.actor) unawaited(_recast()); // switched back meanwhile
   }
 
   void _finishLeaving() {
@@ -317,11 +324,11 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
   Future<void> _prepare() async {
     final move = _move;
     final (shot, figure) = _film.now(_plates);
-    await _theatre?.prepare(shot, figure, _lens(const Size(400, 400)), move.glow);
+    await _theatre?.prepare(shot, figure, _lens(const Size(400, 400), _theatre), move.glow);
     if (mounted && _theatre != null && move == _move) setState(() => _prepared = true);
   }
 
-  Lens _lens(Size size) => Lens(_move.camera(yaw: _film.view, pitch: _film.pitch, aspect: size.width / size.height, wide: true, room: Performer.room(anime: _anime)), size);
+  Lens _lens(Size size, Theatre? theatre) => Lens(_move.camera(yaw: _film.view, pitch: _film.pitch, aspect: size.width / size.height, wide: true, room: theatre?.room(_move) ?? 1), size);
 
   @override
   void didChangeDependencies() {
@@ -658,7 +665,7 @@ class _ScenePainter extends CustomPainter {
   final Stage? stage;
   final List<double>? plates;
   final double ratio;
-  final Lens Function(Size) aim;
+  final Lens Function(Size, Theatre?) aim;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -670,7 +677,7 @@ class _ScenePainter extends CustomPainter {
 
     final move = film.move, flaw = film.mistake?.flaw;
     final (shot, figure) = film.now(plates);
-    final lens = aim(size), camera = lens.camera;
+    final lens = aim(size, theatre), camera = lens.camera;
     if (theatre case final theatre?) {
       theatre.paint(canvas, lens, ratio.clamp(1.6, 2.5), shot, figure, effort: move.effort(film.seconds, flaw));
     } else if (stage case final stage?) {

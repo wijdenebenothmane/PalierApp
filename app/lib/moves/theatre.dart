@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'body.dart';
 import 'figure.dart';
 import 'lens.dart';
+import 'move.dart';
 import 'stage.dart';
 
 /// Draws the mannequin and its equipment with the graphics chip. Behind an interface so that a browser fetches studio.dart, and the
@@ -15,6 +16,9 @@ abstract interface class Theatre {
 
   /// [effort] from 0 to 1 is how brightly the muscles at work shine.
   void paint(Canvas canvas, Lens lens, double ratio, Shot shot, Figure figure, {double effort = 1});
+
+  /// How much more room than the usual figure this one needs to stay in the picture of a movement.
+  double room(Move move);
 
   /// Asks to be painted again. When the graphics chip is behind, [paint] shows the picture before, or nothing at all.
   Listenable get again;

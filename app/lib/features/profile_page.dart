@@ -1,3 +1,4 @@
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -10,6 +11,7 @@ import '../core/models.dart';
 import '../core/performer.dart';
 import '../core/reminders/reminders.dart';
 import '../core/store.dart';
+import '../moves/actor.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 
@@ -23,7 +25,7 @@ class ProfilePage extends StatefulWidget {
 class _ProfilePageState extends State<ProfilePage> {
   late final _reminders = context.read<Reminders>();
   ReminderState? _state;
-  bool _busy = false;
+  bool _busy = false, _fetching = false;
 
   @override
   void initState() {
@@ -97,6 +99,36 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
+  /// A figure made from a 3D model of the user's own takes Azren's place.
+  Future<void> _bring() async {
+    try {
+      // Phones do not know this kind of file, so any may be chosen: its content shows what it is.
+      final file = await openFile();
+      if (file == null || !mounted) return;
+      setState(() => _fetching = true);
+      await Performer.instance.bring(await file.readAsBytes());
+      if (mounted) toast(context, t('Your figure shows the exercises now.', 'Votre personnage montre maintenant les exercices.'));
+    } on FormatException catch (e) {
+      debugPrint('Not a figure: $e');
+      if (mounted) toast(context, t('This is not a .palier figure, or the file is damaged.', "Ce n'est pas un personnage .palier, ou le fichier est abîmé."));
+    } catch (e) {
+      debugPrint('The figure was not kept: $e');
+      if (mounted) toast(context, t('The figure could not be kept on this device.', "Le personnage n'a pas pu être gardé sur cet appareil."));
+    } finally {
+      if (mounted) setState(() => _fetching = false);
+    }
+  }
+
+  Future<void> _dismiss() async {
+    if (await confirm(context, title: t('Remove your figure?', 'Retirer votre personnage ?'), text: t('Its file is deleted from this device, and Azren takes over again.', 'Son fichier est supprimé de cet appareil, et Azren reprend sa place.'), action: t('Remove', 'Retirer'))) await Performer.instance.dismiss();
+  }
+
+  /// Whom the model is by, as its licence asks.
+  static String _credit(OwnFigure own) => [
+        [own.name, if (own.author.isNotEmpty) t('by ${own.author}', 'par ${own.author}'), if (own.licence.isNotEmpty) own.licence].join(', '),
+        t('Adapted for this app, on this device only.', "Adapté pour cette app, sur cet appareil seulement."),
+      ].join('. ');
+
   @override
   Widget build(BuildContext context) {
     final c = context.c;
@@ -162,9 +194,28 @@ class _ProfilePageState extends State<ProfilePage> {
               listenable: Performer.instance,
               builder: (context, _) => line(
                 t('Anime mode', 'Mode anime'),
-                t('Azren, a very muscular anime fighter, shows the exercises', "Azren, un combattant d'anime très musclé, montre les exercices"),
+                switch (Performer.instance.own) {
+                  final own? => t('${own.name} in the 3D guide, Azren in the small pictures', '${own.name} dans le guide 3D, Azren dans les petites images'),
+                  _ => t('Azren, a very muscular anime fighter, shows the exercises', "Azren, un combattant d'anime très musclé, montre les exercices"),
+                },
                 Semantics(label: t('Anime mode', 'Mode anime'), child: Switch(value: Performer.instance.anime, onChanged: (on) => Performer.instance.set(anime: on))),
                 onTap: () => Performer.instance.set(anime: !Performer.instance.anime),
+              ),
+            ),
+            ListenableBuilder(
+              listenable: Performer.instance,
+              builder: (context, _) => line(
+                t('Your own figure', 'Votre propre personnage'),
+                switch (Performer.instance.own) {
+                  final own? => _credit(own),
+                  _ => t("Takes Azren's place in the 3D guide. Choose a .palier file: it stays on this device.", 'Prend la place d\'Azren dans le guide 3D. Choisissez un fichier .palier : il reste sur cet appareil.'),
+                },
+                _fetching
+                    ? const SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2))
+                    : Performer.instance.own == null
+                        ? chevron
+                        : IconButton(tooltip: t('Remove', 'Retirer'), onPressed: _dismiss, icon: const Icon(Icons.delete_outline)),
+                onTap: _fetching ? null : _bring,
               ),
             ),
             line(t('Change password', 'Changer de mot de passe'), null, chevron, onTap: _password),

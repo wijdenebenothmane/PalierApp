@@ -140,4 +140,14 @@ python make_pictures.py anime                                                  a
 
 Before the first of these, `OUT=../tools/mannequin/work/poses.json flutter test tool/poses.dart` (in `app`) writes where the joints are. The muscles are in `muscles.py`, as bundles of fibres on the skin.
 
+**A figure of your own.** In anime mode the 3D guide can also show a model you bring. *Profile, Your own figure* takes a `.palier` file and keeps it on that device only: nothing is uploaded, so everybody loads it on each of their devices. The small pictures keep showing Azren. To make the file from a `.glb` of a figure standing upright with its arms spread (it needs no skeleton), run in `tools/mannequin`, after the steps above:
+
+```
+python own_figure.py model.glb                                                 model.palier, beside it
+```
+
+In `app`, `OWN_FIGURE=<model.palier> flutter test test/own_figure_test.dart` checks it in every movement.
+
+Read the model's licence first. Many models may be adapted for yourself but not passed on (CC BY-NC-ND, for example), and this repository feeds a public website. Git therefore ignores `3D_Models/` and `*.palier`: keep it that way. The profile shows the author and the licence it finds in the file.
+
 When you add an exercise to the catalogue, `flutter test` fails until it has a movement, a complete guide and its small picture.

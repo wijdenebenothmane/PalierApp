@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:palier/moves/actor.dart';
 import 'package:palier/moves/figure.dart';
 import 'package:palier/moves/move.dart';
 import 'package:palier/moves/moves.dart';
@@ -9,7 +10,7 @@ import 'package:palier/moves/space.dart';
 import 'figure_checks.dart';
 
 void main() {
-  checkFigure('assets/figure', height: 1.78, kilobytes: 450);
+  checkFigure(Actor.usual, height: 1.78, kilobytes: 450);
 
   test('equipment stands on the floor, not in it', () {
     final problems = <String>[];

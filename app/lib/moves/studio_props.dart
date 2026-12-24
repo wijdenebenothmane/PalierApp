@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart';
 
+import 'actor.dart';
 import 'figure_mesh.dart';
 import 'props.dart';
 
@@ -321,7 +322,7 @@ class PropMaker {
   /// The faces of the plates, painted by tools/mannequin/plates.py.
   static Future<Map<double, Texture2D>> _faces() async {
     const kinds = [25.0, 20.0, 15.0, 10.0, 5.0];
-    final all = await SkinPaint.pixels('assets/figure/plates.webp'), size = sqrt(all.length / 4 / kinds.length).round(), wide = size * kinds.length;
+    final all = await SkinPaint.pixels(await Actor.usual.file('plates.webp')), size = sqrt(all.length / 4 / kinds.length).round(), wide = size * kinds.length;
     return {
       for (final (i, kg) in kinds.indexed)
         kg: () {

@@ -2,13 +2,15 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui';
 
-import 'package:flutter/services.dart';
-
+import 'actor.dart';
 import 'body.dart';
 import 'figure.dart';
+import 'lens.dart';
+import 'move.dart';
 import 'space.dart';
 
-/// The sculpted body, ready for the graphics chip: written by tools/mannequin/export.py for the left half, completed here.
+/// The sculpted body, ready for the graphics chip: written by tools/mannequin/export.py for the left half, completed here, or
+/// by own_figure.py as a whole.
 class FigureMesh {
   FigureMesh._(this.points, this.vertices, this.triangles, this._fingers);
 
@@ -26,7 +28,7 @@ class FigureMesh {
   static final joints = _middle + 2 * _side;
 
   factory FigureMesh.parse(ByteData data) {
-    if (data.getUint32(0) != 0x504C4631) throw const FormatException('Not a figure file');
+    final halves = switch (data.getUint32(0)) { 0x504C4631 => 2, 0x504C4632 => 1, _ => throw const FormatException('Not a figure file') };
     final n = data.getUint16(4, Endian.little), t = data.getUint16(6, Endian.little);
     if (data.getUint8(8) != _middle || data.getUint8(9) != _side) throw const FormatException('The figure has other joints than figure.dart');
     var at = 10;
@@ -37,7 +39,7 @@ class FigureMesh {
       return V3((1 - y.abs()) * (x < 0 ? -1 : 1), (1 - x.abs()) * (y < 0 ? -1 : 1), z).unit;
     }
 
-    final v = Float32List(2 * n * stride);
+    final v = Float32List(halves * n * stride);
     for (var i = 0, o = 0; i < n; i++, o += stride) {
       v[o] = i16() / 16000;
       v[o + 1] = i16() / 16000;
@@ -61,6 +63,7 @@ class FigureMesh {
       for (var i = 0, o = slot; i < n; i++, o += stride) {
         for (var k = 0; k < 4; k++) {
           v[o + k] = data.getUint8(at++) * unit;
+          if (slot == 18 && v[o + k] >= joints) throw const FormatException('A point without its joint');
         }
       }
     }
@@ -68,10 +71,10 @@ class FigureMesh {
       v[o] = data.getUint8(at++) == 1 ? 1 : -1;
     }
 
-    // The other half: the same in a mirror, following the joints of the other side.
+    // The other half, if it is not there: the same in a mirror, following the joints of the other side.
     final half = n * stride;
-    v.setRange(half, 2 * half, v);
-    for (var o = half; o < 2 * half; o += stride) {
+    if (halves == 2) v.setRange(half, 2 * half, v);
+    for (var o = half; o < v.length; o += stride) {
       v[o] = -v[o];
       v[o + 3] = -v[o + 3];
       v[o + 14] = -v[o + 14];
@@ -82,11 +85,12 @@ class FigureMesh {
     }
 
     at += at.isOdd ? 1 : 0;
-    final triangles = Uint16List(t * 6);
+    final triangles = Uint16List(t * 3 * halves);
     for (var i = 0; i < t * 3; i++, at += 2) {
       final p = data.getUint16(at, Endian.little);
+      if (p >= n) throw const FormatException('A triangle without its points');
       triangles[i] = p;
-      triangles[2 * t * 3 - 1 - i] = p + n;
+      if (halves == 2) triangles[2 * t * 3 - 1 - i] = p + n;
     }
 
     at += (4 - at % 4) % 4;
@@ -94,7 +98,8 @@ class FigureMesh {
     final fingers = [
       for (var s = 0; s < 3; s++) [for (var i = 0; i < fingerJoints; i++) Frame(M3(v3(), v3(), v3()), v3())],
     ];
-    return FigureMesh._(2 * n, v, triangles, fingers);
+    if (fingers.any((shape) => shape.any((f) => [f.r.x, f.r.y, f.r.z, f.o].any((d) => !d.length.isFinite)))) throw const FormatException('No fingers');
+    return FigureMesh._(halves * n, v, triangles, fingers);
   }
 
   /// Where every joint is, in the order the points know them.
@@ -121,6 +126,61 @@ class FigureMesh {
   }
 
   static V3 _flip(V3 v) => v.mirrored;
+
+  /// From the space of the sculpted body into that of each joint.
+  late final _back = () {
+    final all = <Frame>[];
+    rest((_, at, _) => all.add(Frame(at.r.turned, at.r.turned(at.o * -1.0))));
+    return all;
+  }();
+
+  /// Where the skin is in a pose, all of it or only [some] points, moved the way the graphics chip does it.
+  List<V3> skin(Figure figure, [Iterable<int>? some]) {
+    final now = <(Frame, V3)>[], v = vertices;
+    place(figure, (_, at, scale) => now.add((at, scale)));
+    return [
+      for (final i in some ?? Iterable<int>.generate(points))
+        () {
+          final o = i * stride, q = V3(v[o], v[o + 1], v[o + 2]);
+          var p = V3.zero;
+          for (var k = 0; k < 4; k++) {
+            final w = v[o + 22 + k];
+            if (w == 0) continue;
+            final j = v[o + 18 + k].toInt(), l = _back[j](q);
+            final (at, s) = now[j];
+            p += at(V3(l.x * s.x, l.y * s.y, l.z * s.z)) * w;
+          }
+          return p;
+        }(),
+    ];
+  }
+
+  /// The points that stick out most around each joint, in every direction: enough to know how much room a pose takes.
+  late final List<int> _outline = () {
+    final ways = [for (var x = -1.0; x < 2; x++) for (var y = -1.0; y < 2; y++) for (var z = -1.0; z < 2; z++) if (x != 0 || y != 0 || z != 0) V3(x, y, z).unit];
+    final far = <(int, int), (double, int)>{}, v = vertices;
+    for (var i = 0, o = 0; i < points; i++, o += stride) {
+      for (final (w, way) in ways.indexed) {
+        final key = (v[o + 18].toInt(), w), d = v[o] * way.x + v[o + 1] * way.y + v[o + 2] * way.z;
+        if (d > (far[key]?.$1 ?? double.negativeInfinity)) far[key] = (d, i);
+      }
+    }
+    return {for (final (_, i) in far.values) i}.toList();
+  }();
+
+  /// How much further away the viewer must stand than for the usual figure, so that nothing of this one is cut off.
+  double room(Move move) {
+    final all = [
+      for (final flaw in [null, for (final w in move.wrong) w.flaw])
+        for (final t in const [0.0, 0.5, 1.0]) ...skin(Figure(move.shot(Take(t, flaw: flaw)).pose), _outline),
+    ];
+    const size = Size(390, 330); // like the guide on a phone
+    for (var room = 1.0; room < 1.5; room += 0.02) {
+      final lens = Lens(move.camera(aspect: size.aspectRatio, wide: true, room: room), size);
+      if (all.every((p) => size.contains(lens.project(p)))) return room;
+    }
+    return 1.5;
+  }
 }
 
 /// The pictures laid on the skin: relief of the muscles, cloth and shoes, then the colours of one movement.
@@ -141,9 +201,10 @@ class SkinPaint {
   static const _colours = [0xA7B0B8, 0x262E35, 0x323B43, 0xF1F3F5, 0xE6EAED, 0x2A66F0, 0xE9EDEF];
   static const _rough = [0.52, 0.86, 0.68, 0.72, 0.92, 0.60, 0.85];
 
-  static Future<SkinPaint> load(String folder, {bool coloured = false}) async {
-    final [skin, who, ...own] = await Future.wait([for (final f in ['skin', 'muscles', if (coloured) 'colour']) pixels('$folder/$f.webp')]);
-    final texels = who.length ~/ 4;
+  static Future<SkinPaint> load(Actor actor) async {
+    final [skin, who, ...own] = await Future.wait([for (final f in ['skin', 'muscles', if (actor.coloured) 'colour']) actor.file('$f.webp').then(pixels)]);
+    final texels = who.length ~/ 4, size = sqrt(texels).round();
+    if (size * size != texels || skin.length != 3 * who.length || own.any((o) => o.length != who.length)) throw const FormatException('Pictures of different sizes');
     final shade = Uint8List(texels), region = Uint8List(texels), glow = Uint8List(texels), paint = Uint8List(texels);
     final relief = Uint8List(texels * 4), finish = Uint8List(texels * 4);
     for (var i = 0, o = 0; i < texels; i++, o += 4) {
@@ -153,19 +214,19 @@ class SkinPaint {
       relief[o + 2] = 128 + sqrt(max(0, 127 * 127 - x * x - y * y)).round();
       relief[o + 3] = 255;
       shade[i] = skin[texels * 8 + o];
-      region[i] = (who[o] / 12).round();
+      region[i] = min((who[o] / 12).round(), Region.values.length - 1);
       glow[i] = who[o + 1];
       paint[i] = (who[o + 2] / 30).round();
       // Hollows shine less than the top of a muscle.
       finish[o + 1] = (255 * (_rough[paint[i]] + (150 - shade[i]) * 0.0012)).round().clamp(40, 255);
       finish[o + 3] = 255;
     }
-    return SkinPaint._(sqrt(texels).round(), shade, region, glow, paint, own.firstOrNull, relief, finish);
+    return SkinPaint._(size, shade, region, glow, paint, own.firstOrNull, relief, finish);
   }
 
   /// The bare colours of a picture, four bytes each.
-  static Future<Uint8List> pixels(String asset) async {
-    final buffer = await rootBundle.loadBuffer(asset);
+  static Future<Uint8List> pixels(Uint8List picture) async {
+    final buffer = await ImmutableBuffer.fromUint8List(picture);
     final codec = await instantiateImageCodecFromBuffer(buffer), image = (await codec.getNextFrame()).image;
     final data = await image.toByteData(format: ImageByteFormat.rawStraightRgba);
     image.dispose();

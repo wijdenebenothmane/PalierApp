@@ -4,15 +4,16 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_scene/gpu.dart' show IndexType;
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
+import 'actor.dart';
 import 'body.dart';
 import 'figure.dart';
 import 'figure_mesh.dart';
 import 'lens.dart';
+import 'move.dart';
 import 'props.dart';
 import 'space.dart';
 import 'stage.dart' show Shot;
@@ -20,17 +21,17 @@ import 'studio_props.dart';
 import 'theatre.dart';
 
 /// Fails where the graphics chip cannot be used; the caller then keeps the drawn mannequin of stage.dart.
-/// [anime]: with the fighter of the anime mode instead of the usual figure.
-Future<Theatre> openStudio({bool anime = false}) async {
+Future<Theatre> openStudio(Actor actor) async {
+  _shared.removeWhere((other, _) => other is OwnFigure && other != actor);
   try {
-    return Studio._(await (_shared[anime] ??= _Shared.load(anime)..ignore()));
+    return Studio._(await (_shared[actor] ??= _Shared.load(actor)..ignore()));
   } catch (_) {
-    if (anime) _shared.remove(anime)?.ignore(); // perhaps the connection failed: the next time it may work
+    if (actor != Actor.usual) _shared.remove(actor)?.ignore(); // perhaps the connection failed: the next time it may work
     rethrow;
   }
 }
 
-final _shared = <bool, Future<_Shared>>{};
+final _shared = <Actor, Future<_Shared>>{};
 Future<PropMaker>? _props;
 
 /// Lets the build leave everything else out of the shaders, which compile much sooner for it.
@@ -38,7 +39,9 @@ final _lighting = SceneFeatures.define(const {SceneFeature.shadows});
 
 /// What every guide with the same figure has in common: loaded once, kept for the life of the app.
 class _Shared {
-  _Shared(this.mesh, this.paint, this.body, this.relief, this.finish, this.props);
+  _Shared(this.actor, this.mesh, this.paint, this.body, this.relief, this.finish, this.props);
+
+  final Actor actor;
 
   final FigureMesh mesh;
   final SkinPaint paint;
@@ -46,19 +49,23 @@ class _Shared {
   final Texture2D relief, finish;
   final PropMaker props;
 
+  /// How much room each movement takes, once it was looked up.
+  final rooms = <String, double>{};
+
   /// The last movements seen: colours on the skin, and light of the muscles.
   final _looks = <String, (Texture2D, Texture2D)>{};
 
-  static Future<_Shared> load(bool anime) async {
-    final folder = anime ? 'assets/figure/anime' : 'assets/figure';
-    final (data, paint, _) = await (rootBundle.load('$folder/figure.bin'), SkinPaint.load(folder, coloured: anime), Scene.initializeStaticResources()).wait;
-    final mesh = FigureMesh.parse(data);
+  static Future<_Shared> load(Actor actor) async {
+    if (actor is OwnFigure) await actor.open();
+    final (data, paint, _) = await (actor.file('figure.bin'), SkinPaint.load(actor), Scene.initializeStaticResources()).wait;
+    final mesh = FigureMesh.parse(ByteData.sublistView(data));
+    if (actor is OwnFigure) actor.close();
     final body = SkinnedGeometry()
       ..uploadVertexData(mesh.vertices, mesh.points, mesh.triangles, indexType: IndexType.int16)
       // The skin moves with the joints: wherever they go in the gym, it is there.
       ..setLocalBounds(vm.Aabb3.minMax(vm.Vector3(-3, -1, -3), vm.Vector3(3, 4, 3)), vm.Sphere.centerRadius(vm.Vector3(0, 1, 0), 5));
     final n = paint.size;
-    return _Shared(mesh, paint, body, await _texture(paint.relief, n, TextureContent.normal), await _texture(paint.finish, n, TextureContent.data), await (_props ??= PropMaker.make()));
+    return _Shared(actor, mesh, paint, body, await _texture(paint.relief, n, TextureContent.normal), await _texture(paint.finish, n, TextureContent.data), await (_props ??= PropMaker.make()));
   }
 
   static Future<Texture2D> _texture(Uint8List pixels, int size, TextureContent content) async {
@@ -188,6 +195,9 @@ class Studio implements Theatre {
     if (_closed || lens.size.isEmpty) return;
     _scene.render(_arrange(lens, shot, figure, effort), canvas, viewport: ui.Offset.zero & lens.size, pixelRatio: ratio);
   }
+
+  @override
+  double room(Move move) => _own.actor.room ?? (_own.rooms[move.slug] ??= _own.mesh.room(move));
 
   @override
   Listenable get again => _again;
