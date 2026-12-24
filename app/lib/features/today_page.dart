@@ -8,7 +8,7 @@ import '../core/i18n.dart';
 import '../core/models.dart';
 import '../core/store.dart';
 import '../ui/load_visual.dart';
-import '../ui/move_gif.dart';
+import '../ui/move_picture.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 

@@ -8,6 +8,13 @@ RUN git config --global --add safe.directory /flutter && flutter precache --web
 WORKDIR /app
 COPY app/pubspec.yaml app/pubspec.lock ./
 RUN flutter pub get
+# The first build compiles the shaders of the 3D engine, which takes minutes. In a layer of its own this happens only when the
+# packages change. If it fails here, the real build below simply does it.
+COPY app/web ./web
+RUN cp pubspec.yaml /tmp/pubspec.yaml && sed -i '/^flutter:$/,$d' pubspec.yaml && mkdir lib \
+ && echo "import 'package:flutter_scene/scene.dart'; void main() => Scene.initializeStaticResources();" > lib/main.dart \
+ && (flutter build web --release --no-wasm-dry-run --no-web-resources-cdn || true) \
+ && rm -rf lib build && cp /tmp/pubspec.yaml pubspec.yaml
 COPY app/ ./
 RUN flutter build web --release --no-wasm-dry-run --no-web-resources-cdn
 

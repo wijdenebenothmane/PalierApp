@@ -23,7 +23,7 @@ Leg onToes(double x, double ballZ, double angle, {double y = 0, double kneeOut =
   final r = M3.pitch(rad(angle));
   // The toes, which do not bend here, must not dig into the floor.
   y += 0.035 * sin(rad(max(0, angle - 30)));
-  return Leg(V3(x, y, ballZ) + r(const V3(0, ankleHeight, -0.115)), knee: knee ?? V3(kneeOut, 0, 1), toes: r(const V3(0.05, 0, 1)), sole: r(const V3(0, -1, 0)));
+  return Leg(V3(x, y, ballZ) + r(const V3(0, ankleHeight, -0.115)), knee: knee ?? V3(kneeOut, 0, 1), toes: r(const V3(0.05, 0, 1)), sole: r(const V3(0, -1, 0)), bend: max(0, angle));
 }
 
 /// A leg whose knee is at [knee].

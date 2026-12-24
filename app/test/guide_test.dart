@@ -8,7 +8,7 @@ import 'package:palier/core/models.dart';
 import 'package:palier/features/form_guide.dart';
 import 'package:palier/moves/body.dart';
 import 'package:palier/moves/moves.dart';
-import 'package:palier/ui/move_gif.dart';
+import 'package:palier/ui/move_picture.dart';
 import 'package:palier/ui/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -17,6 +17,7 @@ import 'samples.dart';
 void main() {
   setUpAll(() {
     SharedPreferences.setMockInitialValues({});
+    FormGuide.graphics = false;
     BodyMesh.loaded = BodyMesh.parse(ByteData.sublistView(File('assets/moves/body.bin').readAsBytesSync()));
   });
   tearDown(() => I18n.instance.set('en'));
@@ -107,7 +108,7 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(
       theme: buildTheme(Brightness.light),
-      home: Scaffold(body: SingleChildScrollView(child: Column(children: [for (final slug in moves.keys) MoveGif(slug: slug, size: 60)]))),
+      home: Scaffold(body: SingleChildScrollView(child: Column(children: [for (final slug in moves.keys) MoveTile(slug: slug, size: 60)]))),
     ));
     await tester.pump();
     final first = find.byType(Image).evaluate().length;

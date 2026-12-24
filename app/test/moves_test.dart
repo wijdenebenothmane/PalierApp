@@ -4,6 +4,7 @@ import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:palier/moves/body.dart';
+import 'package:palier/moves/lens.dart';
 import 'package:palier/moves/move.dart';
 import 'package:palier/moves/moves.dart';
 import 'package:palier/moves/pose.dart';
@@ -33,14 +34,14 @@ void main() {
   final body = BodyMesh.parse(ByteData.sublistView(File('assets/moves/body.bin').readAsBytesSync()));
   const times = [0.0, 0.25, 0.5, 0.75, 1.0];
 
-  test('every exercise of the catalogue has a movement and a GIF', () {
+  test('every exercise of the catalogue has a movement and a small picture', () {
     final slugs = catalogue();
     expect(slugs.length, greaterThan(60));
     expect(moves.keys.toSet(), slugs.toSet());
     for (final slug in slugs) {
-      final gif = File('assets/moves/$slug.gif');
-      expect(gif.existsSync(), isTrue, reason: '$slug has no GIF: run tools/mannequin/make_gifs.py');
-      expect(gif.lengthSync(), inInclusiveRange(10 * 1024, 150 * 1024), reason: slug);
+      final picture = File('assets/moves/$slug.webp');
+      expect(picture.existsSync(), isTrue, reason: '$slug has no picture: run tools/mannequin/make_pictures.py $slug');
+      expect(picture.lengthSync(), inInclusiveRange(10 * 1024, 150 * 1024), reason: slug);
     }
   });
 
@@ -169,7 +170,7 @@ void main() {
     final curl = moves['barbell-curl']!, squat = moves['squat']!;
     for (final m in [curl, squat]) {
       expect(m.progress(0), 0);
-      expect(m.progress(0.35 + m.firstHalf(null) + 0.1), 1);
+      expect(m.progress(Move.pause * 1.5 + m.firstHalf(null)), 1);
       expect(m.progress(m.cycle() - 0.001), lessThan(0.01));
     }
     expect(curl.firstHalf(null), lessThan(curl.secondHalf(null)));
@@ -188,7 +189,7 @@ void main() {
           stage.paint(Canvas(recorder), size, shot, camera, glow: m.glow);
           recorder.endRecording().dispose();
           for (final p in [shot.pose.head(const V3(0, 0.2, 0)), shot.pose.legFrames[0].foot.o, shot.pose.legFrames[1].foot.o, shot.pose.limbs[0].elbow, shot.pose.limbs[1].elbow]) {
-            final at = stage.project(p);
+            final at = Lens(camera, size).project(p);
             expect((Offset.zero & size).inflate(6).contains(at), isTrue, reason: '${m.slug} from $yaw at $t: $at');
           }
         }

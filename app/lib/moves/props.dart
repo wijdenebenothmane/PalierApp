@@ -14,15 +14,22 @@ abstract final class Paints {
   static double plateRadius(double kg) => switch (kg) { >= 20 => 0.215, >= 15 => 0.19, >= 10 => 0.16, >= 5 => 0.12, >= 2.5 => 0.095, _ => 0.075 };
 }
 
+enum Shape { box, rod, ball, disc }
+
 /// A solid shape. Surfaces are cut into small tiles so that they sort correctly against the body.
 class Solid {
-  Solid(this.points, this.normals, this.triangles, {this.plate = false});
+  Solid._(this.shape, this.measures, this.points, this.normals, this.triangles);
+
+  final Shape shape;
+
+  /// What it was made from: width, height, depth and rounding of a box; radius and thickness of a disc.
+  final List<double> measures;
 
   final Float32List points, normals;
   final Uint16List triangles;
 
   /// A flat disc around y.
-  final bool plate;
+  bool get plate => shape == Shape.disc;
 
   /// How far it reaches from its centre.
   late final double size = points.fold(0.0, (most, p) => max(most, p.abs()));
@@ -63,7 +70,7 @@ class Solid {
             }
           }
         }
-        return Solid(Float32List.fromList(p), Float32List.fromList(n), Uint16List.fromList(t));
+        return Solid._(Shape.box, [w, h, d, round], Float32List.fromList(p), Float32List.fromList(n), Uint16List.fromList(t));
       }();
 
   /// A tube of radius 1 and length 1 along y, from the origin. Stretched when drawn.
@@ -96,7 +103,7 @@ class Solid {
             t.addAll(s > 0 ? [base, b, a] : [base, a, b]);
           }
         }
-        return Solid(Float32List.fromList(p), Float32List.fromList(n), Uint16List.fromList(t));
+        return Solid._(Shape.rod, const [], Float32List.fromList(p), Float32List.fromList(n), Uint16List.fromList(t));
       }();
 
   static Solid? _ball;
@@ -117,7 +124,7 @@ class Solid {
             t.addAll([a, b, b + around, a, b + around, a + around]);
           }
         }
-        return Solid(Float32List.fromList(p), Float32List.fromList(p), Uint16List.fromList(t));
+        return Solid._(Shape.ball, const [], Float32List.fromList(p), Float32List.fromList(p), Uint16List.fromList(t));
       }();
 
   /// A weight plate around y, centred.
@@ -145,11 +152,12 @@ class Solid {
             t.addAll([a, b, b + around, a, b + around, a + around]);
           }
         }
-        return Solid(Float32List.fromList(p), Float32List.fromList(n), Uint16List.fromList(t), plate: true);
+        return Solid._(Shape.disc, [radius, thickness], Float32List.fromList(p), Float32List.fromList(n), Uint16List.fromList(t));
       }();
 }
 
-typedef Prop = ({Solid solid, Frame at, V3 scale, int colour});
+/// [kg] is printed on weight plates; 0 on everything else.
+typedef Prop = ({Solid solid, Frame at, V3 scale, int colour, double kg});
 
 /// The equipment around the mannequin at one instant.
 class Gear {
@@ -158,7 +166,19 @@ class Gear {
   /// Points that must stay in the picture: plates and dumbbells, not the whole machine.
   final outline = <V3>[];
 
-  void add(Solid solid, V3 at, int colour, {M3 r = M3.identity, V3 scale = const V3(1, 1, 1)}) => items.add((solid: solid, at: Frame(r, at), scale: scale, colour: colour));
+  /// Part way from the equipment of one shot to that of another, when they hold the same things.
+  static Gear between(Gear a, Gear b, double t) {
+    if (a.items.length != b.items.length) return b;
+    final out = Gear();
+    for (var i = 0; i < b.items.length; i++) {
+      final p = a.items[i], q = b.items[i];
+      out.items.add((solid: q.solid, at: Frame(M3.between(p.at.r, q.at.r, t), mix(p.at.o, q.at.o, t)), scale: mix(p.scale, q.scale, t), colour: q.colour, kg: q.kg));
+    }
+    return out;
+  }
+
+  void add(Solid solid, V3 at, int colour, {M3 r = M3.identity, V3 scale = const V3(1, 1, 1), double kg = 0}) =>
+      items.add((solid: solid, at: Frame(r, at), scale: scale, colour: colour, kg: kg));
 
   void box(V3 centre, double w, double h, double d, int colour, {M3 r = M3.identity, double round = 0.012}) => add(Solid.box(w, h, d, round: round), centre, colour, r: r);
 
@@ -168,8 +188,8 @@ class Gear {
     add(Solid.rod(around, max(1, (length / 0.09).ceil().clamp(1, 26))), a, colour, r: M3.along(line, line.y.abs() > 0.9 * length ? V3.forward : V3.up), scale: V3(radius, length, radius));
   }
 
-  void disc(V3 centre, V3 axis, double radius, double thickness, int colour) =>
-      add(Solid.disc(radius, thickness), centre, colour, r: M3.along(axis, axis.y.abs() > 0.9 ? V3.forward : V3.up));
+  void disc(V3 centre, V3 axis, double radius, double thickness, int colour, {double kg = 0}) =>
+      add(Solid.disc(radius, thickness), centre, colour, kg: kg, r: M3.along(axis, axis.y.abs() > 0.9 ? V3.forward : V3.up));
 
   void cable(V3 a, V3 b) => rod(a, b, 0.006, Paints.steel, around: 6);
 
@@ -184,7 +204,7 @@ class Gear {
       for (final kg in plates.take(5)) {
         final thick = kg >= 15 ? 0.046 : kg >= 5 ? 0.034 : 0.024;
         x += thick / 2;
-        disc(centre + a * (s * x), a, Paints.plateRadius(kg), thick, Paints.plate(kg));
+        disc(centre + a * (s * x), a, Paints.plateRadius(kg), thick, Paints.plate(kg), kg: kg);
         disc(centre + a * (s * x), a, 0.045, thick + 0.016, Paints.steel);
         final r = Paints.plateRadius(kg);
         outline.addAll([for (final d in [V3(0, r, 0), V3(0, -r, 0), V3(0, 0, r), V3(0, 0, -r)]) centre + a * (s * x) + d.across(a) * r]);

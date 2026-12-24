@@ -13,6 +13,7 @@ dependencies:
     sdk: flutter
   flutter_web_plugins:
     sdk: flutter
+  flutter_scene: ^0.25.1
   flutter_local_notifications: ^23.2.0
   flutter_secure_storage: ^11.2.0
   flutter_timezone: ^5.1.1
@@ -23,6 +24,7 @@ dependencies:
   shared_preferences: ^2.5.6
   speech_to_text: ^7.5.0
   timezone: ^0.11.2
+  vector_math: ^2.4.4
   web: ^1.1.1
   material_ui: ^1.14.0
 
@@ -31,11 +33,50 @@ dev_dependencies:
     sdk: flutter
   flutter_lints: ^6.0.0
 
+# The 3D engine compiles its shaders during the build. Without what this app never uses they are half as large.
+hooks:
+  user_defines:
+    flutter_scene:
+      lighting_features:
+        irradiance_field: false
+        rect_area_lights: false
+        environment_blending: false
+        parallax_reflection: false
+        ambient_occlusion: false
+        advanced_ambient_occlusion: false
+        point_shadows: false
+        spot_shadows: false
+        pcss_shadows: false
+        variance_shadows: false
+        bilinear_shadows: false
+        shadow_transmission: false
+      material_features:
+        parallax_occlusion: false
+        parallax_silhouette: false
+        canvas: false
+
 flutter:
   uses-material-design: true
   assets:
     - assets/fonts/Archivo-OFL.txt
     - assets/moves/
+    - assets/figure/
+    # Shaders with only the light this app uses, made by the build (dart run flutter_scene:shaders lists them).
+    - flutter_scene_generated/
+    - path: flutter_scene_generated/metal_ios/
+      platforms:
+        - ios
+    - path: flutter_scene_generated/metal_desktop/
+      platforms:
+        - macos
+    - path: flutter_scene_generated/opengl_es_vulkan/
+      platforms:
+        - android
+        - linux
+        - windows
+    - path: flutter_scene_generated/opengl_es/
+      platforms:
+        - web
   fonts:
     - family: Archivo
       fonts:

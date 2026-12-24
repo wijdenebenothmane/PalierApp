@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:ui';
 
 import 'body.dart';
+import 'lens.dart';
 import 'pose.dart';
 import 'props.dart';
 import 'space.dart';
@@ -109,28 +110,59 @@ class Move {
   // One repetition: the effort takes about a second, the way back is slower.
   double get _first => (lowerFirst ? 1.9 : 1.1) / speed;
   double get _second => (lowerFirst ? 1.1 : 1.9) / speed;
-  static const _pause = 0.35;
+
+  /// Seconds between the two halves. Short: the body slows down long before it turns around, and never freezes.
+  static const pause = 0.18;
+
+  /// The way people move when nothing disturbs them: speed and force both start and end at nothing.
+  static double _glide(double t, double from, double to) {
+    final x = ((t - from) / (to - from)).clamp(0.0, 1.0);
+    return x * x * x * (10 - 15 * x + 6 * x * x);
+  }
 
   double secondHalf(Flaw? flaw) => flaw == Flaw.rush && !lowerFirst ? _second * 0.24 : _second;
   double firstHalf(Flaw? flaw) => flaw == Flaw.rush && lowerFirst ? _first * 0.24 : _first;
 
   /// Seconds for one repetition.
-  double cycle([Flaw? flaw]) => firstHalf(flaw) + secondHalf(flaw) + 2 * _pause;
+  double cycle([Flaw? flaw]) => firstHalf(flaw) + secondHalf(flaw) + 2 * pause;
 
   /// How far into the movement after [seconds], from 0 (start) to 1 (other end).
   double progress(double seconds, [Flaw? flaw]) {
     final first = firstHalf(flaw), second = secondHalf(flaw);
     var s = seconds % cycle(flaw);
-    if (s < _pause) return 0;
-    s -= _pause;
-    if (s < first) return part(s, 0, first);
+    if (s < pause) return 0;
+    s -= pause;
+    if (s < first) return _glide(s, 0, first);
     s -= first;
-    if (s < _pause) return 1;
-    return 1 - part(s - _pause, 0, second);
+    if (s < pause) return 1;
+    return 1 - _glide(s - pause, 0, second);
+  }
+
+  /// A curve through (second, value) points, level at each of them.
+  static double _through(double s, List<(double, double)> points) {
+    for (var i = 1; i < points.length; i++) {
+      final (a, b) = (points[i - 1], points[i]);
+      if (s <= b.$1) return a.$2 + (b.$2 - a.$2) * part(s, a.$1, b.$1);
+    }
+    return points.last.$2;
+  }
+
+  /// How hard the muscles work after [seconds], from 0 to 1: most when the load goes up, less when it is let down.
+  double effort(double seconds, [Flaw? flaw]) {
+    final first = firstHalf(flaw), second = secondHalf(flaw), end = cycle(flaw), s = seconds % end, turn = pause + first;
+    return _through(s, lowerFirst
+        ? [(0, 0.35), (pause + first * 0.6, 0.55), (turn + pause * 0.5, 0.8), (turn + pause + second * 0.3, 1), (end - second * 0.25, 0.8), (end, 0.35)]
+        : [(0, 0.35), (pause + first * 0.35, 1), (turn, 0.95), (turn + pause + second * 0.4, 0.6), (end, 0.35)]);
+  }
+
+  /// How full the lungs are: in during the easy half, out during the effort, as the instructions say.
+  double breath(double seconds, [Flaw? flaw]) {
+    final end = cycle(flaw), s = seconds % end, turn = pause * 1.5 + firstHalf(flaw), x = s < turn ? part(s, 0, turn) : 1 - part(s, turn, end);
+    return lowerFirst ? x : 1 - x;
   }
 
   /// Which half of the repetition [seconds] falls in: 0 for the first, 1 for the way back.
-  int half(double seconds, [Flaw? flaw]) => seconds % cycle(flaw) < _pause + firstHalf(flaw) + _pause * 0.5 ? 0 : 1;
+  int half(double seconds, [Flaw? flaw]) => seconds % cycle(flaw) < pause + firstHalf(flaw) + pause * 0.5 ? 0 : 1;
 
   Map<Region, (int, double)> get glow => {for (final r in helps) r: (Paints.helping, 0.85), for (final r in works) r: (Paints.working, 1)};
 
@@ -148,7 +180,7 @@ class Move {
 
   static Iterable<V3> _extent(Shot s) sync* {
     final p = s.pose;
-    yield p.head(const V3(0, 0.25, 0.02));
+    yield p.head(const V3(0, 0.30, 0.02));
     yield p.head(const V3(0, 0.12, 0.13));
     yield p.head(const V3(0, 0.12, -0.12));
     yield p.pelvis(const V3(0, 0, -0.12));
@@ -181,7 +213,16 @@ class Move {
     final depth = (near + far) / 2;
     final centre = r * ((left + right) / 2) + u * ((low + high) / 2) + f * depth;
     final half = max((right - left) / 2 / max(aspect, 1), (high - low) / 2 * min(aspect, 1)) + 0.05;
-    return Camera(yaw: y, pitch: p, centre: focus ?? centre, reach: half * 1.05 / zoom);
+    var reach = half * 1.05;
+    // What is near the viewer looks larger: step back until it fits as well.
+    for (var i = 0; i < 3; i++) {
+      final distance = reach * Lens.distance;
+      for (final q in wide ? _wide : _outline) {
+        final d = q - centre, larger = distance / (distance - d.dot(f));
+        reach = max(reach, max(d.dot(r).abs() / max(aspect, 1), d.dot(u).abs() * min(aspect, 1)) * larger + 0.065);
+      }
+    }
+    return Camera(yaw: y, pitch: p, centre: focus ?? centre, reach: reach / zoom);
   }
 
   /// Where to look for a mistake.

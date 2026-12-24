@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui';
 
 import 'body.dart';
+import 'lens.dart';
 import 'pose.dart';
 import 'props.dart';
 import 'space.dart';
@@ -15,18 +16,7 @@ class Shot {
   final Gear gear;
 }
 
-/// Where the viewer stands. [yaw] 0 faces the mannequin; positive walks towards its left side.
-class Camera {
-  const Camera({required this.yaw, this.pitch = 10, required this.centre, required this.reach});
-
-  final double yaw, pitch;
-  final V3 centre;
-
-  /// Half the height of what must fit in the picture, in metres.
-  final double reach;
-}
-
-/// Draws the scene: moves the points, lights them, sorts the triangles from far to near and hands them to the canvas.
+/// Draws the scene without the graphics chip, for devices where studio.dart cannot: moves the points, lights them, sorts the triangles from far to near and hands them to the canvas.
 /// One instance per picture on screen: its buffers are reused from frame to frame.
 class Stage {
   Stage(this.body);
@@ -55,11 +45,10 @@ class Stage {
   /// The key light, falling on the floor.
   static const _sunX = 0.30, _sunZ = -0.22;
 
+  late Lens _lens;
+
   void _aim(Camera c, Size size) {
-    final yaw = rad(c.yaw), pitch = rad(c.pitch);
-    // From the target towards the viewer.
-    final f = V3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch));
-    final r = V3.up.cross(f).unit, u = f.cross(r);
+    final l = _lens = Lens(c, size), f = l.f, r = l.r, u = l.u;
     _rx = r.x;
     _ry = r.y;
     _rz = r.z;
@@ -72,17 +61,13 @@ class Stage {
     _cx = c.centre.x;
     _cy = c.centre.y;
     _cz = c.centre.z;
-    _far = c.reach * 6.5;
-    _scale = min(size.width, size.height) / 2 / c.reach;
+    _far = l.far;
+    _scale = l.scale;
     _midX = size.width / 2;
     _midY = size.height / 2;
   }
 
-  Offset project(V3 p) {
-    final x = p.x - _cx, y = p.y - _cy, z = p.z - _cz;
-    final k = _scale * _far / (_far - (x * _fx + y * _fy + z * _fz));
-    return Offset(_midX + (x * _rx + y * _ry + z * _rz) * k, _midY - (x * _ux + y * _uy + z * _uz) * k);
-  }
+  Offset project(V3 p) => _lens.project(p);
 
   void _reserve(int points, int triangles) {
     if (_depth.length < points) {
@@ -152,34 +137,6 @@ class Stage {
     _triangles(p.solid.triangles, base);
   }
 
-  /// Large equipment standing between the viewer and the mannequin fades, or a machine seen from the front would hide everything.
-  /// Handles, dumbbells and other small things always stay solid.
-  int _opacity(Prop p, Pose pose) {
-    if (p.solid.size * p.scale.x < 0.105) return 255;
-    if (p.solid.plate) return (255 * (1 - 0.86 * _hidden(p, pose))).round();
-    final o = p.at(V3(0, p.scale.y == 1 ? 0 : p.scale.y / 2, 0)), h = mix(pose.hip, pose.chest.o, 0.5);
-    final dx = o.x - h.x, dz = o.z - h.z, across = (dx * _rx + dz * _rz).abs();
-    final flat = sqrt(_fx * _fx + _fz * _fz);
-    if (flat < 0.1) return 255;
-    final ahead = (dx * _fx + dz * _fz) / flat;
-    final near = ((ahead - 0.34) / 0.20).clamp(0.0, 1.0), over = ((0.43 - across) / 0.22).clamp(0.0, 1.0);
-    return (255 * (1 - 0.86 * near * over)).round();
-  }
-
-  /// How much of the trunk or the head a plate stands in front of, from 0 to 1.
-  double _hidden(Prop p, Pose pose) {
-    final view = V3(_fx, _fy, _fz), axis = p.at.r.y, slant = view.dot(axis);
-    if (slant.abs() < 0.05) return 0;
-    var most = 0.0;
-    for (final q in [pose.hip, pose.abdomen.o, pose.chest.o, pose.shoulder(1), pose.shoulder(-1), pose.head(const V3(0, 0.10, 0))]) {
-      // Where the line from this point to the viewer goes through the plate.
-      final d = q - p.at.o, away = -d.dot(axis) / slant;
-      if (away < 0.05) continue;
-      most = max(most, ((p.solid.size + 0.09 - (d + view * away).length) / 0.12).clamp(0.0, 1.0));
-    }
-    return most;
-  }
-
   static const _materials = [Paints.skin, Paints.shorts, Paints.shoe, Paints.sole];
 
   void _part(BodyPart part, List<Frame> frames, {bool mirror = false}) {
@@ -244,7 +201,7 @@ class Stage {
     _bias = 0;
     final pose = shot.pose;
     for (final item in shot.gear.items) {
-      _alpha = _opacity(item, pose) << 24;
+      _alpha = (255 * _lens.opacity(item, pose)).round() << 24;
       _solid(item);
     }
     _alpha = 0xFF000000;

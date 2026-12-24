@@ -4,7 +4,7 @@ import 'package:provider/provider.dart';
 import '../core/i18n.dart';
 import '../core/models.dart';
 import '../core/store.dart';
-import '../ui/move_gif.dart';
+import '../ui/move_picture.dart';
 import '../ui/theme.dart';
 
 String _fold(String s) {

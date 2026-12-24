@@ -6,7 +6,7 @@ A workout log that tells you when to go heavier. Say what you did to Claude, or 
 
 Palier stores the weight, sets and reps of each exercise. After two weeks at the same weight, or sooner if your reps have earned it, it notifies you with the exact weight to load next.
 
-Every exercise in the catalogue moves in the lists as a small GIF, and opens as a 3D guide: a mannequin shows good form, then the usual mistakes, from any side.
+Every exercise in the catalogue moves in the lists as a small animated picture, and opens as a 3D guide: an anatomical figure shows good form, then the usual mistakes, from any side, with the working muscles lit up.
 
 *Palier* is French for both a plateau and the next step up.
 
@@ -79,8 +79,8 @@ src/Palier.Application      parser, exercise matching, progression rules, use ca
 src/Palier.Infrastructure   PostgreSQL, tokens, Web Push
 src/Palier.Api              REST, MCP tools, scheduled reminders
 app                         Flutter app for web, Android and iOS
-app/lib/moves               the 3D guide: mannequin, equipment, movements and their instructions
-tools                       local database, start script, end-to-end checks, icons, mannequin and GIFs
+app/lib/moves               the 3D guide: figure, equipment, movements and their instructions
+tools                       local database, start script, end-to-end checks, icons, the 3D figure and the small pictures
 ```
 
 The rules in the table above live in `Progression/ProgressionEngine.cs`, a pure function. The exercise list, with French and English names and nicknames, is in `Catalog/ExerciseCatalog.cs`.
@@ -92,23 +92,41 @@ cd app && flutter test
 
 Pushing to `main` puts the change online: Render builds and restarts the server, and GitHub builds the Android app.
 
+Pushing to any other branch only runs the checks, including the website build that Render will do. When all of them pass, the tag `checked` moves to that commit and the branch can be merged.
+
 With Palier running (and `npm install` done once in `tools/e2e`):
 
 ```
 node tools/e2e/smoke.mjs    the API and the Claude tools
 node tools/e2e/ui.mjs       the web app in Chrome, from sign-up to sign-out
 node tools/e2e/push.mjs     a real notification, through Google's push service
-node tools/e2e/guide.mjs    the GIFs and the 3D guide (needs the demo account above)
+node tools/e2e/guide.mjs    the small pictures and the 3D guide (needs the demo account above)
 ```
 
-### The mannequin and the exercises
+### The figure and the exercises
 
-There are no video or image files to buy or credit: everything is drawn by the code.
+`app/lib/moves/back.dart`, `chest.dart`, `legs.dart` and so on describe each exercise once: how the body and the equipment move, which muscles work, the instructions in both languages, and the mistakes to show. Everything else follows from that:
 
-- `tools/mannequin/build_body.py` sculpts the body, muscle by muscle, into `app/assets/moves/body.bin`.
-- `app/lib/moves/back.dart`, `chest.dart`, `legs.dart` and so on describe each exercise once: how the body and the equipment move, which muscles work, the instructions in both languages, and the mistakes to show.
-- `tools/mannequin/make_gifs.py` films those same scenes into `app/assets/moves/<exercise>.gif`. Run it again after changing a movement.
+- `figure.dart` turns a pose into the 82 joints of the figure, and `studio.dart` draws it with [flutter_scene](https://pub.dev/packages/flutter_scene): skin, cloth, steel, rubber, leather, shadows. A browser fetches that part only when a guide is opened.
+- Where the graphics chip cannot be used, or is too slow, `stage.dart` draws a simpler mannequin (`assets/moves/body.bin`, sculpted by `tools/mannequin/build_body.py`).
+- `python tools/mannequin/make_pictures.py` films the same scenes into `app/assets/moves/<exercise>.webp`. Run it again after changing a movement: `make_pictures.py squat lunge` does only those.
 
-To check movements by eye, `OUT=sheet.png ONLY=squat,lunge flutter test tool/sheet.dart` (in `app`) draws the start, the end and each mistake side by side.
+The first build after a change of packages compiles the engine's shaders, which takes a few minutes.
 
-When you add an exercise to the catalogue, `flutter test` fails until it has a movement, a complete guide and a GIF.
+To check movements by eye, build the page described at the top of `app/tool/studio_page.dart`. It shows any movement, moment, side or mistake.
+
+The figure is made in Blender, from the *Human Base Meshes* of Blender Studio (public domain, CC0). To change it, download [that bundle](https://download.blender.org/demo/asset-bundles/human-base-meshes/), then run in `tools/mannequin`:
+
+```
+blender -b human_base_meshes_bundle.blend --factory-startup --disable-autoexec -P model.py -- work
+                                                                           skeleton and weights
+python fit.py                                                              the app's proportions and joints
+python body.py                                                             shorts, shoes, socks
+python paint.py                                                            muscles, fibres, cloth: relief and colour
+python export.py && python plates.py                                       app/assets/figure
+sh look.sh out.png 3 600 squat:1 bench-press:0:60                          the result, drawn by Blender (BLENDER=<path> if it is not on the path)
+```
+
+Before the first of these, `OUT=../tools/mannequin/work/poses.json flutter test tool/poses.dart` (in `app`) writes where the joints are. The muscles are in `muscles.py`, as bundles of fibres on the skin.
+
+When you add an exercise to the catalogue, `flutter test` fails until it has a movement, a complete guide and its small picture.

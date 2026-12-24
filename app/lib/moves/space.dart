@@ -59,6 +59,49 @@ class M3 {
     return M3(up.cross(front), up, front);
   }
 
+  /// The rotation part way from [a] to [b], by the shortest way.
+  factory M3.between(M3 a, M3 b, double t) {
+    final p = a._turn, q = b._turn;
+    var c = p.$1 * q.$1 + p.$2 * q.$2 + p.$3 * q.$3 + p.$4 * q.$4;
+    final sign = c < 0 ? -1.0 : 1.0;
+    c = c.abs();
+    var (u, v) = (1 - t, t * sign);
+    if (c < 0.9995) {
+      final angle = acos(c), s = sin(angle);
+      (u, v) = (sin((1 - t) * angle) / s, sin(t * angle) / s * sign);
+    }
+    var (w, x, y, z) = (p.$1 * u + q.$1 * v, p.$2 * u + q.$2 * v, p.$3 * u + q.$3 * v, p.$4 * u + q.$4 * v);
+    final l = 1 / sqrt(w * w + x * x + y * y + z * z);
+    (w, x, y, z) = (w * l, x * l, y * l, z * l);
+    return M3(
+      V3(1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)),
+      V3(2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)),
+      V3(2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)),
+    );
+  }
+
+  /// As a quaternion: w, x, y, z.
+  (double, double, double, double) get _turn {
+    final trace = x.x + y.y + z.z;
+    if (trace > 0) {
+      final s = 2 * sqrt(trace + 1);
+      return (s / 4, (y.z - z.y) / s, (z.x - x.z) / s, (x.y - y.x) / s);
+    }
+    if (x.x > y.y && x.x > z.z) {
+      final s = 2 * sqrt(1 + x.x - y.y - z.z);
+      return ((y.z - z.y) / s, s / 4, (y.x + x.y) / s, (z.x + x.z) / s);
+    }
+    if (y.y > z.z) {
+      final s = 2 * sqrt(1 + y.y - x.x - z.z);
+      return ((z.x - x.z) / s, (y.x + x.y) / s, s / 4, (z.y + y.z) / s);
+    }
+    final s = 2 * sqrt(1 + z.z - x.x - y.y);
+    return ((x.y - y.x) / s, (z.x + x.z) / s, (z.y + y.z) / s, s / 4);
+  }
+
+  /// The opposite rotation.
+  M3 get turned => M3(V3(x.x, y.x, z.x), V3(x.y, y.y, z.y), V3(x.z, y.z, z.z));
+
   V3 call(V3 v) => x * v.x + y * v.y + z * v.z;
   M3 operator *(M3 o) => M3(this(o.x), this(o.y), this(o.z));
 }

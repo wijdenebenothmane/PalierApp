@@ -501,7 +501,7 @@ final legMoves = <Move>[
   ),
   Move(
     'hip-abduction',
-    yaw: 24,
+    yaw: 62,
     pitch: 18,
     path: false,
     works: const [Region.glutes],

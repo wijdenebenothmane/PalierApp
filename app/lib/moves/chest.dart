@@ -273,12 +273,12 @@ final chestMoves = <Move>[
     works: const [Region.chest],
     helps: const [Region.triceps, Region.frontDelt, Region.abs],
     act: (k) {
-      const ankle = V3(0.075, 0.175, -0.86);
-      final sag = k.by(Flaw.sag, 1), rise = k.at(0.42, 0.075);
+      final feet = onToes(0.075, -0.905, 72, knee: const V3(0, -1, 0.2)), ankle = feet.ankle;
+      final sag = k.by(Flaw.sag, 1), rise = k.at(0.436, 0.091);
       final a = asin(rise / 1.325), way = V3(0, sin(a), cos(a));
       final hip = V3(0, ankle.y, ankle.z) + way * 0.865 + V3(0, -0.13 * sag * k.at(0.9, 0.35), 0);
       final p = Pose(hip: hip, lean: 90 - a * 180 / pi - 12 * sag, round: -30 * sag, neck: -14 + k.by(Flaw.neck, 44))
-        ..legs = Leg(ankle, knee: const V3(0, -1, 0.2), toes: const V3(0, -1, 0.18), sole: const V3(0, -0.18, -1));
+        ..legs = feet;
       final flare = k.by(Flaw.flare, 1);
       p.arms = Arm(V3(lerp(0.255, 0.36, flare), 0.035, lerp(0.455, 0.53, flare)), elbow: mix(const V3(0.55, 0.5, -1), const V3(1, 0.3, 0.05), flare), thumb: over, hand: const V3(0, -0.10, 1), open: true);
       return Shot(p, Gear()..box(const V3(0, 0.006, -0.18), 0.66, 0.012, 1.75, Paints.pad, round: 0.004));

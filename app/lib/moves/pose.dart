@@ -25,7 +25,7 @@ class Arm {
 }
 
 class Leg {
-  const Leg(this.ankle, {this.knee = const V3(0, 0, 1), this.toes = const V3(0.12, 0, 1), this.sole = const V3(0, -1, 0), this.follow});
+  const Leg(this.ankle, {this.knee = const V3(0, 0, 1), this.toes = const V3(0.12, 0, 1), this.sole = const V3(0, -1, 0), this.follow, this.bend = 0});
 
   final V3 ankle, knee;
 
@@ -35,7 +35,10 @@ class Leg {
   /// When set, the foot follows the shin at this angle instead (90 = relaxed right angle, more = pointed toes).
   final double? follow;
 
-  Leg get mirrored => Leg(ankle.mirrored, knee: knee.mirrored, toes: toes.mirrored, sole: sole.mirrored, follow: follow);
+  /// How far the toes bend back, on the ball of the foot.
+  final double bend;
+
+  Leg get mirrored => Leg(ankle.mirrored, knee: knee.mirrored, toes: toes.mirrored, sole: sole.mirrored, follow: follow, bend: bend);
 }
 
 /// The whole body at one instant. Angles in degrees.
@@ -85,7 +88,7 @@ class Pose {
   late final limbs = [_arm(1, leftArm), _arm(-1, rightArm)];
   late final legFrames = [_leg(1, leftLeg), _leg(-1, rightLeg)];
 
-  ({Frame upper, Frame fore, Frame hand, V3 elbow, bool open}) _arm(int side, Arm a) {
+  ({Frame upper, Frame fore, Frame hand, V3 elbow, bool open, bool bent}) _arm(int side, Arm a) {
     final from = shoulder(side);
     final wrist = a.hand == null ? a.grip : a.grip - a.hand!.unit * gripLength;
     final (joint, bend, end) = _reach(from, wrist, upperArmLength, a.hand == null ? forearmLength + gripLength : forearmLength, a.elbow);
@@ -101,10 +104,10 @@ class Pose {
       final y = -a.hand!.unit, x = (a.thumb * side.toDouble()).across(y);
       hand = Frame(M3(x, y, x.cross(y)), end);
     }
-    return (upper: upper, fore: fore, hand: hand, elbow: joint, open: a.open);
+    return (upper: upper, fore: fore, hand: hand, elbow: joint, open: a.open, bent: a.hand != null);
   }
 
-  ({Frame thigh, Frame shin, Frame foot, V3 knee}) _leg(int side, Leg l) {
+  ({Frame thigh, Frame shin, Frame foot, V3 knee, double bend}) _leg(int side, Leg l) {
     final from = hipJoint(side);
     final (joint, bend, end) = _reach(from, l.ankle, thighLength, shinLength, l.knee);
     final thigh = Frame(M3.along(from - joint, bend), from);
@@ -115,7 +118,7 @@ class Pose {
     } else {
       foot = M3.along(-l.sole, l.toes);
     }
-    return (thigh: thigh, shin: shin, foot: Frame(foot, end), knee: joint);
+    return (thigh: thigh, shin: shin, foot: Frame(foot, end), knee: joint, bend: l.bend);
   }
 
   /// Bends a two-bone limb so that it ends at [target]; returns the joint, the side it points to, and where it really ends.

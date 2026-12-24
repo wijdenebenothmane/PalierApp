@@ -1,9 +1,9 @@
 name: CI
 
+# On main this publishes. On any other branch it only checks.
 on:
   push:
-    branches: [main]
-  pull_request:
+    branches: ['**']
   workflow_dispatch:
 
 jobs:
@@ -28,15 +28,40 @@ jobs:
         with:
           flutter-version: 3.50.3
           cache: true
+      # The shaders of the 3D engine take minutes to compile, and change only with the packages.
+      - uses: actions/cache@v4
+        with:
+          path: app/.dart_tool/hooks_runner
+          key: shaders-test-${{ hashFiles('app/pubspec.yaml', 'app/pubspec.lock') }}
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
+
+  # The website the way Render builds it, to know before merging that it will.
+  site:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --target web .
+
+  # Moves the tag "checked" to a commit that passed, so that git alone can tell whether a branch may be merged.
+  checked:
+    needs: [api, app, site]
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: git push --force origin HEAD:refs/tags/checked
 
   # Publishes the Android app under Releases, always at the same address, once the tests have passed.
   # Repository secrets: PALIER_URL, ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD. Without them it does nothing.
   android:
     needs: [api, app]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -73,6 +98,12 @@ jobs:
         with:
           flutter-version: 3.50.3
           cache: true
+      # The shaders of the 3D engine take minutes to compile, and change only with the packages.
+      - if: steps.check.outputs.build
+        uses: actions/cache@v4
+        with:
+          path: app/.dart_tool/hooks_runner
+          key: shaders-android-${{ hashFiles('app/pubspec.yaml', 'app/pubspec.lock') }}
       - name: Build
         if: steps.check.outputs.build
         working-directory: app

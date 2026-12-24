@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.EntityFrameworkCore;
 using Palier.Api.Endpoints;
 using Palier.Api.Extensions;
@@ -52,8 +53,12 @@ app.UseSwaggerUI(o => o.SwaggerEndpoint("/swagger/v1/swagger.json", "Palier API 
 var servesApp = File.Exists(Path.Combine(app.Environment.WebRootPath ?? "wwwroot", "index.html"));
 // Flutter ships files ASP.NET has no type for (.frag shaders), and that folder holds nothing but the app.
 // "no-cache" means "ask first": after a deployment nobody is left on the old version.
+// The shaders of the 3D guide are text for the most part: under that name, Render's network sends them compressed, 0.6 MB instead of 3.4.
+var fileTypes = new FileExtensionContentTypeProvider();
+fileTypes.Mappings[".shaderbundle"] = "text/plain";
 var appFiles = new StaticFileOptions
 {
+    ContentTypeProvider = fileTypes,
     ServeUnknownFileTypes = true,
     DefaultContentType = "application/octet-stream",
     OnPrepareResponse = file => file.Context.Response.Headers.CacheControl = "no-cache",

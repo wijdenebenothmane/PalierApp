@@ -24,3 +24,6 @@ app/ios/Flutter/ephemeral/
 app/ios/Flutter/Generated.xcconfig
 app/ios/Flutter/flutter_export_environment.sh
 *.iml
+# What tools/mannequin computes on the way to app/assets
+tools/mannequin/work/
+__pycache__/

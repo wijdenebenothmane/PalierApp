@@ -1,5 +1,6 @@
-// The 3D guide and the GIFs in real Chrome, with animations on, signed in as the demo account (tools/e2e/demo.mjs makes it):
+// The 3D guide and the small pictures in real Chrome, with animations on, signed in as the demo account (tools/e2e/demo.mjs makes it):
 // node tools/e2e/guide.mjs [folder for screenshots]
+// With SOFTWARE=1 the browser has no graphics chip: the guide must fall back to the simpler mannequin, or at least keep working.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync } from 'node:fs';
 import puppeteer from 'puppeteer-core';
@@ -9,12 +10,36 @@ const out = process.argv[2];
 if (out) mkdirSync(out, { recursive: true });
 const executablePath = [process.env.CHROME, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/google-chrome'].find((p) => p && existsSync(p));
 
-const browser = await puppeteer.launch({ executablePath, headless: true, args: ['--lang=en', '--enable-unsafe-swiftshader'] });
+const software = !!process.env.SOFTWARE;
+const browser = await puppeteer.launch({ executablePath, headless: true, args: ['--lang=en', ...(software ? ['--disable-gpu', '--enable-unsafe-swiftshader'] : ['--enable-gpu', '--ignore-gpu-blocklist'])] });
 const page = await browser.newPage();
-const errors = new Set(), gifs = new Set();
+// Without a screen the browser does not wait for the graphics chip; reading a point back makes it, as a screen would.
+if (!software) {
+  await page.evaluateOnNewDocument(() => {
+    const seen = new Set(), point = new Uint8Array(4);
+    for (const Canvas of [HTMLCanvasElement, OffscreenCanvas]) {
+      const get = Canvas.prototype.getContext;
+      Canvas.prototype.getContext = function (kind, ...rest) {
+        const gl = get.call(this, kind, ...rest);
+        if (gl && /webgl/.test(kind)) seen.add(gl);
+        return gl;
+      };
+    }
+    requestAnimationFrame(function wait() {
+      for (const gl of seen) {
+        const from = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, point);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from);
+      }
+      requestAnimationFrame(wait);
+    });
+  });
+}
+const errors = new Set(), pictures = new Set();
 page.on('console', (m) => m.type() === 'error' && errors.add(m.text()));
 page.on('pageerror', (e) => errors.add(e.stack ?? String(e)));
-page.on('request', (r) => r.url().endsWith('.gif') && gifs.add(r.url().split('/').pop()));
+page.on('request', (r) => /moves\/[a-z-]+\.webp$/.test(r.url()) && pictures.add(r.url().split('/').pop()));
 await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -76,17 +101,17 @@ try {
   await tap('Exercises');
   await sees('Yours');
 
-  await step('GIFs play, and only those near the screen are loaded', async () => {
+  await step('the small pictures play, and only those near the screen are loaded', async () => {
     await wait(1200);
     const row = await find('How to do it: Lat pulldown');
     const seen = new Set();
     for (let i = 0; i < 6; i++) { seen.add(await picture(row)); await wait(230); }
-    assert.ok(seen.size >= 3, `the GIF shows ${seen.size} different pictures`);
-    assert.ok(gifs.size >= 5 && gifs.size < 30, `${gifs.size} GIFs loaded: ${[...gifs]}`);
+    assert.ok(seen.size >= 3, `the picture shows ${seen.size} different moments`);
+    assert.ok(pictures.size >= 5 && pictures.size < 30, `${pictures.size} pictures loaded: ${[...pictures]}`);
     await shot('list');
   });
 
-  await step('touching a GIF opens the 3D guide', async () => {
+  await step('touching a picture opens the 3D guide', async () => {
     await tap('How to do it: Squat');
     await sees('Getting set');
     await sees('Sit down between your heels');
@@ -94,7 +119,16 @@ try {
   });
 
   let scene;
-  await step('the mannequin moves', async () => {
+  await step('the 3D view opens', async () => {
+    const start = Date.now();
+    while ((await read()).includes('Loading the 3D view')) {
+      if (Date.now() - start > 90000) await fail('The 3D view never opens');
+      await wait(200);
+    }
+    console.log(`        after ${((Date.now() - start) / 1000).toFixed(1)} s, the first time in this browser`);
+  });
+
+  await step('the figure moves', async () => {
     await wait(600);
     scene = await find('Squat shown in 3D');
     assert.ok(scene, 'no scene');
@@ -113,9 +147,8 @@ try {
       requestAnimationFrame(next);
     }));
     const after = await page.metrics(), script = (after.ScriptDuration - before.ScriptDuration) * 1000 / frames;
-    console.log(`        ${(frames / 3).toFixed(0)} frames a second without a graphics card, ${script.toFixed(1)} ms of code per frame`);
-    // Without a graphics card this includes the drawing itself; the scene alone takes 3 to 4 ms.
-    assert.ok(script < 25, `${script} ms per frame`);
+    console.log(`        ${(frames / 3).toFixed(0)} frames a second ${software ? 'without a graphics chip' : 'on the graphics chip'}, ${script.toFixed(1)} ms of code per frame`);
+    assert.ok(frames / 3 > (software ? 8 : 30), `${frames / 3} frames a second`);
   });
 
   await step('pausing stops it, dragging turns it', async () => {

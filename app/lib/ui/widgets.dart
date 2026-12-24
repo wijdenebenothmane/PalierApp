@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/i18n.dart';
 import '../core/models.dart';
-import 'move_gif.dart';
+import 'move_picture.dart';
 import 'theme.dart';
 
 /// Scrolling page with a big title, pull to refresh, and a readable width on large screens.

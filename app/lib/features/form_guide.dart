@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'dart:ui' as ui;
 
@@ -10,10 +11,16 @@ import '../core/i18n.dart';
 import '../core/models.dart';
 import '../core/store.dart';
 import '../moves/body.dart';
+import '../moves/figure.dart';
+import '../moves/lens.dart';
 import '../moves/move.dart';
 import '../moves/moves.dart';
+import '../moves/props.dart';
 import '../moves/space.dart';
 import '../moves/stage.dart';
+import '../moves/studio.dart' deferred as studio;
+import '../moves/theatre.dart';
+import '../ui/move_picture.dart';
 import '../ui/load_visual.dart';
 import '../ui/on_screen.dart';
 import '../ui/theme.dart';
@@ -81,7 +88,10 @@ class _Film extends ChangeNotifier {
   double _sway = 0;
   double? _turnTo;
   bool swaying = true, playing = true, scrubbing = false;
-  Mistake? mistake;
+  Mistake? mistake, _before;
+
+  /// From 0 to 1 while one version turns into another.
+  double _change = 1;
 
   /// 0 or 1: the half of the repetition being played.
   late final half = ValueNotifier(move.half(0));
@@ -92,9 +102,10 @@ class _Film extends ChangeNotifier {
   double get cycle => move.cycle(mistake?.flaw);
   double get position => (seconds % cycle) / cycle;
   double get view => yaw + (swaying ? 15 * sin(_sway * 0.45) : 0);
-  bool get moving => (playing && !scrubbing) || _turnTo != null;
+  bool get moving => (playing && !scrubbing) || _turnTo != null || _change < 1;
 
   void tick(double dt) {
+    _change = min(1, _change + dt / 0.5);
     if (playing && !scrubbing) {
       seconds += dt * speed;
       if (swaying) _sway += dt;
@@ -140,8 +151,26 @@ class _Film extends ChangeNotifier {
     _turnTo = (_turnTo ?? yaw) + 90;
   }
 
-  void show(Mistake? m) {
+  /// Everything to draw now: between two versions while one turns into the other.
+  (Shot, Figure) now(List<double>? plates) {
+    (Shot, Figure) version(Mistake? m) {
+      final at = position * move.cycle(m?.flaw), flaw = m?.flaw, effort = move.effort(at, flaw);
+      final shot = move.shot(Take(move.progress(at, flaw), flaw: flaw, plates: plates));
+      return (shot, Figure(shot.pose, breath: move.breath(at, flaw), effort: {for (final r in move.helps) r: effort * 0.6, for (final r in move.works) r: effort}));
+    }
+
+    final to = version(mistake);
+    if (_change >= 1) return to;
+    final from = version(_before), k = part(_change, 0, 1);
+    return (Shot(to.$1.pose, Gear.between(from.$1.gear, to.$1.gear, k)), Figure.between(from.$2, to.$2, k));
+  }
+
+  /// [still]: at once, for people who do not want things to move.
+  void show(Mistake? m, {bool still = false}) {
+    if (m == mistake) return;
     final at = position;
+    _before = mistake;
+    _change = still ? 1 : 0;
     mistake = m;
     seconds = at * cycle;
     _changed();
@@ -164,6 +193,9 @@ class FormGuide extends StatefulWidget {
   /// When known, the bar carries the user's next weight.
   final Progression? progression;
 
+  /// Whether the graphics chip draws. Off in tests, which have none, and once it proved too slow.
+  static bool graphics = true;
+
   @override
   State<FormGuide> createState() => _FormGuideState();
 }
@@ -173,22 +205,66 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
   late _Film _film = _Film(_move);
   late final Ticker _ticker = createTicker(_onTick);
   Duration _last = Duration.zero;
-  double _load = 0.016;
+  double _load = 0.016, _struggle = 0;
   bool _halved = false, _skip = false;
+  Theatre? _theatre;
+
+  /// The mannequin drawn without the graphics chip, where that one cannot be used.
   Stage? _stage;
-  bool _ready = false;
+  bool _ready = false, _prepared = false;
 
   @override
   void initState() {
     super.initState();
-    if (BodyMesh.loaded case final body?) {
-      _stage = Stage(body);
-    } else {
-      BodyMesh.load().then((body) {
-        if (mounted) setState(() => _stage = Stage(body));
-      }, onError: (_) {});
+    _open();
+  }
+
+  Future<void> _open() async {
+    // On an old phone or a very slow connection, a simpler mannequin is better than none.
+    final late = Timer(const Duration(seconds: 25), _draw);
+    try {
+      if (!FormGuide.graphics) throw UnsupportedError('switched off');
+      await studio.loadLibrary();
+      final theatre = await studio.openStudio();
+      if (!mounted) return theatre.dispose();
+      _theatre = theatre;
+      await _prepare();
+    } catch (e) {
+      debugPrint('3D without the graphics chip: $e');
+      _theatre?.dispose();
+      _theatre = null;
+      await _draw();
+    } finally {
+      late.cancel();
     }
   }
+
+  /// Too slow for this device: remembered, so that the next guide does not try again.
+  void _giveUp() {
+    FormGuide.graphics = false;
+    final theatre = _theatre;
+    _theatre = null;
+    _prepared = false;
+    _struggle = 0;
+    WidgetsBinding.instance.addPostFrameCallback((_) => theatre?.dispose());
+    unawaited(_draw());
+  }
+
+  Future<void> _draw() async {
+    try {
+      final body = BodyMesh.loaded ?? await BodyMesh.load();
+      if (mounted && !_prepared) setState(() => _stage = Stage(body));
+    } catch (_) {} // The instructions below remain.
+  }
+
+  Future<void> _prepare() async {
+    final move = _move;
+    final (shot, figure) = _film.now(_plates);
+    await _theatre?.prepare(shot, figure, _lens(const Size(400, 400)), move.glow);
+    if (mounted && _theatre != null && move == _move) setState(() => _prepared = true);
+  }
+
+  Lens _lens(Size size) => Lens(_move.camera(yaw: _film.view, pitch: _film.pitch, aspect: size.width / size.height, wide: true), size);
 
   @override
   void didChangeDependencies() {
@@ -213,6 +289,8 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
       _film.dispose();
       _move = moves[widget.slug]!;
       _film = _Film(_move);
+      _prepared = false;
+      unawaited(_prepare().catchError((_) => _draw()));
     }
   }
 
@@ -220,10 +298,11 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
   void dispose() {
     _ticker.dispose();
     _film.dispose();
+    _theatre?.dispose();
     super.dispose();
   }
 
-  double get _farEnd => (0.35 + _move.firstHalf(null) + 0.15) / _move.cycle();
+  double get _farEnd => (Move.pause * 1.4 + _move.firstHalf(null)) / _move.cycle();
 
   void _onTick(Duration now) {
     final dt = (now - _last).inMicroseconds / 1e6;
@@ -231,10 +310,16 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
       _last = now;
       return;
     }
-    // A phone that cannot keep up looks better at a steady half speed than at an uneven full one.
-    _load += (min(dt / (_halved ? 2 : 1), 0.1) - _load) * 0.05;
-    if (!_halved && _load > 0.022) _halved = true;
-    if (_halved && (_skip = !_skip)) return;
+    if (_prepared) {
+      // The studio lowers its own quality on slow phones. Where not even that helps, there is no real graphics chip.
+      _struggle = dt > 0.12 ? _struggle + min(dt, 0.6) : max(0, _struggle - dt);
+      if (_struggle > 3.5) _giveUp();
+    } else {
+      // A phone that cannot keep up looks better at a steady half speed than at an uneven full one.
+      _load += (min(dt / (_halved ? 2 : 1), 0.1) - _load) * 0.05;
+      if (!_halved && _load > 0.022) _halved = true;
+      if (_halved && (_skip = !_skip)) return;
+    }
     _last = now;
     _film.tick(min(dt, 0.1));
   }
@@ -280,7 +365,7 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
   }
 
   Widget _scene(List<double>? plates) {
-    final stage = _stage;
+    final theatre = _prepared ? _theatre : null, stage = theatre == null ? _stage : null;
     return Semantics(
       image: true,
       label: t('${widget.name} shown in 3D by a mannequin', '${widget.name} montré en 3D par un mannequin'),
@@ -293,18 +378,34 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
             _film.drag(d.localPosition - _held);
             _held = d.localPosition;
           },
-          child: stage == null
-              ? const SizedBox.expand()
-              : RepaintBoundary(
-                  child: CustomPaint(
-                    size: Size.infinite,
-                    painter: _ScenePainter(_film, stage, plates, MediaQuery.devicePixelRatioOf(context)),
+          child: AnimatedSwitcher(
+            duration: context.still ? Duration.zero : const Duration(milliseconds: 350),
+            child: theatre == null && stage == null
+                ? _waiting()
+                : RepaintBoundary(
+                    key: ValueKey(theatre != null),
+                    child: CustomPaint(
+                      size: Size.infinite,
+                      painter: _ScenePainter(_film, theatre, stage, plates, MediaQuery.devicePixelRatioOf(context), _lens),
+                    ),
                   ),
-                ),
+          ),
         ),
       ),
     );
   }
+
+  /// The small picture of the movement, already on the device, until the real thing is there.
+  Widget _waiting() => Stack(fit: StackFit.expand, children: [
+        if (!context.still) Center(child: AspectRatio(aspectRatio: 1, child: Opacity(opacity: 0.55, child: MovePicture(slug: widget.slug)))),
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: Semantics(
+            label: t('Loading the 3D view', 'Chargement de la vue 3D'),
+            child: const LinearProgressIndicator(minHeight: 2, color: Color(0xFF8AB0FF), backgroundColor: Color(0x00000000)),
+          ),
+        ),
+      ]);
 
   Offset _held = Offset.zero;
 
@@ -362,7 +463,7 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
             borderRadius: BorderRadius.circular(10),
             child: InkWell(
               borderRadius: BorderRadius.circular(10),
-              onTap: () => setState(() => _film.show(m)),
+              onTap: () => setState(() => _film.show(m, still: context.still)),
               child: Container(
                 constraints: const BoxConstraints(minHeight: 46),
                 padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 6),
@@ -459,12 +560,16 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
 }
 
 class _ScenePainter extends CustomPainter {
-  _ScenePainter(this.film, this.stage, this.plates, this.ratio) : super(repaint: film);
+  _ScenePainter(this.film, this.theatre, this.stage, this.plates, this.ratio, this.aim) : super(repaint: theatre == null ? film : Listenable.merge([film, theatre.again]));
 
   final _Film film;
-  final Stage stage;
+
+  /// One of the two draws.
+  final Theatre? theatre;
+  final Stage? stage;
   final List<double>? plates;
   final double ratio;
+  final Lens Function(Size) aim;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -475,37 +580,42 @@ class _ScenePainter extends CustomPainter {
     );
 
     final move = film.move, flaw = film.mistake?.flaw;
-    final shot = move.shot(Take(move.progress(film.seconds, flaw), flaw: flaw, plates: plates));
-    final camera = move.camera(yaw: film.view, pitch: film.pitch, aspect: size.width / size.height, wide: true);
-    if (ratio >= 2) {
-      stage.paint(canvas, size, shot, camera, glow: move.glow);
-    } else {
-      // Triangles have hard edges: on ordinary screens, draw twice as large and shrink.
-      final recorder = ui.PictureRecorder();
-      stage.paint(Canvas(recorder)..scale(2), size, shot, camera, glow: move.glow);
-      final picture = recorder.endRecording();
-      final image = picture.toImageSync((size.width * 2).ceil(), (size.height * 2).ceil());
-      canvas.drawImageRect(image, Rect.fromLTWH(0, 0, size.width * 2, size.height * 2), Offset.zero & size, Paint()..filterQuality = FilterQuality.medium);
-      image.dispose();
-      picture.dispose();
+    final (shot, figure) = film.now(plates);
+    final lens = aim(size), camera = lens.camera;
+    if (theatre case final theatre?) {
+      theatre.paint(canvas, lens, ratio.clamp(1.6, 2.5), shot, figure, effort: move.effort(film.seconds, flaw));
+    } else if (stage case final stage?) {
+      _draw(canvas, size, stage, shot, camera);
     }
 
     if (move.path) {
       final dot = Paint()..color = const Color(0x80F1F4F5);
       for (final path in _paths()) {
         for (final p in path) {
-          canvas.drawCircle(stage.project(p), 1.6, dot);
+          canvas.drawCircle(lens.project(p), 1.6, dot);
         }
       }
     }
     if (film.mistake case final m?) {
       final radius = size.shortestSide * 0.066;
       for (final p in move.look(m.spot, shot.pose)) {
-        final at = stage.project(p);
+        final at = lens.project(p);
         canvas.drawCircle(at, radius, Paint()..color = const Color(0x33F0484D));
         canvas.drawCircle(at, radius, Paint()..color = wrongColour..style = PaintingStyle.stroke..strokeWidth = 3);
       }
     }
+  }
+
+  void _draw(Canvas canvas, Size size, Stage stage, Shot shot, Camera camera) {
+    if (ratio >= 2) return stage.paint(canvas, size, shot, camera, glow: film.move.glow);
+    // Triangles have hard edges: on ordinary screens, draw twice as large and shrink.
+    final recorder = ui.PictureRecorder();
+    stage.paint(Canvas(recorder)..scale(2), size, shot, camera, glow: film.move.glow);
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync((size.width * 2).ceil(), (size.height * 2).ceil());
+    canvas.drawImageRect(image, Rect.fromLTWH(0, 0, size.width * 2, size.height * 2), Offset.zero & size, Paint()..filterQuality = FilterQuality.medium);
+    image.dispose();
+    picture.dispose();
   }
 
   static final _known = <(String, Flaw?), List<List<V3>>>{};
@@ -513,7 +623,7 @@ class _ScenePainter extends CustomPainter {
   List<List<V3>> _paths() => _known[(film.move.slug, film.mistake?.flaw)] ??= film.move.trace(film.mistake?.flaw);
 
   @override
-  bool shouldRepaint(_ScenePainter old) => old.film != film || old.stage != stage || old.ratio != ratio || old.plates != plates;
+  bool shouldRepaint(_ScenePainter old) => old.film != film || old.theatre != theatre || old.stage != stage || old.ratio != ratio || old.plates != plates;
 }
 
 /// The guide as a section of a page. It stops moving when scrolled away.
