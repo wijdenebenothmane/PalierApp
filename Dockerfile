@@ -2,7 +2,8 @@
 FROM debian:stable-slim AS web
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git unzip xz-utils && rm -rf /var/lib/apt/lists/*
 RUN git clone --depth 1 --branch 3.50.3 https://github.com/flutter/flutter.git /flutter
-ENV PATH="/flutter/bin:$PATH"
+# Flutter's archives name an owner that some build machines (Render) do not have: as root, tar would fail trying to set it.
+ENV PATH="/flutter/bin:$PATH" TAR_OPTIONS=--no-same-owner
 RUN git config --global --add safe.directory /flutter && flutter precache --web
 WORKDIR /app
 COPY app/pubspec.yaml app/pubspec.lock ./
