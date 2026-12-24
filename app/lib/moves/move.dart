@@ -195,8 +195,8 @@ class Move {
     yield* s.gear.outline;
   }
 
-  /// Fits the movement in a picture of proportions [aspect] (width over height), seen from [yaw].
-  Camera camera({double? yaw, double? pitch, double aspect = 1, bool wide = false}) {
+  /// Fits the movement in a picture of proportions [aspect] (width over height), seen from [yaw]. A larger figure needs more [room].
+  Camera camera({double? yaw, double? pitch, double aspect = 1, bool wide = false, double room = 1}) {
     final y = yaw ?? this.yaw, p = pitch ?? this.pitch;
     final f = V3(sin(rad(y)) * cos(rad(p)), sin(rad(p)), cos(rad(y)) * cos(rad(p)));
     final r = V3.up.cross(f).unit, u = f.cross(r);
@@ -222,7 +222,7 @@ class Move {
         reach = max(reach, max(d.dot(r).abs() / max(aspect, 1), d.dot(u).abs() * min(aspect, 1)) * larger + 0.065);
       }
     }
-    return Camera(yaw: y, pitch: p, centre: focus ?? centre, reach: reach / zoom);
+    return Camera(yaw: y, pitch: p, centre: focus ?? centre, reach: (reach / zoom) * room);
   }
 
   /// Where to look for a mistake.

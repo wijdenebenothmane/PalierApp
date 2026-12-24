@@ -1,6 +1,7 @@
 """Step 4. Packs the skin on one square, raises the muscles, and paints relief, grooves and fibres.
 
-Writes work/figure.npz (the mesh with its place on the square) and work/maps.npz (what each point of the square holds)."""
+Writes work/figure.npz (the mesh with its place on the square) and work/maps.npz (what each point of the square holds).
+With "anime" behind it: work/anime_figure.npz and work/anime_maps.npz, painted from the fine sculpture of anime_body.py."""
 import sys
 
 import numpy as np
@@ -11,11 +12,12 @@ from scipy.spatial import cKDTree
 from muscles import REGIONS, lay
 from skin import WORK, turn
 
-SKIN, SHORTS, SHOE, SOLE, SOCK = range(5)
-SIZE = int(sys.argv[1]) if len(sys.argv) > 1 else 1024
+SKIN, SHORTS, SHOE, SOLE, SOCK, HEAD, HAIR = range(7)
+ANIME = "anime" in sys.argv[1:]
+SIZE = next((int(a) for a in sys.argv[1:] if a.isdigit()), 1536 if ANIME else 1024)
 GRID = 256
 
-d = np.load(WORK / "body.npz")
+d = np.load(WORK / ("anime.npz" if ANIME else "body.npz"))
 co, weights, middle, columns = d["co"].astype(float), d["weights"], d["middle"], list(d["columns"])
 kind, sculpt = d["kind"], d["sculpt"].astype(float)
 start = np.concatenate([[0], np.cumsum(d["total"])[:-1]])
@@ -85,7 +87,7 @@ for members in islands.values():
     tile = (int(uvs[members[0]][:, 0].mean()), int(uvs[members[0]][:, 1].mean()))
     k = kind[members[0]]
     under = k == SOLE and uvs[members[0]].min() < 0
-    care = 0.45 if under else 0.92 if k in (SHOE, SOLE) else {(0, 2): 0.72, (1, 2): 0.25, (2, 2): 0.92, (3, 2): 1.05, (5, 2): 0.96, (6, 2): 0.96}.get(tile, 1.0)
+    care = 0.45 if under else 0.92 if k in (SHOE, SOLE) else {(0, 2): 0.72, (1, 2): 0.25, (2, 2): 0.92, (3, 2): 1.05, (5, 2): 0.96, (6, 2): 0.96, (12, 0): 1.7, (14, 0): 1.3, (15, 0): 1.3, (16, 0): 1.3}.get(tile, 1.0)
     surface, flat = sum(area3(co[faces[i]]) for i in members), sum(area2(uvs[i]) for i in members)
     if under:
         for i in members:  # nothing to see there: one plain patch
@@ -157,9 +159,14 @@ print(f"{len(islands)} pieces, {filled:.0%} of the square, {1000 / (low * SIZE):
 place = [place[i] for i in range(len(faces))]
 
 # ── The muscles, as a field over the skin ──
-layout = lay()
+if ANIME:
+    from anime_muscles import MUSCLES
+    from anime_paint import dress
+    layout = [(m[0], REGIONS.index(m[1]), m[2], 0.0, []) for m in MUSCLES]  # already laid, and modelled, by anime_body.py
+else:
+    layout = lay()
 trees = []
-for name, region, width, high_, lines in layout:
+for name, region, width, high_, lines in ([] if ANIME else layout):
     pts, tangent, along_, fibre = [], [], [], []
     for k, line in enumerate(lines):
         seg = np.linalg.norm(np.diff(line, axis=0), axis=1)
@@ -217,7 +224,7 @@ cloth = np.zeros(len(co), bool)
 for f, k in zip(faces, kind):
     if k == SHORTS:
         cloth[f] = True
-who, inside, _ = field(co, cloth)
+who, inside = (d["who"], d["own"]) if ANIME else field(co, cloth)[:2]
 raised = np.where(on_body & (who >= 0), stands[who] * belly(inside, 0.016), 0)
 raised = np.where(cloth, raised * 0.35, raised)
 fit_normals = smooth_normals(co, faces)
@@ -234,7 +241,7 @@ for i, q in enumerate(np.round(moved / 2e-5).astype(int)):
 face_of = np.full((SIZE, SIZE), -1)
 bary = np.zeros((SIZE, SIZE, 3))
 corner_of = np.zeros((SIZE, SIZE, 3), int)
-priority = np.array([1, 2, 1, 1, 1])
+priority = np.array([1, 2, 1, 1, 1, 1, 1])
 rank = np.zeros((SIZE, SIZE), int)
 for i in sorted(range(len(faces)), key=lambda i: priority[kind[i]]):
     f, u = faces[i], place[i] * SIZE - 0.5
@@ -275,7 +282,32 @@ def even(values, sigma=2.6 * SIZE / 1024):
     return ndimage.gaussian_filter(a, sigma)[full] / np.maximum(ndimage.gaussian_filter(m, sigma)[full], 1e-3)
 
 
-who, inside, near = field(P, K == SHORTS, even)
+# Which corners of its face each point lies between, and where that is on the original texture.
+index = face_of[full]
+f0 = np.array([list(f[:4]) + [f[-1]] * (4 - len(f[:4])) for f in faces])
+hit = np.stack([(f0[index] == corner_of[full][:, j:j + 1]).argmax(1) for j in range(3)], 1)
+own = np.full((len(faces), 4, 2), -9.0)
+for i, q in enumerate(d["uv"][s0:s0 + t0] for s0, t0 in zip(start, d["total"])):
+    own[i, :min(4, len(q))] = q[:4]
+texel_uv = np.zeros((len(P), 2))
+plain = d["total"][index] <= 4  # faces with extra corners are left out
+texel_uv[plain] = (own[index[plain][:, None], hit[plain]] * bary[full][plain][:, :, None]).sum(1)
+
+if ANIME:
+    sculpture = np.load(WORK / "anime_body.npz")
+    fine_tree = cKDTree(sculpture["fine_uv"])
+    body_like = np.isin(K, (SKIN, SHORTS, SOCK))
+    at, lost = np.flatnonzero(body_like & plain), np.flatnonzero(body_like & ~plain)
+    texel_uv[lost] = texel_uv[at[cKDTree(P[at]).query(P[lost], workers=-1)[1]]]  # as the nearest place that has one
+    plain[lost] = True
+    at = np.flatnonzero(body_like)
+    _, k = fine_tree.query(texel_uv[at], workers=-1)
+    who, inside, cut, vein = np.full(len(P), -1), np.zeros(len(P)), np.zeros(len(P)), np.zeros(len(P))
+    who[at], inside[at], cut[at], vein[at] = sculpture["fine_who"][k], sculpture["fine_own"][k], sculpture["fine_cut"][k], sculpture["fine_vein"][k]
+    who[who == len(layout)] = -1
+    near = None
+else:
+    who, inside, near = field(P, K == SHORTS, even)
 bodylike = (K == SKIN) | (K == SHORTS) | (K == SOCK)
 who = np.where(bodylike, who, -1)
 inside = np.where(who >= 0, inside, 0)
@@ -326,12 +358,9 @@ weave[s] = np.sin(np.arctan2(P[s, 0] - 0.158, P[s, 2] + 0.03) * 34)
 
 shoe = np.isin(K, (SHOE, SOLE))
 ring_uv = np.full((len(P), 2), -1.0)
-index = face_of[full]
 turns = np.zeros((len(faces), 4, 2)) - 1
 for i, u in shoe_uv.items():
     turns[i, :len(u)] = u
-f0 = np.array([list(f[:4]) + [f[-1]] * (4 - len(f[:4])) for f in faces])
-hit = np.stack([(f0[index] == corner_of[full][:, j:j + 1]).argmax(1) for j in range(3)], 1)
 ring_uv = (turns[index[:, None], hit] * bary[full][:, :, None]).sum(1)
 u, r = ring_uv[:, 0], ring_uv[:, 1]
 up = (r - 6) / 13  # 0 at the sole, 1 at the collar
@@ -361,6 +390,10 @@ shade[tread] = 0.55
 collar = S & (up > 1.0)
 shade[collar] = 0.6
 height += weave * np.where(K == SHORTS, 0.00006, np.where(K == SOCK, 0.00022, 0.00010))
+
+if ANIME:
+    colour, more = dress(P, N, K, texel_uv, accent, cut, vein)
+    height += more
 
 # ── From heights to slopes ──
 H = np.zeros((SIZE, SIZE))
@@ -401,19 +434,15 @@ if not carving.exists():
     fn = np.stack([np.bincount(quad.ravel(), np.repeat(cross[:, a], 4), len(fc)) for a in range(3)], 1)
     around = fn[quad].mean(1)
     np.savez(carving, uv=quv.mean(1), normal=around / np.maximum(np.linalg.norm(around, axis=1, keepdims=True), 1e-12))
-carving = np.load(carving)
+if ANIME:
+    top = np.load(WORK / "anime_head.npz")
+    carving = {"uv": np.concatenate([sculpture["fine_uv"], top["fine_uv"] + [12, 0]]), "normal": np.concatenate([sculpture["fine_normal"], top["fine_normal"]])}
+    sculpt, bare = moved, np.isin(K, (SKIN, HEAD)) & plain
+else:
+    carving = np.load(carving)
+    bare = (K == SKIN) & plain
 tree = cKDTree(carving["uv"])
-bare = (K == SKIN)
-own = np.full((len(faces), 4, 2), -9.0)
-for i, q in enumerate(d["uv"][s0:s0 + t0] for s0, t0 in zip(start, d["total"])):
-    if kind[i] == SKIN:
-        own[i, :min(4, len(q))] = q[:4]
-# Faces with extra corners: find them by their own corner list.
-texel_uv = np.zeros((len(P), 2))
-plain = d["total"][index] <= 4
-texel_uv[plain] = (own[index[plain][:, None], hit[plain]] * bary[full][plain][:, :, None]).sum(1)
-bare &= plain
-low_n = smooth_normals(sculpt, faces, flat=False)
+low_n = smooth_normals(sculpt, faces, flat=ANIME)
 LN = spread(low_n)
 LN /= np.maximum(np.linalg.norm(LN, axis=1, keepdims=True), 1e-9)
 SP = np.zeros((SIZE, SIZE, 3))
@@ -454,19 +483,22 @@ def fill(values, blank=0.0):
 
 
 region = np.where(who >= 0, region_of[who], 0)
-glow = np.where(region > 0, strong * (1 - 0.55 * groove), 0) * np.where(K == SHORTS, 0.8, 1)
+glow = np.where(region > 0, strong * (1 - 0.55 * groove), 0) * np.where(K == SHORTS, 0.55 if ANIME else 0.8, 1)
 maps["nx"], maps["ny"] = fill(nx), fill(ny)
 maps["shade"], maps["glow"] = fill(shade, 1), fill(glow)
 maps["fibre"] = fill(np.where(who >= 0, fibres, 0))
 maps["region"], maps["kind"], maps["accent"] = fill(region), fill(K), fill(accent)
-np.savez(WORK / "maps.npz", **{k: v.astype("f4") for k, v in maps.items()})
+if ANIME:
+    lit = np.clip(colour * np.clip(shade, 0.4, 1.15)[:, None], 0, 1)
+    maps["colour"] = np.stack([fill(lit[:, a]) for a in range(3)], -1)
+np.savez(WORK / ("anime_maps.npz" if ANIME else "maps.npz"), **{k: v.astype("f4") for k, v in maps.items()})
 
 # ── The mesh, with one point per corner that differs on the square ──
 # A muscle that swells takes over from the bone it moves with, and from no other: the skin goes where it went.
 swell = {"pec": ("chest", "chest"), "delt": ("upper.L", "frontDelt", "sideDelt", "rearDelt"), "biceps": ("upper.L", "biceps"), "triceps": ("upper.L", "triceps"),
          "lat": ("chest", "lats"), "glute": ("pelvis", "glutes"), "quad": ("thigh.L", "quads"), "ham": ("thigh.L", "hamstrings"), "calf": ("shin.L", "calves")}
 
-who, inside, _ = field(co, cloth)
+who, inside = (d["who"], d["own"]) if ANIME else field(co, cloth)[:2]
 who = np.where(on_body, who, -1)
 for joint, (bone, *names) in swell.items():
     share = np.where(np.isin(region_of[who], [REGIONS.index(n) for n in names]) & (who >= 0), belly(inside, 0.018), 0) * 0.85
@@ -522,6 +554,6 @@ t3 /= np.linalg.norm(t3, axis=1, keepdims=True)
 handed = np.zeros(len(V))
 for j in range(3):
     np.add.at(handed, tri[:, j], np.sign(det))
-np.savez(WORK / "figure.npz", co=moved[V], normal=nn, tangent=t3, handed=np.where(handed >= 0, 1, -1), uv=UV, weights=weights[V], middle=middle[V],
+np.savez(WORK / ("anime_figure.npz" if ANIME else "figure.npz"), co=moved[V], normal=nn, tangent=t3, handed=np.where(handed >= 0, 1, -1), uv=UV, weights=weights[V], middle=middle[V],
          tri=tri, kind=mat, columns=np.array(columns), fingers=d["fingers"], closed=d["closed"], opened=d["opened"])
 print(len(V), "points,", len(tri), "triangles in the half body")

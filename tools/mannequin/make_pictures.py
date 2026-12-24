@@ -2,6 +2,7 @@
 
     python tools/mannequin/make_pictures.py            all of them
     python tools/mannequin/make_pictures.py squat dip  only these
+    python tools/mannequin/make_pictures.py anime      those of the anime mode, in app/assets/moves/anime
 
 Needs Flutter and Node on the path, Chrome or Edge, and Pillow. Run `npm install` in tools/e2e once.
 """
@@ -16,7 +17,9 @@ from PIL import Image
 
 SIZE, ACROSS, DOWN, COUNT = 200, 4, 3, 22
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-APP, OUT = ROOT / "app", ROOT / "app" / "assets" / "moves"
+ANIME = "anime" in sys.argv[1:]
+APP, OUT = ROOT / "app", ROOT / "app" / "assets" / "moves" / ("anime" if ANIME else "")
+OUT.mkdir(parents=True, exist_ok=True)
 MOVES = {}
 for file in (APP / "lib" / "moves").glob("*.dart"):
     for slug, body in re.findall(r"\bMove\(\s*'([a-z-]+)',(.*?)\bact:", file.read_text(encoding="utf8"), re.S):
@@ -37,12 +40,12 @@ def assemble(folder, page, place, slug):
     return target.stat().st_size
 
 
-slugs = sys.argv[1:] or sorted(MOVES)
+slugs = [a for a in sys.argv[1:] if a != "anime"] or sorted(MOVES)
 with tempfile.TemporaryDirectory() as folder:
     folder = pathlib.Path(folder)
     page, shots = folder / "page", folder / "shots"
     shots.mkdir()
     subprocess.run([shutil.which("flutter"), "build", "web", "--release", "--no-wasm-dry-run", "--no-web-resources-cdn", "-t", "tool/studio_page.dart", "-o", str(page)], cwd=APP, check=True)
-    subprocess.run([shutil.which("node"), str(pathlib.Path(__file__).with_name("film.mjs")), str(page), str(shots), ",".join(slugs)], check=True)
+    subprocess.run([shutil.which("node"), str(pathlib.Path(__file__).with_name("film.mjs")), str(page), str(shots), ",".join(slugs), *(["anime"] if ANIME else [])], check=True)
     sizes = [assemble(shots, i // (ACROSS * DOWN), i % (ACROSS * DOWN), slug) for i, slug in enumerate(slugs)]
     print(f"{len(sizes)} pictures, {sum(sizes) / 1024:.0f} KB in all, largest {max(sizes) / 1024:.0f} KB")

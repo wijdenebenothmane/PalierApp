@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'core/api.dart';
 import 'core/auth.dart';
 import 'core/i18n.dart';
+import 'core/performer.dart';
 import 'core/reminders/reminders.dart';
 import 'core/store.dart';
 import 'features/auth_page.dart';
@@ -25,6 +26,7 @@ Future<void> main() async {
   usePathUrlStrategy();
   await initializeDateFormatting();
   await I18n.instance.load();
+  await Performer.instance.load();
 
   final api = ApiClient();
   final auth = Auth(api);

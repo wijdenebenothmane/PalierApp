@@ -7,6 +7,7 @@ import '../core/api.dart';
 import '../core/auth.dart';
 import '../core/i18n.dart';
 import '../core/models.dart';
+import '../core/performer.dart';
 import '../core/reminders/reminders.dart';
 import '../core/store.dart';
 import '../ui/theme.dart';
@@ -157,6 +158,15 @@ class _ProfilePageState extends State<ProfilePage> {
               selected: {user.language},
               onSelectionChanged: (s) => _update({'language': s.first}),
             )),
+            ListenableBuilder(
+              listenable: Performer.instance,
+              builder: (context, _) => line(
+                t('Anime mode', 'Mode anime'),
+                t('Azren, a very muscular anime fighter, shows the exercises', "Azren, un combattant d'anime très musclé, montre les exercices"),
+                Semantics(label: t('Anime mode', 'Mode anime'), child: Switch(value: Performer.instance.anime, onChanged: (on) => Performer.instance.set(anime: on))),
+                onTap: () => Performer.instance.set(anime: !Performer.instance.anime),
+              ),
+            ),
             line(t('Change password', 'Changer de mot de passe'), null, chevron, onTap: _password),
             line(t('Copy all my data', 'Copier toutes mes données'), t('Every set, as CSV', 'Chaque série, en CSV'), chevron, onTap: _export),
           ]),

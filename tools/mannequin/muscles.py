@@ -111,18 +111,20 @@ def _hits(origin, way, tri):
     return np.sort(t[ok & (u >= -1e-6) & (v >= -1e-6) & (u + v <= 1 + 1e-6) & (t > 1e-5)])
 
 
-def lay():
-    """What [_lay] finds, kept from one run to the next while nothing it depends on changes."""
+def lay(muscles=None):
+    """What [_lay] finds, kept from one run to the next: only muscles that changed are laid again."""
     import hashlib
     import pickle
-    stamp = hashlib.md5(Path(__file__).read_bytes() + (WORK / "surface.npz").read_bytes()).hexdigest()[:10]
-    kept = WORK / f"laid-{stamp}.pickle"
-    if not kept.exists():
-        kept.write_bytes(pickle.dumps(_lay()))
-    return pickle.loads(kept.read_bytes())
+    muscles = muscles or MUSCLES
+    ground = hashlib.md5(Path(__file__).read_bytes() + (WORK / "surface.npz").read_bytes()).hexdigest()
+    places = [WORK / f"laid-{hashlib.md5((ground + repr(m)).encode()).hexdigest()[:12]}.pickle" for m in muscles]
+    missing = [i for i, kept in enumerate(places) if not kept.exists()]
+    for i, found in zip(missing, _lay([muscles[i] for i in missing]) if missing else []):
+        places[i].write_bytes(pickle.dumps(found))
+    return [pickle.loads(kept.read_bytes()) for kept in places]
 
 
-def _lay():
+def _lay(muscles):
     """Every muscle as (region, width, height, [fibres]): fibres are fine lines of points on the skin, in the app's metres."""
     d = np.load(WORK / "surface.npz")
     start = np.concatenate([[0], np.cumsum(d["total"])[:-1]])
@@ -161,7 +163,7 @@ def _lay():
         return o + way * t[0] if len(t) else None
 
     out = []
-    for name, region, width, high, fibres in MUSCLES:
+    for name, region, width, high, fibres in muscles:
         lines = []
         for chart, *marks in fibres:
             marks = np.array(marks, float)

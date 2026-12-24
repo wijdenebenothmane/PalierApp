@@ -125,9 +125,13 @@ class FigureMesh {
 
 /// The pictures laid on the skin: relief of the muscles, cloth and shoes, then the colours of one movement.
 class SkinPaint {
-  SkinPaint._(this._shade, this._region, this._glow, this._paint, this.relief, this.finish);
+  SkinPaint._(this.size, this._shade, this._region, this._glow, this._paint, this._own, this.relief, this.finish);
 
-  static const size = 1024, _texels = size * size;
+  final int size;
+  int get _texels => size * size;
+
+  /// The colours of a figure that brings its own; the others are painted with [_colours].
+  final Uint8List? _own;
 
   final Uint8List _shade, _region, _glow, _paint;
 
@@ -137,17 +141,18 @@ class SkinPaint {
   static const _colours = [0xA7B0B8, 0x262E35, 0x323B43, 0xF1F3F5, 0xE6EAED, 0x2A66F0, 0xE9EDEF];
   static const _rough = [0.52, 0.86, 0.68, 0.72, 0.92, 0.60, 0.85];
 
-  static Future<SkinPaint> load() async {
-    final [skin, who] = await Future.wait([pixels('assets/figure/skin.webp'), pixels('assets/figure/muscles.webp')]);
-    final shade = Uint8List(_texels), region = Uint8List(_texels), glow = Uint8List(_texels), paint = Uint8List(_texels);
-    final relief = Uint8List(_texels * 4), finish = Uint8List(_texels * 4);
-    for (var i = 0, o = 0; i < _texels; i++, o += 4) {
-      final x = skin[o] - 128, y = skin[_texels * 4 + o] - 128;
+  static Future<SkinPaint> load(String folder, {bool coloured = false}) async {
+    final [skin, who, ...own] = await Future.wait([for (final f in ['skin', 'muscles', if (coloured) 'colour']) pixels('$folder/$f.webp')]);
+    final texels = who.length ~/ 4;
+    final shade = Uint8List(texels), region = Uint8List(texels), glow = Uint8List(texels), paint = Uint8List(texels);
+    final relief = Uint8List(texels * 4), finish = Uint8List(texels * 4);
+    for (var i = 0, o = 0; i < texels; i++, o += 4) {
+      final x = skin[o] - 128, y = skin[texels * 4 + o] - 128;
       relief[o] = skin[o];
-      relief[o + 1] = skin[_texels * 4 + o];
+      relief[o + 1] = skin[texels * 4 + o];
       relief[o + 2] = 128 + sqrt(max(0, 127 * 127 - x * x - y * y)).round();
       relief[o + 3] = 255;
-      shade[i] = skin[_texels * 8 + o];
+      shade[i] = skin[texels * 8 + o];
       region[i] = (who[o] / 12).round();
       glow[i] = who[o + 1];
       paint[i] = (who[o + 2] / 30).round();
@@ -155,7 +160,7 @@ class SkinPaint {
       finish[o + 1] = (255 * (_rough[paint[i]] + (150 - shade[i]) * 0.0012)).round().clamp(40, 255);
       finish[o + 3] = 255;
     }
-    return SkinPaint._(shade, region, glow, paint, relief, finish);
+    return SkinPaint._(sqrt(texels).round(), shade, region, glow, paint, own.firstOrNull, relief, finish);
   }
 
   /// The bare colours of a picture, four bytes each.
@@ -189,10 +194,16 @@ class SkinPaint {
     glow.forEach((region, look) => lit
       ..setAll(region.index * 4, _split(look.$1))
       ..[region.index * 4 + 3] = look.$2 * 1.15 / 255);
-    final out = Uint8List(_texels * 4), screen = _screen;
-    for (var i = 0, o = 0; i < _texels; i++, o += 4) {
+    final out = Uint8List(_texels * 4), screen = _screen, own = _own;
+    final light = Float64List.fromList([for (var i = 0; i < 256; i++) _linear(i) * 4095]);
+    for (var i = 0, o = 0, n = _texels; i < n; i++, o += 4) {
       final s = _shade[i], p = _paint[i] * 3, r = _region[i] * 4, d = deep[s] * 4095;
       var red = base[p] * d, green = base[p + 1] * d, blue = base[p + 2] * d;
+      if (own != null) {
+        red = light[own[o]];
+        green = light[own[o + 1]];
+        blue = light[own[o + 2]];
+      }
       final g = lit[r + 3] * _glow[i];
       if (g > 0) {
         final k = g > 1 ? 1.0 : g, w = soft[s] * 4095 * k, rest = 1 - k;
@@ -210,7 +221,7 @@ class SkinPaint {
 
   /// The light the working muscles give off, half as large.
   Uint8List light(Map<Region, (int, double)> glow) {
-    const half = size ~/ 2;
+    final half = size ~/ 2;
     final out = Uint8List(half * half * 4);
     for (var y = 0, o = 0; y < half; y++) {
       for (var x = 0; x < half; x++, o += 4) {

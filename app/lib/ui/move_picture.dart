@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../core/i18n.dart';
 import '../core/models.dart';
+import '../core/performer.dart';
 import '../core/store.dart';
 import '../features/form_guide.dart';
 import '../moves/moves.dart';
@@ -112,12 +113,21 @@ class MoveTile extends StatelessWidget {
       );
 }
 
-/// The animated picture of a movement, as large as its place.
+/// The animated picture of a movement, as large as its place, shown by whoever the user chose.
 class MovePicture extends StatelessWidget {
   const MovePicture({super.key, required this.slug});
 
   final String slug;
 
   @override
-  Widget build(BuildContext context) => Image.asset('assets/moves/$slug.webp', fit: BoxFit.cover, gaplessPlayback: true, filterQuality: FilterQuality.medium, errorBuilder: (_, _, _) => const SizedBox());
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Performer.instance,
+        builder: (context, _) => Image.asset(
+          asset(slug, anime: Performer.instance.anime),
+          fit: BoxFit.cover, gaplessPlayback: true, filterQuality: FilterQuality.medium,
+          errorBuilder: (_, _, _) => const SizedBox(),
+        ),
+      );
+
+  static String asset(String slug, {required bool anime}) => 'assets/moves/${anime ? 'anime/' : ''}$slug.webp';
 }

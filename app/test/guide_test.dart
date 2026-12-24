@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:palier/core/i18n.dart';
 import 'package:palier/core/models.dart';
+import 'package:palier/core/performer.dart';
 import 'package:palier/features/form_guide.dart';
 import 'package:palier/moves/body.dart';
 import 'package:palier/moves/moves.dart';
@@ -49,6 +50,22 @@ void main() {
       }
     });
   }
+
+  testWidgets('anime mode changes the small pictures at once, and is kept on the device', (tester) async {
+    addTearDown(() => Performer.instance.set(anime: false));
+    await tester.pumpWidget(const MaterialApp(home: SizedBox.square(dimension: 60, child: MovePicture(slug: 'squat'))));
+    String shown() => ((tester.widget<Image>(find.byType(Image)).image) as AssetImage).assetName;
+    expect(shown(), 'assets/moves/squat.webp');
+    await Performer.instance.set(anime: true);
+    await tester.pump();
+    expect(shown(), 'assets/moves/anime/squat.webp');
+    expect((await SharedPreferences.getInstance()).getBool('anime'), isTrue);
+    await Performer.instance.load();
+    expect(Performer.instance.anime, isTrue);
+    await Performer.instance.set(anime: false);
+    await tester.pump();
+    expect(shown(), 'assets/moves/squat.webp');
+  });
 
   testWidgets('it plays by itself, pauses, and explains each mistake', (tester) async {
     await show(tester, 'squat', width: 400);

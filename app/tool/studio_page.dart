@@ -3,11 +3,13 @@
 //   /#guide:squat                         one guide, playing
 //   /#squat:1,deadlift:0:90,dip:0.5::2    a sheet of stills: slug : how far : yaw : number of a mistake : closer : joint to look at, such as shoulder
 //   /#film:squat,dip                      tiles for make_pictures.py; frame(n) in the page shows picture n of each movement
+// With anime: in front of any of these, the fighter of the anime mode shows them.
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:palier/core/performer.dart';
 import 'package:palier/features/form_guide.dart';
 import 'package:palier/moves/figure.dart';
 import 'package:palier/moves/lens.dart';
@@ -18,8 +20,12 @@ import 'package:palier/moves/studio.dart';
 import 'package:palier/moves/theatre.dart';
 import 'package:palier/ui/theme.dart';
 
-void main() {
-  final what = Uri.decodeComponent(Uri.base.fragment);
+final anime = Uri.decodeComponent(Uri.base.fragment).startsWith('anime:');
+final what = Uri.decodeComponent(Uri.base.fragment).replaceFirst('anime:', '');
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Performer.instance.set(anime: anime);
   runApp(MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: buildTheme(Brightness.dark),
@@ -70,7 +76,7 @@ class _StillState extends State<_Still> {
 
   Lens lens(Size size) {
     String? word(int i) => widget.what.elementAtOrNull(i);
-    final c = move.camera(yaw: double.tryParse(word(2) ?? ''), aspect: size.width / size.height), joint = Side.values.asNameMap()[word(5)], middle = Middle.values.asNameMap()[word(5)];
+    final c = move.camera(yaw: double.tryParse(word(2) ?? ''), aspect: size.width / size.height, room: Performer.room(anime: anime)), joint = Side.values.asNameMap()[word(5)], middle = Middle.values.asNameMap()[word(5)];
     final centre = joint != null ? figure.sides[0][joint.index].at.o : middle != null ? figure.middle[middle.index].at.o : c.centre;
     return Lens(Camera(yaw: c.yaw, pitch: c.pitch, centre: centre, reach: c.reach / (double.tryParse(word(4) ?? '') ?? 1)), size);
   }
@@ -82,7 +88,7 @@ class _StillState extends State<_Still> {
   }
 
   Future<void> _open() async {
-    final theatre = await openStudio();
+    final theatre = await openStudio(anime: anime);
     await theatre.prepare(shot, figure, lens(const Size(300, 300)), move.glow);
     if (mounted) setState(() => _theatre = theatre);
     if (++_ready == _Sheet.count) WidgetsBinding.instance.addPostFrameCallback((_) => globalContext['ready'] = true.toJS);
@@ -119,7 +125,7 @@ class _Film extends StatefulWidget {
 
 class _FilmState extends State<_Film> {
   static const tile = 160.0;
-  final slugs = Uri.decodeComponent(Uri.base.fragment).substring(5).split(',');
+  final slugs = what.substring(5).split(',');
   final actors = <(Move, Theatre)>[];
   final frame = ValueNotifier(0);
 
@@ -141,8 +147,8 @@ class _FilmState extends State<_Film> {
 
   Future<void> _open() async {
     for (final slug in slugs) {
-      final m = moves[slug]!, theatre = await openStudio(), s = shot(m);
-      await theatre.prepare(s, figure(m, s), Lens(m.camera(), const Size.square(tile)), m.glow);
+      final m = moves[slug]!, theatre = await openStudio(anime: anime), s = shot(m);
+      await theatre.prepare(s, figure(m, s), Lens(m.camera(room: Performer.room(anime: anime)), const Size.square(tile)), m.glow);
       actors.add((m, theatre));
     }
     setState(() {});
@@ -166,7 +172,7 @@ class _FilmPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas.clipRect(Offset.zero & size);
     final s = film.shot(move);
-    theatre.paint(canvas, Lens(move.camera(), size), 4, s, film.figure(move, s), effort: 0.8);
+    theatre.paint(canvas, Lens(move.camera(room: Performer.room(anime: anime)), size), 4, s, film.figure(move, s), effort: 0.8);
   }
 
   @override

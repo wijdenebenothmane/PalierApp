@@ -20,14 +20,23 @@ import 'studio_props.dart';
 import 'theatre.dart';
 
 /// Fails where the graphics chip cannot be used; the caller then keeps the drawn mannequin of stage.dart.
-Future<Theatre> openStudio() async => Studio._(await (_shared ??= _Shared.load()..ignore()));
+/// [anime]: with the fighter of the anime mode instead of the usual figure.
+Future<Theatre> openStudio({bool anime = false}) async {
+  try {
+    return Studio._(await (_shared[anime] ??= _Shared.load(anime)..ignore()));
+  } catch (_) {
+    if (anime) _shared.remove(anime)?.ignore(); // perhaps the connection failed: the next time it may work
+    rethrow;
+  }
+}
 
-Future<_Shared>? _shared;
+final _shared = <bool, Future<_Shared>>{};
+Future<PropMaker>? _props;
 
 /// Lets the build leave everything else out of the shaders, which compile much sooner for it.
 final _lighting = SceneFeatures.define(const {SceneFeature.shadows});
 
-/// What every guide has in common: loaded once, kept for the life of the app.
+/// What every guide with the same figure has in common: loaded once, kept for the life of the app.
 class _Shared {
   _Shared(this.mesh, this.paint, this.body, this.relief, this.finish, this.props);
 
@@ -40,15 +49,16 @@ class _Shared {
   /// The last movements seen: colours on the skin, and light of the muscles.
   final _looks = <String, (Texture2D, Texture2D)>{};
 
-  static Future<_Shared> load() async {
-    final (data, paint, _) = await (rootBundle.load('assets/figure/figure.bin'), SkinPaint.load(), Scene.initializeStaticResources()).wait;
+  static Future<_Shared> load(bool anime) async {
+    final folder = anime ? 'assets/figure/anime' : 'assets/figure';
+    final (data, paint, _) = await (rootBundle.load('$folder/figure.bin'), SkinPaint.load(folder, coloured: anime), Scene.initializeStaticResources()).wait;
     final mesh = FigureMesh.parse(data);
     final body = SkinnedGeometry()
       ..uploadVertexData(mesh.vertices, mesh.points, mesh.triangles, indexType: IndexType.int16)
       // The skin moves with the joints: wherever they go in the gym, it is there.
       ..setLocalBounds(vm.Aabb3.minMax(vm.Vector3(-3, -1, -3), vm.Vector3(3, 4, 3)), vm.Sphere.centerRadius(vm.Vector3(0, 1, 0), 5));
-    const n = SkinPaint.size;
-    return _Shared(mesh, paint, body, await _texture(paint.relief, n, TextureContent.normal), await _texture(paint.finish, n, TextureContent.data), await PropMaker.make());
+    final n = paint.size;
+    return _Shared(mesh, paint, body, await _texture(paint.relief, n, TextureContent.normal), await _texture(paint.finish, n, TextureContent.data), await (_props ??= PropMaker.make()));
   }
 
   static Future<Texture2D> _texture(Uint8List pixels, int size, TextureContent content) async {
@@ -60,8 +70,8 @@ class _Shared {
   Future<(Texture2D, Texture2D)> look(Map<Region, (int, double)> glow) async {
     final key = [for (final e in glow.entries) '${e.key.index}:${e.value}'].join(' ');
     if (_looks[key] case final known?) return known;
-    final skin = await _texture(paint.colours(glow), SkinPaint.size, TextureContent.color);
-    final light = await _texture(paint.light(glow), SkinPaint.size ~/ 2, TextureContent.color);
+    final skin = await _texture(paint.colours(glow), paint.size, TextureContent.color);
+    final light = await _texture(paint.light(glow), paint.size ~/ 2, TextureContent.color);
     if (_looks.length > 5) _looks.remove(_looks.keys.first);
     return _looks[key] = (skin, light);
   }

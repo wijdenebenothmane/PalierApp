@@ -10,6 +10,7 @@ import 'package:palier/moves/moves.dart';
 import 'package:palier/moves/pose.dart';
 import 'package:palier/moves/space.dart';
 import 'package:palier/moves/stage.dart';
+import 'package:palier/ui/move_picture.dart';
 
 /// Exercises of the server's catalogue: the app must be able to show every one of them.
 List<String> catalogue() => [
@@ -34,14 +35,16 @@ void main() {
   final body = BodyMesh.parse(ByteData.sublistView(File('assets/moves/body.bin').readAsBytesSync()));
   const times = [0.0, 0.25, 0.5, 0.75, 1.0];
 
-  test('every exercise of the catalogue has a movement and a small picture', () {
+  test('every exercise of the catalogue has a movement and a small picture, in anime mode too', () {
     final slugs = catalogue();
     expect(slugs.length, greaterThan(60));
     expect(moves.keys.toSet(), slugs.toSet());
     for (final slug in slugs) {
-      final picture = File('assets/moves/$slug.webp');
-      expect(picture.existsSync(), isTrue, reason: '$slug has no picture: run tools/mannequin/make_pictures.py $slug');
-      expect(picture.lengthSync(), inInclusiveRange(10 * 1024, 150 * 1024), reason: slug);
+      for (final anime in [false, true]) {
+        final picture = File(MovePicture.asset(slug, anime: anime));
+        expect(picture.existsSync(), isTrue, reason: '$slug has no picture: run tools/mannequin/make_pictures.py ${anime ? 'anime ' : ''}$slug');
+        expect(picture.lengthSync(), inInclusiveRange(10 * 1024, 150 * 1024), reason: picture.path);
+      }
     }
   });
 

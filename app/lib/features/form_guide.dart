@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 
 import '../core/i18n.dart';
 import '../core/models.dart';
+import '../core/performer.dart';
 import '../core/store.dart';
 import '../moves/body.dart';
 import '../moves/figure.dart';
@@ -209,6 +210,13 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
   bool _halved = false, _skip = false;
   Theatre? _theatre;
 
+  /// The figure before, while the new one fades in over it.
+  Theatre? _leaving;
+  Timer? _left;
+
+  /// Which figure [_theatre] shows, and whether the other one is on its way.
+  bool _anime = Performer.instance.anime, _changing = false;
+
   /// The mannequin drawn without the graphics chip, where that one cannot be used.
   Stage? _stage;
   bool _ready = false, _prepared = false;
@@ -216,6 +224,7 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
   @override
   void initState() {
     super.initState();
+    Performer.instance.addListener(_recast);
     _open();
   }
 
@@ -225,10 +234,11 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
     try {
       if (!FormGuide.graphics) throw UnsupportedError('switched off');
       await studio.loadLibrary();
-      final theatre = await studio.openStudio();
+      final theatre = await _cast();
       if (!mounted) return theatre.dispose();
       _theatre = theatre;
       await _prepare();
+      if (_anime != Performer.instance.anime) unawaited(_recast());
     } catch (e) {
       debugPrint('3D without the graphics chip: $e');
       _theatre?.dispose();
@@ -237,6 +247,53 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
     } finally {
       late.cancel();
     }
+  }
+
+  Future<Theatre> _cast() async {
+    final anime = _anime = Performer.instance.anime;
+    try {
+      return await studio.openStudio(anime: anime);
+    } catch (e) {
+      if (!anime) rethrow;
+      // The usual figure is better than none.
+      debugPrint('No anime mode: $e');
+      _anime = false;
+      unawaited(Performer.instance.set(anime: false));
+      return studio.openStudio();
+    }
+  }
+
+  /// The other figure takes over, in the middle of the movement.
+  Future<void> _recast() async {
+    if (_changing || !_prepared || _theatre == null || _anime == Performer.instance.anime) return;
+    setState(() => _changing = true);
+    Theatre? next;
+    try {
+      next = await _cast();
+      final move = _move;
+      final (shot, figure) = _film.now(_plates);
+      await next.prepare(shot, figure, _lens(const Size(400, 400)), move.glow);
+      if (!mounted || _theatre == null || move != _move) return next.dispose();
+      _finishLeaving();
+      setState(() {
+        _leaving = _theatre;
+        _theatre = next;
+      });
+      _left = Timer(const Duration(milliseconds: 600), _finishLeaving);
+    } catch (e) {
+      debugPrint('The figure stays: $e');
+      next?.dispose();
+    } finally {
+      _changing = false;
+      if (mounted) setState(() {});
+    }
+    if (mounted && _anime != Performer.instance.anime) unawaited(_recast()); // switched back meanwhile
+  }
+
+  void _finishLeaving() {
+    _left?.cancel();
+    _leaving?.dispose();
+    _leaving = null;
   }
 
   /// Too slow for this device: remembered, so that the next guide does not try again.
@@ -264,7 +321,7 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
     if (mounted && _theatre != null && move == _move) setState(() => _prepared = true);
   }
 
-  Lens _lens(Size size) => Lens(_move.camera(yaw: _film.view, pitch: _film.pitch, aspect: size.width / size.height, wide: true), size);
+  Lens _lens(Size size) => Lens(_move.camera(yaw: _film.view, pitch: _film.pitch, aspect: size.width / size.height, wide: true, room: Performer.room(anime: _anime)), size);
 
   @override
   void didChangeDependencies() {
@@ -296,8 +353,10 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
 
   @override
   void dispose() {
+    Performer.instance.removeListener(_recast);
     _ticker.dispose();
     _film.dispose();
+    _finishLeaving();
     _theatre?.dispose();
     super.dispose();
   }
@@ -339,7 +398,7 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
         child: ColoredBox(
           color: Palette.rubber,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            LayoutBuilder(builder: (context, box) => SizedBox(height: min(box.maxWidth * 0.98, 430), child: _scene(plates))),
+            LayoutBuilder(builder: (context, box) => SizedBox(height: min(box.maxWidth * 0.98, 430), child: Stack(fit: StackFit.expand, children: [_scene(plates), if (_theatre != null) Positioned(top: 8, right: 8, child: _animeButton())]))),
             _controls(),
             Padding(padding: const EdgeInsets.fromLTRB(12, 4, 12, 12), child: _versions()),
           ]),
@@ -383,7 +442,7 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
             child: theatre == null && stage == null
                 ? _waiting()
                 : RepaintBoundary(
-                    key: ValueKey(theatre != null),
+                    key: ObjectKey(theatre ?? stage),
                     child: CustomPaint(
                       size: Size.infinite,
                       painter: _ScenePainter(_film, theatre, stage, plates, MediaQuery.devicePixelRatioOf(context), _lens),
@@ -406,6 +465,36 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
           ),
         ),
       ]);
+
+  Widget _animeButton() => ListenableBuilder(
+        listenable: Performer.instance,
+        builder: (context, _) {
+          final on = Performer.instance.anime;
+          return Semantics(
+            button: true, toggled: on,
+            label: t('Anime mode', 'Mode anime'),
+            excludeSemantics: true,
+            onTap: () => Performer.instance.set(anime: !on),
+            child: Material(
+              color: on ? const Color(0xFF7C4DF0) : const Color(0xCC2B343A),
+              borderRadius: BorderRadius.circular(22),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(22),
+                onTap: () => Performer.instance.set(anime: !on),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    if (_changing) const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) else const Icon(Icons.bolt, size: 18, color: Colors.white),
+                    const SizedBox(width: 6),
+                    Text('Anime', style: Type.smallStrong.copyWith(color: Colors.white)),
+                  ]),
+                ),
+              ),
+            ),
+          );
+        },
+      );
 
   Offset _held = Offset.zero;
 

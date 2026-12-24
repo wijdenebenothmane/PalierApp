@@ -1,12 +1,16 @@
 """Step 3. Builds the figure: finer trunk and limbs, shorts, shoes, and no skin where clothes hide it. Writes work/body.npz.
 
-The figure is made of its left half; the app mirrors it. Every point keeps its weights on the joints of the app."""
+The figure is made of its left half; the app mirrors it. Every point keeps its weights on the joints of the app.
+With "anime" behind it, it dresses the figure of the anime mode (anime_body.py, anime_head.py, anime_hair.py) and writes work/anime.npz."""
+import sys
+
 import numpy as np
 from scipy.spatial import cKDTree
 
 from skin import WORK, Poses, deform, turn
 
-SKIN, SHORTS, SHOE, SOLE, SOCK = range(5)
+SKIN, SHORTS, SHOE, SOLE, SOCK, HEAD, HAIR = range(7)
+ANIME = "anime" in sys.argv[1:]
 
 poses = Poses()
 J = {n: i for i, n in enumerate(poses.names)}
@@ -90,9 +94,19 @@ def normals(points, faces, mid):
     return out / np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-12)
 
 
-# The whole surface, to lay the muscles on (muscles.py); it is never drawn.
+# The whole surface, to lay the muscles on (muscles.py), and what the anime figure is made from (anime_body.py); it is never drawn.
 np.savez(WORK / "surface.npz", co=p, corner=np.concatenate(F), total=np.array([len(f) for f in F]),
+         weights=weights, middle=middle, uv=np.concatenate([np.array(u, float) for u in U]), tile=np.array(T), sculpt=sculpt, bone_weights=bones,
          arm=weights[:, [columns.index(c) for c in columns if c.endswith(".L") and c.split(".")[0] in ("shoulder", "upper", "elbow", "fore", "twist", "wrist", "hand")]].sum(1))
+
+if ANIME:
+    z = np.load(WORK / "anime_body.npz")
+    muscle, muscle_own = np.where(z["region"][:len(p)] > 0, z["who"][:len(p)].astype(int), -1), z["own"][:len(p)]
+    p = z["p"][:len(p)].astype(float)
+    # The top of the neck goes into the new head.
+    into_jaw, far = np.clip((p[:, 1] - 1.505) / 0.035, 0, 1) * (np.abs(p[:, 0]) < 0.13), np.hypot(p[:, 0], p[:, 2] - 0.035)
+    slim = 1 - into_jaw + into_jaw * np.minimum(0.054 / np.maximum(far, 1e-6), 1)
+    p[:, 0], p[:, 2] = p[:, 0] * slim, (p[:, 2] - 0.035) * slim + 0.035
 
 # ── Shorts ──
 thigh = np.linalg.inv(poses.rest[J["thigh.L"]])
@@ -261,7 +275,8 @@ q = p @ rows[:3, :3].T + rows[:3, 3]
 q[:, 0] *= 1 - 0.18 * ankle
 q[:, 2] = (q[:, 2] - 0.004) * (1 - 0.18 * ankle) + 0.004
 p = np.where((p[:, 1] < 0.2)[:, None], (q - rows[:3, 3]) @ rows[:3, :3], p)
-left = [i for i, f in enumerate(F) if not hidden[f].all() and not deep[f].all()]
+old_head = np.array([ANIME and (c := p[f].mean(0))[1] > 1.625 and abs(c[0]) < 0.13 for f in F])
+left = [i for i, f in enumerate(F) if not hidden[f].all() and not deep[f].all() and not old_head[i]]
 SF, SU, ST = [F[i] for i in left], [U[i] for i in left], [T[i] for i in left]
 
 # ── Everything together ──
@@ -272,13 +287,26 @@ V = SU + cloth_uv + rim_uv + shoe_uv
 sock = [SOCK if (low[f].mean() > 0.330 and p[f, 1].max() < 0.3) else SKIN for f in SF]
 K = sock + [SHORTS] * (len(cloth) + len(rim_faces)) + shoe_kind
 L = ST + [(5, 9)] * (len(cloth) + len(rim_faces)) + [(9, 9)] * len(shoe_faces)
+if ANIME:
+    for file, k in (("anime_head", HEAD), ("anime_hair", HAIR)):
+        z = np.load(WORK / f"{file}.npz")
+        q, w = z["p"], np.zeros((len(z["p"]), len(columns)))
+        w[:, columns.index("head")] = 1
+        G += [f + sum(map(len, P)) for f in z["quads"]]
+        V += [u + [12, 0] if k == HEAD else u for u in z["uv"]]
+        K += [k] * len(z["quads"])
+        L += [(12, k)] * len(z["quads"])
+        P.append(q), W.append(w), M.append(z["middle"] if k == HEAD else np.zeros(len(q), bool))
+    below = np.concatenate([ids, ids[list(turned)]])
+    rest_of = sum(map(len, P)) - len(p) - len(below)
+    muscle, muscle_own = np.concatenate([muscle, muscle[below], np.full(rest_of, -1)]), np.concatenate([muscle_own, muscle_own[below], np.zeros(rest_of)])
 P, W, M = np.concatenate(P), np.concatenate(W), np.concatenate(M)
 used = np.zeros(len(P), bool)
 used[np.concatenate(G)] = True
 number = np.cumsum(used) - 1
 G = [number[f] for f in G]
 full = np.concatenate([np.arange(len(p)), np.full(len(P) - len(p), -1)])
-np.savez(WORK / "body.npz", co=P[used], sculpt=sculpt[np.maximum(full[used], 0)], weights=W[used], middle=M[used], corner=np.concatenate(G), total=np.array([len(f) for f in G]),
+np.savez(WORK / ("anime.npz" if ANIME else "body.npz"), co=P[used], sculpt=sculpt[np.maximum(full[used], 0)], weights=W[used], middle=M[used], corner=np.concatenate(G), total=np.array([len(f) for f in G]),
          uv=np.concatenate([np.array(u, float) for u in V]), kind=np.array(K), part=np.array(L), columns=np.array(columns),
-         fingers=d["fingers"], closed=d["closed"], opened=d["opened"])
+         fingers=d["fingers"], closed=d["closed"], opened=d["opened"], **({"who": muscle[used], "own": muscle_own[used]} if ANIME else {}))
 print("half:", int(used.sum()), "points", len(G), "faces, of which shorts", len(cloth), "shoe", len(shoe_faces))

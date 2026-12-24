@@ -115,6 +115,8 @@ The first build after a change of packages compiles the engine's shaders, which 
 
 To check movements by eye, build the page described at the top of `app/tool/studio_page.dart`. It shows any movement, moment, side or mistake.
 
+**Anime mode** (the button on the 3D view, or the profile) lets Azren show the exercises: a very muscular fighter in anime style, drawn for this app, with ink-black swept-back hair and three rising bars as his sign. He has the same joints as the usual figure, so every movement works for both. The choice is kept on the device (`performer.dart`); his files are in `assets/figure/anime` and `assets/moves/anime`, and are loaded when somebody turns him on.
+
 The figure is made in Blender, from the *Human Base Meshes* of Blender Studio (public domain, CC0). To change it, download [that bundle](https://download.blender.org/demo/asset-bundles/human-base-meshes/), then run in `tools/mannequin`:
 
 ```
@@ -125,6 +127,15 @@ python body.py                                                             short
 python paint.py                                                            muscles, fibres, cloth: relief and colour
 python export.py && python plates.py                                       app/assets/figure
 sh look.sh out.png 3 600 squat:1 bench-press:0:60                          the result, drawn by Blender (BLENDER=<path> if it is not on the path)
+```
+
+Azren is made from the same skin, after the steps above (his muscles are in `anime_muscles.py`, his colours in `anime_paint.py`):
+
+```
+blender -b human_base_meshes_bundle.blend --factory-startup --disable-autoexec -P anime_cage.py -- work
+python anime_body.py && python anime_head.py && python anime_hair.py           his muscles, face and hair
+python body.py anime && python paint.py anime && python export.py anime        app/assets/figure/anime
+python make_pictures.py anime                                                  app/assets/moves/anime
 ```
 
 Before the first of these, `OUT=../tools/mannequin/work/poses.json flutter test tool/poses.dart` (in `app`) writes where the joints are. The muscles are in `muscles.py`, as bundles of fibres on the skin.
