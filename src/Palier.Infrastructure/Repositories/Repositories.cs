@@ -1,0 +1,97 @@
+using Microsoft.EntityFrameworkCore;
+using Palier.Application.Interfaces;
+using Palier.Domain.Entities;
+using Palier.Infrastructure.Persistence;
+
+namespace Palier.Infrastructure.Repositories;
+
+public sealed class UserRepository(AppDbContext db) : IUserRepository
+{
+    public void Add(User user) => db.Users.Add(user);
+    public Task<User?> GetAsync(Guid id, CancellationToken ct) => db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
+    public Task<User?> GetByEmailAsync(string email, CancellationToken ct) => db.Users.FirstOrDefaultAsync(u => u.Email == email, ct);
+    public Task<bool> EmailExistsAsync(string email, CancellationToken ct) => db.Users.AnyAsync(u => u.Email == email, ct);
+
+    public Task<List<User>> ListForRemindersAsync(CancellationToken ct) =>
+        db.Users.AsNoTracking().Where(u => u.NotificationsEnabled && u.PushSubscriptions.Any()).ToListAsync(ct);
+}
+
+public sealed class TokenRepository(AppDbContext db) : ITokenRepository
+{
+    public void Add(RefreshToken token) => db.RefreshTokens.Add(token);
+
+    public Task<RefreshToken?> GetRefreshAsync(string hash, CancellationToken ct) =>
+        db.RefreshTokens.Include(t => t.User).FirstOrDefaultAsync(t => t.TokenHash == hash, ct);
+
+    public Task RevokeAllRefreshAsync(Guid userId, DateTime now, CancellationToken ct) =>
+        db.RefreshTokens.Where(t => t.UserId == userId && (t.RevokedAt == null || t.ReplacedAt != null))
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, t => t.RevokedAt ?? now).SetProperty(t => t.ReplacedAt, (DateTime?)null), ct);
+
+    public void Add(ApiKey key) => db.ApiKeys.Add(key);
+
+    public Task<List<ApiKey>> ListKeysAsync(Guid userId, CancellationToken ct) =>
+        db.ApiKeys.AsNoTracking().Where(k => k.UserId == userId).OrderByDescending(k => k.CreatedAt).ToListAsync(ct);
+
+    public Task<ApiKey?> GetKeyAsync(Guid userId, Guid id, CancellationToken ct) =>
+        db.ApiKeys.FirstOrDefaultAsync(k => k.UserId == userId && k.Id == id, ct);
+
+    public Task<ApiKey?> GetKeyByHashAsync(string hash, CancellationToken ct) =>
+        db.ApiKeys.Include(k => k.User).FirstOrDefaultAsync(k => k.KeyHash == hash, ct);
+}
+
+public sealed class ExerciseRepository(AppDbContext db) : IExerciseRepository
+{
+    public void Add(Exercise exercise) => db.Exercises.Add(exercise);
+    public void Remove(Exercise exercise) => db.Exercises.Remove(exercise);
+    public void Add(UserExercise settings) => db.UserExercises.Add(settings);
+    public void Remove(UserExercise settings) => db.UserExercises.Remove(settings);
+
+    public Task<List<Exercise>> ListVisibleAsync(Guid userId, CancellationToken ct) =>
+        db.Exercises.Where(e => e.OwnerId == null || e.OwnerId == userId).ToListAsync(ct);
+
+    public Task<List<UserExercise>> ListSettingsAsync(Guid userId, CancellationToken ct) =>
+        db.UserExercises.Where(s => s.UserId == userId).ToListAsync(ct);
+}
+
+public sealed class WorkoutRepository(AppDbContext db) : IWorkoutRepository
+{
+    private IQueryable<Workout> Full(Guid userId) => db.Workouts
+        .Include(w => w.Exercises).ThenInclude(e => e.Sets)
+        .Include(w => w.Exercises).ThenInclude(e => e.Exercise)
+        .AsSplitQuery()
+        .Where(w => w.UserId == userId);
+
+    public void Add(Workout workout) => db.Workouts.Add(workout);
+    public void Remove(Workout workout) => db.Workouts.Remove(workout);
+
+    public Task<Workout?> GetAsync(Guid userId, DateOnly date, CancellationToken ct) =>
+        Full(userId).FirstOrDefaultAsync(w => w.Date == date, ct);
+
+    public Task<List<Workout>> ListAsync(Guid userId, DateOnly from, DateOnly to, CancellationToken ct) =>
+        Full(userId).AsNoTracking().Where(w => w.Date >= from && w.Date <= to).OrderByDescending(w => w.Date).ToListAsync(ct);
+
+    public Task<Workout?> GetLastAsync(Guid userId, DateOnly until, CancellationToken ct) =>
+        Full(userId).AsNoTracking().Where(w => w.Date <= until).OrderByDescending(w => w.Date).FirstOrDefaultAsync(ct);
+
+    public Task<List<Workout>> ListContainingAsync(Guid userId, Guid exerciseId, CancellationToken ct) =>
+        Full(userId).Where(w => w.Exercises.Any(e => e.ExerciseId == exerciseId)).ToListAsync(ct);
+
+    public Task<List<HistoryRow>> HistoryAsync(Guid userId, Guid? exerciseId, CancellationToken ct) =>
+        (from s in db.WorkoutSets
+         let e = s.WorkoutExercise!
+         where e.Workout!.UserId == userId && (exerciseId == null || e.ExerciseId == exerciseId)
+         select new HistoryRow(e.ExerciseId, e.Workout!.Date, s.Position, s.WeightKg, s.Reps, s.IsWarmup, s.IsAssumed, s.Rpe))
+        .ToListAsync(ct);
+}
+
+public sealed class PushRepository(AppDbContext db) : IPushRepository
+{
+    public void Add(PushSubscription subscription) => db.PushSubscriptions.Add(subscription);
+    public void Remove(PushSubscription subscription) => db.PushSubscriptions.Remove(subscription);
+
+    public Task<PushSubscription?> GetAsync(string endpoint, CancellationToken ct) =>
+        db.PushSubscriptions.FirstOrDefaultAsync(s => s.Endpoint == endpoint, ct);
+
+    public Task<List<PushSubscription>> ListAsync(Guid userId, CancellationToken ct) =>
+        db.PushSubscriptions.Where(s => s.UserId == userId).ToListAsync(ct);
+}

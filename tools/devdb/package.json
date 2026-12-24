@@ -1,0 +1,12 @@
+{
+  "name": "palier-devdb",
+  "private": true,
+  "type": "module",
+  "description": "Local PostgreSQL for development, no install or password needed",
+  "scripts": {
+    "start": "node devdb.mjs"
+  },
+  "dependencies": {
+    "embedded-postgres": "^19.0.0-beta.20"
+  }
+}

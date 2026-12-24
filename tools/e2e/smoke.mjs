@@ -1,0 +1,174 @@
+// End-to-end check against a running API: node tools/e2e/smoke.mjs
+import assert from 'node:assert/strict';
+import { API, day, http, mcp, must, tool } from './client.mjs';
+
+const ORIGINAL =
+  'Lat pull down 60kg 10rep b 3 seriesLong pull b 40kg 3 series 1 repLat pullover b 10kgFace pull b 10kg';
+
+let passed = 0, failed = 0;
+async function check(name, run) {
+  try { await run(); passed++; console.log(`  ok    ${name}`); }
+  catch (e) { failed++; console.log(`  FAIL  ${name}\n        ${String(e.message).split('\n').slice(0, 12).join('\n        ')}`); }
+}
+
+const email = `smoke-${Date.now()}@example.com`;
+const password = 'smoke-test-1';
+const session = await must('POST', '/api/auth/register', { email, password, displayName: 'Smoke', language: 'en' });
+let token = session.accessToken;
+const key = (await must('POST', '/api/api-keys', { name: 'smoke' }, token)).secret;
+console.log(`Testing ${API}`);
+
+await check('MCP refuses calls without a valid key', async () => {
+  assert.equal((await mcp('pl_wrong', 'tools/list')).httpStatus, 401);
+});
+await check('a key cannot be used outside /mcp', async () => {
+  assert.equal((await http('GET', '/api/board', undefined, key)).status, 401);
+  assert.equal((await http('POST', '/api/api-keys', { name: 'x' }, key)).status, 401);
+});
+await check('MCP lists its tools with descriptions', async () => {
+  const { result } = await mcp(key, 'tools/list');
+  assert.ok(result.tools.length >= 12);
+  for (const t of result.tools) assert.ok(t.description?.length > 20, t.name);
+});
+
+await check('Claude logs the original message as raw text', async () => {
+  const r = await tool(key, 'log_workout_text', { text: ORIGINAL });
+  assert.equal(r.error, undefined);
+  assert.deepEqual(r.exercises.map((e) => [e.savedAs, e.sets]), [
+    ['Lat pulldown', '3 x 10 @ 60 kg'],
+    ['Seated cable row', '3 x 1 @ 40 kg'],
+    ['Lat pullover', '3 x 10 @ 10 kg (assumed)'],
+    ['Face pull', '3 x 12 @ 10 kg (assumed)'],
+  ]);
+  assert.match(r.exercises[1].warnings[0], /Was it 10\?/);
+  assert.match(r.exercises[2].assumptions[0], /not given/);
+});
+await check('sending it again does not duplicate anything', async () => {
+  await tool(key, 'log_workout_text', { text: ORIGINAL });
+  const w = await must('GET', `/api/workouts/${day(0)}`, undefined, token);
+  assert.equal(w.exercises.length, 4);
+  assert.equal(w.setCount, 12);
+});
+await check('Claude corrects "1 rep" to 10', async () => {
+  const r = await tool(key, 'fix_sets', { exercise: 'long pull', sets: [{ weightKg: 40, reps: 10, count: 3 }] });
+  assert.match(JSON.stringify(r.workout), /Seated cable row","sets":"3 x 10 @ 40 kg/);
+});
+await check('structured log with gaps, a warm-up and different sets', async () => {
+  const r = await tool(key, 'log_workout', {
+    date: day(-15), title: 'Push',
+    exercises: [
+      { name: 'bench', sets: [{ weightKg: 40, reps: 10, warmup: true }, { weightKg: 60, reps: 8, count: 3 }] },
+      { name: 'dumbbell curl', sets: [{ weightKg: 12, reps: 12 }, { weightKg: 12, reps: 10 }] },
+    ],
+  });
+  assert.equal(r.exercises[0].sets, '1 x 10 @ 40 kg (warm-up), 3 x 8 @ 60 kg');
+  assert.equal(r.exercises[1].sets, '1 x 12 @ 12 kg, 1 x 10 @ 12 kg');
+  assert.equal(r.exercises[1].assumptions, undefined);
+});
+await check('after two weeks at a weight, whats_next says go heavier', async () => {
+  const r = await tool(key, 'whats_next');
+  const curl = r.goHeavier.find((p) => p.exercise === 'Dumbbell curl');
+  assert.equal(curl.targetKg, 13);
+  assert.equal(curl.daysAtThisWeight, 15);
+  assert.ok(r.goHeavier.some((p) => p.exercise === 'Bench press' && p.targetKg === 62.5));
+  assert.ok(r.keepGoing.some((p) => p.exercise === 'Lat pulldown'));
+});
+await check('going heavier is a record and restarts the clock', async () => {
+  const r = await tool(key, 'log_workout', { exercises: [{ name: 'Bench press', sets: [{ weightKg: 62.5, reps: 7, count: 3 }] }] });
+  assert.equal(r.exercises[0].record, 'Heaviest ever: 62.5 kg');
+  assert.equal(r.exercises[0].nextTime.daysAtThisWeight, 0);
+});
+await check('gaps are filled from the previous session', async () => {
+  const r = await tool(key, 'log_workout', { exercises: [{ name: 'dumbbell curls', sets: [{ weightKg: 13 }] }] });
+  assert.equal(r.exercises[0].sets, '1 x 12 @ 13 kg (assumed), 1 x 10 @ 13 kg (assumed)');
+});
+await check('unknown exercises are created, then merged', async () => {
+  const r = await tool(key, 'log_workout', { date: day(-3), exercises: [{ name: 'Zorglub twister', sets: [{ weightKg: 20, reps: 12, count: 2 }] }] });
+  assert.equal(r.exercises[0].newExercise, true);
+  const merged = await tool(key, 'merge_exercise', { duplicate: 'zorglub twister', into: 'cable crunch' });
+  assert.equal(merged.error, undefined);
+  const w = await must('GET', `/api/workouts/${day(-3)}`, undefined, token);
+  assert.equal(w.exercises[0].name, 'Cable crunch');
+  const again = await tool(key, 'get_exercise', { exercise: 'zorglub twister' });
+  assert.equal(again.name, 'Cable crunch');
+});
+await check('errors come back as readable messages', async () => {
+  assert.match((await tool(key, 'get_exercise', { exercise: 'xyzzy' })).error, /No exercise called/);
+  assert.match((await tool(key, 'log_workout_text', { text: 'hello' , date: '2999-01-01' })).error, /future/);
+});
+await check('answers follow the account language', async () => {
+  await must('PUT', '/api/me', { language: 'fr' }, token);
+  const r = await tool(key, 'whats_next', { only: ['lat pulldown'] });
+  assert.equal(r.keepGoing[0].exercise, 'Tirage vertical');
+  await must('PUT', '/api/me', { language: 'en' }, token);
+});
+
+await check('preview saves nothing', async () => {
+  const before = (await must('GET', '/api/board', undefined, token)).exercises.length;
+  const p = await must('POST', '/api/workouts/preview', { text: 'Squat 100kg 5x5, brand new thing 10kg 3x10' }, token);
+  assert.equal(p.saved, false);
+  assert.deepEqual(p.exercises.map((e) => e.isNew), [false, true]);
+  assert.equal((await must('GET', '/api/board', undefined, token)).exercises.length, before);
+});
+await check('choosing another exercise teaches the word', async () => {
+  const hack = (await must('GET', '/api/exercises?search=hack%20squat', undefined, token))[0];
+  await must('POST', '/api/workouts/log', { date: day(-1), items: [{ name: 'the big sled', exerciseId: hack.id, sets: [{ weightKg: 80, reps: 10, count: 3 }] }] }, token);
+  const p = await must('POST', '/api/workouts/preview', { text: 'the big sled 85kg 3x8' }, token);
+  assert.equal(p.exercises[0].exercise.name, 'Hack squat');
+});
+await check('exercise page: sessions, steps, records, settings, snooze', async () => {
+  const bench = (await must('GET', '/api/exercises?search=bench%20press', undefined, token))[0];
+  const d = await must('GET', `/api/exercises/${bench.id}`, undefined, token);
+  assert.deepEqual(d.steps.map((s) => s.weightKg), [60, 62.5]);
+  assert.equal(d.records.length, 1);
+  const u = await must('PUT', `/api/exercises/${bench.id}`, { stepKg: 1.25, repMax: 10, note: 'Pin 4' }, token);
+  assert.deepEqual([u.stepKg, u.repMax, u.note], [1.25, 10, 'Pin 4']);
+  await must('POST', `/api/exercises/${bench.id}/snooze`, { days: 7 }, token);
+  const p = (await must('GET', '/api/board', undefined, token)).exercises.find((e) => e.exerciseId === bench.id);
+  assert.equal(p.needsAttention, false);
+  assert.ok(p.snoozedUntil);
+});
+await check('editing and deleting a day', async () => {
+  const w = await must('GET', `/api/workouts/${day(-15)}`, undefined, token);
+  const kept = w.exercises.slice(0, 1).map((e) => ({ exerciseId: e.exerciseId, sets: [...e.sets, { weightKg: 60, reps: 6 }] }));
+  const saved = await must('PUT', `/api/workouts/${day(-15)}`, { title: 'Edited', exercises: kept }, token);
+  assert.equal(saved.exercises.length, 1);
+  assert.equal(saved.exercises[0].sets.length, 5);
+  await must('DELETE', `/api/workouts/${day(-1)}`, undefined, token);
+  assert.equal((await http('GET', `/api/workouts/${day(-1)}`, undefined, token)).status, 404);
+});
+await check('stats and export', async () => {
+  const s = await must('GET', '/api/stats?weeks=8', undefined, token);
+  assert.equal(s.weeks.length, 8);
+  assert.ok(s.muscles.find((m) => m.muscle === 'back').setsThisWeek >= 6);
+  assert.ok(s.climbs.some((c) => c.name === 'Bench press' && c.toKg === 62.5));
+  const csv = await http('GET', '/api/me/export.csv', undefined, token);
+  assert.match(csv.data, /Lat pulldown,1,60,10/);
+});
+await check('validation: bad numbers, unknown push host, weak password', async () => {
+  assert.equal((await http('PUT', '/api/me', { reviewDays: 500 }, token)).status, 400);
+  assert.equal((await http('POST', '/api/push/subscribe', { endpoint: 'http://169.254.169.254/x', p256dh: 'a', auth: 'b' }, token)).status, 400);
+  assert.equal((await http('POST', '/api/auth/register', { email: 'a@b.co', password: 'short', displayName: 'x' })).status, 400);
+  assert.equal((await http('POST', '/api/workouts/log', { items: [{ name: 'bench', sets: [{ weightKg: -5, reps: 5 }] }] }, token)).status, 400);
+});
+await check('another account sees none of it', async () => {
+  const other = await must('POST', '/api/auth/register', { email: `other-${email}`, password, displayName: 'Other' });
+  assert.equal((await must('GET', '/api/board', undefined, other.accessToken)).exercises.length, 0);
+  assert.equal((await http('GET', `/api/workouts/${day(0)}`, undefined, other.accessToken)).status, 404);
+});
+await check('refresh tokens rotate, a lost answer is forgiven, a new password closes everything', async () => {
+  const next = await must('POST', '/api/auth/refresh', { refreshToken: session.refreshToken });
+  assert.notEqual(next.refreshToken, session.refreshToken);
+  await must('POST', '/api/auth/refresh', { refreshToken: session.refreshToken });
+  await must('POST', '/api/auth/change-password', { currentPassword: password, newPassword: 'smoke-test-2' }, token);
+  for (const refreshToken of [session.refreshToken, next.refreshToken])
+    assert.equal((await http('POST', '/api/auth/refresh', { refreshToken })).status, 401);
+});
+await check('a revoked key stops working', async () => {
+  const [k] = await must('GET', '/api/api-keys', undefined, token);
+  await must('DELETE', `/api/api-keys/${k.id}`, undefined, token);
+  assert.equal((await mcp(key, 'tools/list')).httpStatus, 401);
+});
+
+console.log(`${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

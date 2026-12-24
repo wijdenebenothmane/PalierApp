@@ -1,0 +1,19 @@
+# Free hosts put the server to sleep, and a sleeping server cannot send reminders: wake it every hour.
+# Repository secrets: PALIER_URL (https://..., no slash at the end) and JOB_KEY (the server's Jobs__Key).
+name: Reminders
+
+on:
+  schedule:
+    - cron: "7 * * * *"
+  workflow_dispatch:
+
+jobs:
+  send:
+    if: github.event_name == 'workflow_dispatch' || vars.REMINDERS == 'on'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wake the server and send what is due
+        env:
+          URL: ${{ secrets.PALIER_URL }}
+          KEY: ${{ secrets.JOB_KEY }}
+        run: curl --fail-with-body --silent --show-error --retry 4 --retry-all-errors --max-time 120 -X POST -H "X-Job-Key: $KEY" "$URL/api/jobs/reminders"

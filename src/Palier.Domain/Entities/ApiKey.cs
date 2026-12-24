@@ -1,0 +1,19 @@
+using Palier.Domain.Common;
+
+namespace Palier.Domain.Entities;
+
+/// <summary>Personal access key for the MCP server. Only the hash of the secret is stored.</summary>
+public class ApiKey : BaseEntity
+{
+    public Guid UserId { get; set; }
+    public User? User { get; set; }
+    public string Name { get; set; } = string.Empty;
+    /// <summary>First characters of the secret, shown to recognise the key in a list.</summary>
+    public string Prefix { get; set; } = string.Empty;
+    public string KeyHash { get; set; } = string.Empty;
+    public DateTime? ExpiresAt { get; set; }
+    public DateTime? LastUsedAt { get; set; }
+    public DateTime? RevokedAt { get; set; }
+
+    public bool IsActive(DateTime utcNow) => RevokedAt is null && (ExpiresAt is null || ExpiresAt > utcNow);
+}

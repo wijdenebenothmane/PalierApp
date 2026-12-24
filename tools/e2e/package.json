@@ -1,0 +1,13 @@
+{
+  "name": "palier-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "smoke": "node smoke.mjs",
+    "demo": "node demo.mjs en && node demo.mjs fr",
+    "shots": "node shots.mjs"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^26.3.0"
+  }
+}

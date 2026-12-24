@@ -1,0 +1,287 @@
+using System.ComponentModel;
+using FluentValidation;
+using ModelContextProtocol;
+using ModelContextProtocol.Server;
+using Palier.Application.Dtos;
+using Palier.Application.Exceptions;
+using Palier.Application.Interfaces;
+using Palier.Application.Localization;
+using Palier.Application.Services;
+using Palier.Domain.Enums;
+
+namespace Palier.Api.Mcp;
+
+public static class McpSetup
+{
+    private const string Instructions =
+        """
+        Palier is the user's gym log. It stores exercises with weight, reps and sets, and tells them when to add weight (progressive overload).
+
+        Logging. The user says or types what they did, often in shorthand and mixing English, French and Tunisian Arabic ("b" or "bel" = with, "w" = and). Voice input may contain mistakes, and line breaks may be lost. Call log_workout with one entry per exercise. Use the user's own words for the name: the server matches them ("long pull" is the seated cable row). Leave out anything they did not say, instead of guessing: the server fills gaps from their last session and marks them as assumed.
+
+        After logging, answer in a few short lines: what was saved, any record, and what to do next time. Always pass on `assumptions` and `warnings` as a question, because those numbers may be wrong. Use fix_sets once the user answers.
+
+        "What should I lift today?" or "is it time to go heavier?": call whats_next.
+
+        Weights are in kg. For dumbbells, the weight of one dumbbell. Bodyweight is 0. Dates are yyyy-MM-dd; leave the date out for today.
+        """;
+
+    public static IServiceCollection AddPalierMcp(this IServiceCollection services)
+    {
+        services.AddMcpServer(o =>
+            {
+                o.ServerInfo = new() { Name = "palier", Title = "Palier", Version = "1.0.0" };
+                o.ServerInstructions = Instructions;
+            })
+            // Stateless: the host may put the service to sleep, and every call carries its own key.
+            .WithHttpTransport(o => o.Stateless = true)
+            .WithTools<PalierTools>();
+        return services;
+    }
+}
+
+public sealed record SetInput(
+    [property: Description("Weight in kg. Omit if not said. 0 for bodyweight. For dumbbells, one dumbbell.")] decimal? WeightKg = null,
+    [property: Description("Reps in each of these sets. Omit if not said.")] int? Reps = null,
+    [property: Description("How many identical sets. Omit if not said.")] int? Count = null,
+    [property: Description("Effort from 1 to 10, only if said.")] decimal? Rpe = null,
+    [property: Description("True for warm-up sets: they do not count towards progress.")] bool Warmup = false);
+
+public sealed record ExerciseInput(
+    [property: Description("Exercise name in the user's words, e.g. \"lat pull down\", \"développé couché\".")] string Name,
+    [property: Description("One entry per different weight or rep count. \"60 kg, 3x10\" is a single entry with count 3; \"10, 10, 8\" is three entries. Empty if only the name was said.")] SetInput[] Sets,
+    [property: Description("Anything worth remembering about this exercise today, e.g. \"elbow pain\".")] string? Note = null);
+
+[McpServerToolType]
+public sealed class PalierTools(
+    WorkoutService workouts, ExerciseService exercises, ProgressService progress, AccountService accounts,
+    ICurrentUser user, IServiceProvider services)
+{
+    private const string ExerciseHelp = "Exercise name in the user's words, or its id.";
+
+    // ── Logging ────────────────────────────────────────────────────────────
+
+    [McpServerTool(Name = "log_workout", Title = "Log a workout")]
+    [Description("Saves exercises the user did. Adds to the day if it already has some; sending the same exercise with the same sets again does not duplicate it. " +
+                 "Returns what was saved, what had to be assumed, possible mistakes, personal records, and what to do next time.")]
+    public Task<object> LogWorkout(
+        [Description("One entry per exercise, in the order they were done.")] ExerciseInput[] exercises,
+        [Description("yyyy-MM-dd. Omit for today.")] DateOnly? date = null,
+        [Description("Name of the session if the user gave one, e.g. \"Pull day\".")] string? title = null,
+        [Description("General remark about the session.")] string? notes = null,
+        CancellationToken ct = default) =>
+        Run(async () => Present(await workouts.LogAsync(user.RequireId(), await Valid(new LogWorkoutRequest(date, null,
+            [.. exercises.Select(e => new LogItem(e.Name, null, [.. (e.Sets ?? []).Select(s => new LogSet(s.WeightKg, s.Reps, s.Count, s.Rpe, s.Warmup))], e.Note))],
+            title, notes), ct), WorkoutSource.Claude, save: true, ct)));
+
+    [McpServerTool(Name = "log_workout_text", Title = "Log a workout from raw text")]
+    [Description("Same as log_workout, but the server reads the raw text itself, e.g. \"Lat pull down 60kg 10rep b 3 series, face pull b 10kg\". " +
+                 "Prefer log_workout: it is more reliable when the text is unusual.")]
+    public Task<object> LogWorkoutText(
+        [Description("The message exactly as written or transcribed.")] string text,
+        [Description("yyyy-MM-dd. Omit for today.")] DateOnly? date = null,
+        CancellationToken ct = default) =>
+        Run(async () => Present(await workouts.LogAsync(user.RequireId(), await Valid(new LogWorkoutRequest(date, text), ct), WorkoutSource.Claude, save: true, ct)));
+
+    [McpServerTool(Name = "fix_sets", Title = "Correct an exercise", Idempotent = true)]
+    [Description("Replaces every set of one exercise on one day, to correct a mistake or confirm assumed numbers. An empty list removes the exercise from that day.")]
+    public Task<object> FixSets(
+        [Description(ExerciseHelp)] string exercise,
+        [Description("The complete, correct list of sets. Weight and reps are required here.")] SetInput[] sets,
+        [Description("yyyy-MM-dd. Omit for today.")] DateOnly? date = null,
+        CancellationToken ct = default) =>
+        Run(async () =>
+        {
+            var target = await exercises.FindAsync(user.RequireId(), exercise, ct);
+            var full = new List<SetDto>();
+            foreach (var s in sets)
+            {
+                if (s.WeightKg is not { } weight || s.Reps is not { } reps)
+                    throw new McpException("fix_sets needs a weight and reps for every set.");
+                if (s.Count is < 1 or > 20) throw new McpException("count must be between 1 and 20.");
+                full.AddRange(Enumerable.Repeat(await Valid(new SetDto(weight, reps, s.Rpe, s.Warmup), ct), s.Count ?? 1));
+            }
+            var day = date ?? (await progress.GetBoardAsync(user.RequireId(), ct)).Today;
+            var workout = await workouts.SetExerciseAsync(user.RequireId(), day, target.Id, full, ct);
+            var next = (await exercises.GetDetailAsync(user.RequireId(), target.Id, ct)).Progression;
+            return new { date = day, workout = workout is null ? null : Present(workout), next = next is null ? null : Present(next) };
+        });
+
+    // ── Reading ────────────────────────────────────────────────────────────
+
+    [McpServerTool(Name = "whats_next", Title = "What to lift next", ReadOnly = true)]
+    [Description("The weight and reps to aim for on every exercise the user trains, with the reason. `goHeavier` lists exercises whose review period has passed " +
+                 "or whose reps have earned more weight: lead with those. Optionally limited to some exercises or one muscle.")]
+    public Task<object> WhatsNext(
+        [Description("Only these exercises, in the user's words.")] string[]? only = null,
+        [Description("Only this muscle.")] Muscle? muscle = null,
+        CancellationToken ct = default) =>
+        Run(async () =>
+        {
+            var board = await progress.GetBoardAsync(user.RequireId(), ct);
+            var list = board.Exercises.Where(p => muscle is null || p.Muscle == muscle).ToList();
+            if (only is { Length: > 0 })
+            {
+                var ids = new HashSet<Guid>();
+                foreach (var name in only) ids.Add((await exercises.FindAsync(user.RequireId(), name, ct)).Id);
+                list = [.. list.Where(p => ids.Contains(p.ExerciseId))];
+            }
+            return new
+            {
+                today = board.Today,
+                goHeavier = list.Where(p => p.NeedsAttention).Select(Present),
+                keepGoing = list.Where(p => !p.NeedsAttention).Select(Present),
+                lastWorkout = board.LastWorkout is null ? null : Present(board.LastWorkout)
+            };
+        });
+
+    [McpServerTool(Name = "get_exercise", Title = "Exercise history", ReadOnly = true)]
+    [Description("One exercise in detail: recent sessions, time spent at each weight, records and the next target.")]
+    public Task<object> GetExercise([Description(ExerciseHelp)] string exercise, CancellationToken ct = default) =>
+        Run(async () =>
+        {
+            var found = await exercises.FindAsync(user.RequireId(), exercise, ct);
+            var d = await exercises.GetDetailAsync(user.RequireId(), found.Id, ct);
+            return new
+            {
+                d.Exercise.Id, d.Exercise.Name, d.Exercise.Muscle, d.Exercise.Equipment, d.Exercise.Note,
+                repRange = $"{d.Exercise.RepMin}-{d.Exercise.RepMax}", d.Exercise.StepKg, d.Exercise.ReviewDays,
+                next = d.Progression is null ? null : Present(d.Progression),
+                sessions = d.Sessions.TakeLast(12).Reverse().Select(s => new { s.Date, sets = Describe(s.Sets), estimatedMaxKg = s.E1RmKg }),
+                weightSteps = d.Steps.Select(s => new { s.From, s.To, s.WeightKg, s.Sessions }),
+                records = d.Records.Take(5).Select(r => new { r.Date, r.Text })
+            };
+        });
+
+    [McpServerTool(Name = "list_exercises", Title = "List exercises", ReadOnly = true)]
+    [Description("Exercises matching a search, or everything the user has trained when the search is empty.")]
+    public Task<object> ListExercises([Description("Words to look for.")] string? search = null, CancellationToken ct = default) =>
+        Run(async () => (await exercises.ListAsync(user.RequireId(), search, ct))
+            .Where(e => !string.IsNullOrWhiteSpace(search) || e.TimesDone > 0)
+            .Select(e => new { e.Id, e.Name, e.Muscle, e.Equipment, e.TimesDone, e.LastDate, theirWords = e.Aliases }).ToList());
+
+    [McpServerTool(Name = "list_workouts", Title = "Past workouts", ReadOnly = true)]
+    [Description("Workouts between two dates, newest first.")]
+    public Task<object> ListWorkouts(
+        [Description("yyyy-MM-dd")] DateOnly from, [Description("yyyy-MM-dd, included")] DateOnly to, CancellationToken ct = default) =>
+        Run(async () => (await workouts.ListAsync(user.RequireId(), from, to, ct)).Select(Present).ToList());
+
+    [McpServerTool(Name = "get_stats", Title = "Training statistics", ReadOnly = true)]
+    [Description("Sessions and volume per week, sets per muscle this week against the recent average, streak, weight increases and records.")]
+    public Task<object> GetStats([Description("Number of weeks, 4 to 52.")] int weeks = 12, CancellationToken ct = default) =>
+        Run(async () => await progress.GetStatsAsync(user.RequireId(), weeks, ct));
+
+    // ── Managing ───────────────────────────────────────────────────────────
+
+    [McpServerTool(Name = "delete_workout", Title = "Delete a workout", Destructive = true)]
+    [Description("Permanently deletes a whole day. To remove a single exercise, use fix_sets with an empty list. Confirm with the user first.")]
+    public Task<object> DeleteWorkout([Description("yyyy-MM-dd")] DateOnly date, CancellationToken ct = default) =>
+        Run(async () =>
+        {
+            await workouts.DeleteAsync(user.RequireId(), date, ct);
+            return new { deleted = date };
+        });
+
+    [McpServerTool(Name = "update_exercise", Title = "Exercise settings", Idempotent = true)]
+    [Description("Changes how one exercise progresses for this user: rep range, smallest weight step, days before the reminder, machine note, muting. " +
+                 "Use alsoCalled when the user says a word that matched the wrong exercise. Omitted fields stay as they are.")]
+    public Task<object> UpdateExercise(
+        [Description(ExerciseHelp)] string exercise,
+        [Description("Bottom of the rep range.")] int? repMin = null,
+        [Description("Top of the rep range: reaching it on every set earns more weight.")] int? repMax = null,
+        [Description("Smallest increase available, in kg.")] decimal? stepKg = null,
+        [Description("Days at the same weight before the reminder (3-90).")] int? reviewDays = null,
+        [Description("Machine settings: seat height, grip, pin.")] string? note = null,
+        [Description("True to never be reminded about it.")] bool? muted = null,
+        [Description("Another name the user gives to this exercise.")] string? alsoCalled = null,
+        [Description("Hide the reminder for this many days; 0 to show it again.")] int? snoozeDays = null,
+        CancellationToken ct = default) =>
+        Run(async () =>
+        {
+            var found = await exercises.FindAsync(user.RequireId(), exercise, ct);
+            if (snoozeDays is { } days) await exercises.SnoozeAsync(user.RequireId(), found.Id, days, ct);
+            var updated = await exercises.UpdateAsync(user.RequireId(), found.Id, await Valid(new UpdateExerciseRequest(
+                RepMin: repMin, RepMax: repMax, StepKg: stepKg, ReviewDays: reviewDays, Note: note, Muted: muted,
+                Aliases: alsoCalled is null ? null : [.. found.Aliases, alsoCalled]), ct), ct);
+            return (object)updated;
+        });
+
+    [McpServerTool(Name = "merge_exercise", Title = "Merge a duplicate exercise", Destructive = true)]
+    [Description("Moves the history of an exercise that was created by mistake into the right one, then removes it. Only works on exercises the user created.")]
+    public Task<object> MergeExercise(
+        [Description("The duplicate.")] string duplicate, [Description("The exercise to keep.")] string into, CancellationToken ct = default) =>
+        Run(async () => (object)await exercises.MergeAsync(user.RequireId(),
+            (await exercises.FindAsync(user.RequireId(), duplicate, ct)).Id, (await exercises.FindAsync(user.RequireId(), into, ct)).Id, ct));
+
+    [McpServerTool(Name = "update_preferences", Title = "Preferences", Idempotent = true)]
+    [Description("Reads or changes the user's preferences. Call without arguments to read them.")]
+    public Task<object> UpdatePreferences(
+        [Description("Days at the same weight before being told to go heavier (3-90, 14 by default).")] int? reviewDays = null,
+        [Description("Sessions per week to aim for (1-7).")] int? weeklySessionsGoal = null,
+        [Description("Reminders on or off.")] bool? notificationsEnabled = null,
+        [Description("Hour of the day for reminders (0-23).")] int? notifyHour = null,
+        CancellationToken ct = default) =>
+        Run(async () => (object)await accounts.UpdateProfileAsync(user.RequireId(), await Valid(new UpdateProfileRequest(
+            ReviewDays: reviewDays, WeeklySessionsGoal: weeklySessionsGoal, NotificationsEnabled: notificationsEnabled, NotifyHour: notifyHour), ct), ct));
+
+    // ── Compact shapes: what Claude needs to answer, nothing more ──────────
+
+    private static object Present(LogResultDto r) => new
+    {
+        date = r.Date,
+        exercises = r.Exercises.Select(e => new
+        {
+            said = e.Said,
+            savedAs = e.Exercise.Name,
+            newExercise = e.IsNew ? true : (bool?)null,
+            similar = e.IsNew && e.Similar.Count > 0 ? e.Similar.Select(s => s.Name) : null,
+            sets = Describe(e.Sets),
+            lastTime = e.Previous is null ? null : $"{e.Previous.Date:yyyy-MM-dd}: {Describe(e.Previous.Sets)}",
+            assumptions = e.Assumptions.Count > 0 ? e.Assumptions : null,
+            warnings = e.Warnings.Count > 0 ? e.Warnings : null,
+            record = e.Records.FirstOrDefault()?.Text,
+            nextTime = e.Next is null ? null : Present(e.Next)
+        })
+    };
+
+    private static object Present(ProgressionDto p) => new
+    {
+        exercise = p.Name, status = p.Status, advice = p.Headline, why = p.Reason,
+        now = $"{Lang.Kg(p.CurrentWeightKg)} kg x {string.Join(", ", p.CurrentReps)}",
+        targetKg = p.NextWeightKg, targetReps = $"{p.TargetRepsMin}-{p.TargetRepsMax}",
+        daysAtThisWeight = p.DaysAtWeight, reviewOn = p.DueOn, lastTrained = p.LastDate, machineNote = p.Note, snoozedUntil = p.SnoozedUntil
+    };
+
+    private static object Present(WorkoutDto w) => new
+    {
+        w.Date, w.Title, w.Notes, volumeKg = w.VolumeKg,
+        exercises = w.Exercises.Select(e => new { e.Name, sets = Describe(e.Sets), e.Note })
+    };
+
+    /// <summary>"3 x 10 @ 60 kg, 1 x 8 @ 62.5 kg (assumed)"</summary>
+    private static string Describe(IReadOnlyList<SetDto> sets)
+    {
+        var parts = new List<(SetDto Set, int Count)>();
+        foreach (var s in sets)
+            if (parts.Count > 0 && parts[^1].Set == s) parts[^1] = (s, parts[^1].Count + 1);
+            else parts.Add((s, 1));
+        return string.Join(", ", parts.Select(p =>
+            $"{p.Count} x {p.Set.Reps} @ {Lang.Kg(p.Set.WeightKg)} kg" + (p.Set.IsWarmup ? " (warm-up)" : "") + (p.Set.IsAssumed ? " (assumed)" : "")));
+    }
+
+    // ── Plumbing ───────────────────────────────────────────────────────────
+
+    private async Task<T> Valid<T>(T request, CancellationToken ct) where T : class
+    {
+        var result = await services.GetRequiredService<IValidator<T>>().ValidateAsync(request, ct);
+        return result.IsValid ? request : throw new McpException(string.Join(" ", result.Errors.Select(e => $"{e.PropertyName}: {e.ErrorMessage}")));
+    }
+
+    /// <summary>Answers in the account's language and turns business errors into messages Claude can act on.</summary>
+    private async Task<object> Run(Func<Task<object>> action)
+    {
+        Lang.Use(user.Language ?? Lang.English);
+        try { return await action(); }
+        catch (AppException e) { throw new McpException(e.Message); }
+    }
+}

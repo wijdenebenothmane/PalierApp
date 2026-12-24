@@ -1,0 +1,15 @@
+namespace Palier.Domain.Enums;
+
+public enum Muscle
+{
+    Chest, Back, Shoulders, Biceps, Triceps, Forearms,
+    Quads, Hamstrings, Glutes, Calves, Abs, Cardio
+}
+
+/// <summary>Decides how the load is drawn in the app and which step is realistic.</summary>
+public enum Equipment
+{
+    Cable, Machine, Barbell, Dumbbell, Kettlebell, Bodyweight
+}
+
+public enum WorkoutSource { App, Claude }

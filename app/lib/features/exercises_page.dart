@@ -1,0 +1,80 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+
+import '../core/i18n.dart';
+import '../core/models.dart';
+import '../core/store.dart';
+import '../ui/move_gif.dart';
+import '../ui/theme.dart';
+import '../ui/widgets.dart';
+import 'exercise_picker.dart';
+
+class ExercisesPage extends StatefulWidget {
+  const ExercisesPage({super.key});
+
+  @override
+  State<ExercisesPage> createState() => _ExercisesPageState();
+}
+
+class _ExercisesPageState extends State<ExercisesPage> {
+  String _query = '';
+  Muscle? _muscle;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.watch<TrainingStore>();
+    final c = context.c;
+    final all = store.exercises;
+    final found = all == null ? const <Exercise>[] : filterExercises(all, _query, muscle: _muscle);
+    final mine = [for (final e in found) if (e.timesDone > 0) e], others = [for (final e in found) if (e.timesDone == 0) e];
+
+    Widget row(Exercise e) {
+      final p = store.progressionOf(e.id);
+      return ExerciseRow(
+        thumb: ExerciseThumb(exerciseId: e.id, name: e.name, equipment: e.equipment, heavier: p?.readyForMore ?? false),
+        title: e.name,
+        subtitle: e.lastDate == null ? '${e.muscle.label}, ${e.equipment.label.toLowerCase()}' : '${e.muscle.label}, ${ago(e.lastDate!, store.board?.today ?? today())}',
+        trailing: p == null ? null : Text(p.currentWeightKg == 0 ? '${p.currentReps.first} reps' : '${kg(p.currentWeightKg)} kg', style: Type.load(16).copyWith(color: p.readyForMore ? c.heavierInk : c.ink)),
+        onTap: () => context.push('/exercise/${e.id}'),
+      );
+    }
+
+    return PageBody(
+      title: t('Exercises', 'Exercices'),
+      onRefresh: store.refresh,
+      children: [
+        TextField(
+          onChanged: (v) => setState(() => _query = v),
+          decoration: InputDecoration(hintText: t('Search by name or muscle', 'Rechercher par nom ou muscle'), prefixIcon: const Icon(Icons.search)),
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 40,
+          child: ListView(scrollDirection: Axis.horizontal, children: [
+            for (final m in [null, ...Muscle.values.where((m) => m != Muscle.cardio)])
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(
+                  selected: _muscle == m, showCheckmark: false, side: BorderSide.none,
+                  backgroundColor: c.panel, selectedColor: c.ink,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  labelStyle: Type.smallStrong.copyWith(color: _muscle == m ? c.floor : c.ink2),
+                  label: Text(m?.label ?? t('All', 'Tous')),
+                  onSelected: (_) => setState(() => _muscle = m),
+                ),
+              ),
+          ]),
+        ),
+        if (all == null) LoadingOrError(error: store.error, onRetry: store.refresh),
+        if (mine.isNotEmpty) Section(title: t('Yours', 'Les vôtres'), child: Panel(children: [for (final e in mine) row(e)])),
+        if (others.isNotEmpty) Section(title: mine.isEmpty ? t('Catalogue', 'Catalogue') : t('Not tried yet', 'Pas encore essayés'), child: Panel(children: [for (final e in others) row(e)])),
+        if (all != null && found.isEmpty)
+          EmptyNote(
+            title: t('No exercise matches', 'Aucun exercice trouvé'),
+            text: t('You do not need to create it here: log it under any name and it will be added.', "Pas besoin de le créer ici : notez-le sous le nom de votre choix, il sera ajouté."),
+          ),
+      ],
+    );
+  }
+}

@@ -1,0 +1,114 @@
+# Palier
+
+A workout log that tells you when to go heavier. Say what you did to Claude, or type it in the app:
+
+> Lat pull down 60kg 10rep 3 series, long pull 40kg, face pull 10kg
+
+Palier stores the weight, sets and reps of each exercise. After two weeks at the same weight, or sooner if your reps have earned it, it notifies you with the exact weight to load next.
+
+Every exercise in the catalogue moves in the lists as a small GIF, and opens as a 3D guide: a mannequin shows good form, then the usual mistakes, from any side.
+
+*Palier* is French for both a plateau and the next step up.
+
+## Run it on your computer
+
+You need .NET 11, Flutter 3.50 and Node 22. There is no database to install.
+
+```
+node tools/start.mjs
+```
+
+Open http://localhost:5180 and create an account. The first start takes a few minutes, because it downloads a local PostgreSQL and builds the web app. After changing the app's code, add `--build`.
+
+To look around with ten weeks of history, run `node tools/e2e/demo.mjs en`, then sign in as `demo-en@example.com` with the password `demo-palier-1`.
+
+## Connect Claude
+
+In the app, open **Profile, Connect Claude** and create a key. The page then shows the exact address, header and command to paste.
+
+- **claude.ai and the Claude phone app** need Palier to be online (see below), because they cannot reach your computer. Add it once on claude.ai and it works on the phone too, including by voice.
+- **Claude Code** also works with the local version.
+
+Each person creates an account and a key of their own. Nobody sees anyone else's workouts.
+
+## How it decides
+
+Each exercise has a rep range (8 to 12 for a lat pulldown), a step (2.5 kg) and a review period (14 days). All three can be changed per exercise.
+
+| Situation | Advice |
+|---|---|
+| Every set at the top weight reached the top of the range | Go up now, without waiting |
+| Two weeks at the same weight | Go up one step |
+| Two weeks, but the last session was under the range | Same weight, one more rep |
+| Two weeks, 3 sessions or more, still under the range and not improving | Drop 10% and build back up |
+| Not done for a month or more | Pick it up again, 10% lighter after 8 weeks |
+| Anything else | Same weight, one more rep |
+
+If you leave out the sets or reps, Palier fills them in from last time and marks them as assumed. Assumed sets never count as a record or as a reason to go up. Numbers that look like a slip ("1 rep") are questioned.
+
+## Reminders
+
+- **Web app:** sent by the server, so they include what Claude logged a minute ago. On iPhone, add Palier to the Home Screen first.
+- **Android and iPhone apps:** scheduled on the phone each time the app opens. If you only log through Claude and never open the app, its reminders fall behind. Use the web app's in that case.
+
+Exercises due together share one notification. None is sent at night, and an exercise is not repeated within a week unless its weight changed.
+
+## Put it online
+
+One Docker image holds the API, the Claude connection and the web app.
+
+1. **Database:** any PostgreSQL, such as Supabase. Everything goes in its own `palier` schema, so it can share a database with another project. On Supabase, use the **Session pooler** (port 5432): Render cannot reach the direct connection, which is IPv6 only, and the transaction pooler does not support prepared statements.
+2. **Server:** on Render or similar, create a Docker service from this repo. Run `node tools/keys.mjs` and paste what it prints into the environment variables. Set `Push__Subject` to the address of your site, then add:
+   ```
+   ConnectionStrings__Default=Host=...;Port=5432;Database=postgres;Username=...;Password=...;SSL Mode=Require;Maximum Pool Size=5
+   ```
+   Tables are created on the first start. The pool size stays small because Supabase's free plan allows 15 session connections, shared with every other app on the same database.
+3. **Reminders on a free host:** the server falls asleep and cannot send anything. In the GitHub repo, add the secrets `PALIER_URL` and `JOB_KEY` (the value of `Jobs__Key`) and the variable `REMINDERS` set to `on`. A workflow then wakes the server every hour.
+4. **Phone apps:** give them the address when building, or use `codemagic.yaml`:
+   ```
+   cd app
+   flutter build apk --release --dart-define=API_URL=https://your-address
+   ```
+   This APK is signed with a debug key: fine to install directly, not accepted by the Play Store.
+
+Keep `Push__PublicKey` and `Push__PrivateKey` once people have turned reminders on. Changing them silently stops their notifications.
+
+## Work on it
+
+```
+src/Palier.Domain           entities
+src/Palier.Application      parser, exercise matching, progression rules, use cases
+src/Palier.Infrastructure   PostgreSQL, tokens, Web Push
+src/Palier.Api              REST, MCP tools, scheduled reminders
+app                         Flutter app for web, Android and iOS
+app/lib/moves               the 3D guide: mannequin, equipment, movements and their instructions
+tools                       local database, start script, end-to-end checks, icons, mannequin and GIFs
+```
+
+The rules in the table above live in `Progression/ProgressionEngine.cs`, a pure function. The exercise list, with French and English names and nicknames, is in `Catalog/ExerciseCatalog.cs`.
+
+```
+dotnet test --project tests/Palier.Tests/Palier.Tests.csproj
+cd app && flutter test
+```
+
+With Palier running (and `npm install` done once in `tools/e2e`):
+
+```
+node tools/e2e/smoke.mjs    the API and the Claude tools
+node tools/e2e/ui.mjs       the web app in Chrome, from sign-up to sign-out
+node tools/e2e/push.mjs     a real notification, through Google's push service
+node tools/e2e/guide.mjs    the GIFs and the 3D guide (needs the demo account above)
+```
+
+### The mannequin and the exercises
+
+There are no video or image files to buy or credit: everything is drawn by the code.
+
+- `tools/mannequin/build_body.py` sculpts the body, muscle by muscle, into `app/assets/moves/body.bin`.
+- `app/lib/moves/back.dart`, `chest.dart`, `legs.dart` and so on describe each exercise once: how the body and the equipment move, which muscles work, the instructions in both languages, and the mistakes to show.
+- `tools/mannequin/make_gifs.py` films those same scenes into `app/assets/moves/<exercise>.gif`. Run it again after changing a movement.
+
+To check movements by eye, `OUT=sheet.png ONLY=squat,lunge flutter test tool/sheet.dart` (in `app`) draws the start, the end and each mistake side by side.
+
+When you add an exercise to the catalogue, `flutter test` fails until it has a movement, a complete guide and a GIF.

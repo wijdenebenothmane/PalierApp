@@ -1,0 +1,14 @@
+.git
+.pgdata
+**/bin
+**/obj
+**/node_modules
+**/appsettings.Local.json
+.env*
+**/appsettings.Development.json
+app/build
+app/.dart_tool
+app/android
+app/ios
+tests
+tools

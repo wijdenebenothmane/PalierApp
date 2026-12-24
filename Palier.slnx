@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Palier.Api/Palier.Api.csproj" />
+    <Project Path="src/Palier.Application/Palier.Application.csproj" />
+    <Project Path="src/Palier.Domain/Palier.Domain.csproj" />
+    <Project Path="src/Palier.Infrastructure/Palier.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Palier.Tests/Palier.Tests.csproj" />
+  </Folder>
+</Solution>
