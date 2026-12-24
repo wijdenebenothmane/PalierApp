@@ -36,6 +36,18 @@ class MemoryFiles implements DeviceFiles {
   Future<void> delete(String name) async => kept.remove(name);
 }
 
+/// A private window, or a full phone.
+class NoFiles implements DeviceFiles {
+  @override
+  Future<Uint8List?> read(String name) async => null;
+
+  @override
+  Future<void> write(String name, Uint8List bytes) => throw const FileSystemException('No room');
+
+  @override
+  Future<void> delete(String name) async {}
+}
+
 class FakeChooser extends FileSelectorPlatform {
   Uint8List? next;
 
@@ -101,6 +113,9 @@ Uint8List container(Map<String, Uint8List> files, {Object? about}) {
       .toBytes();
 }
 
+/// A file in short, to compare.
+String? mark(Uint8List? file) => file == null ? null : '${file.length} bytes, ${Object.hashAll(file)}';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Map<String, Uint8List> files;
@@ -144,7 +159,7 @@ void main() {
     expect(Performer.instance.anime, isTrue);
     expect(Performer.instance.actor, own);
     expect((own.name, own.author, own.licence, own.coloured), ('Test fighter', 'Somebody', 'CC-BY-4.0', true));
-    expect(kept.kept.values.single, good);
+    expect(mark(kept.kept.values.single), mark(good));
 
     // The app starts again.
     await Performer.instance.load();
@@ -163,11 +178,131 @@ void main() {
     expect(Performer.instance.own, isNull);
   });
 
-  test('a file the browser cleared away is noticed', () async {
+  test('it comes along to every device of its owner, and leaves when they do', () async {
+    final server = FakeServer();
+
+    /// The app on a device nobody has used yet.
+    Future<Auth> device({Map<String, Object> choices = const {}}) async {
+      SharedPreferences.setMockInitialValues(choices);
+      FlutterSecureStorage.setMockInitialValues({});
+      DeviceFiles.instance = kept = MemoryFiles();
+      await Performer.instance.load();
+      final auth = Auth(ApiClient(client: server.client));
+      Performer.instance.follow(auth);
+      await auth.signIn('sam@example.com', 'secret');
+      await Performer.instance.settled;
+      return auth;
+    }
+
+    addTearDown(() => Performer.instance.follow(null));
+    await device();
+    expect(Performer.instance.actor, Actor.usual);
     await Performer.instance.bring(good);
+    await Performer.instance.settled;
+    expect((mark(server.figure), server.figures, mark(kept.kept.values.single)), (mark(good), 1, mark(good)));
+    expect(Performer.instance.own!.version, 'v1');
+
+    // Another device has it at once, unless anime mode was turned off there.
+    final second = await device();
+    expect((Performer.instance.own!.name, Performer.instance.actor), ('Test fighter', Performer.instance.own));
+    expect(mark(kept.kept.values.single), mark(good));
+    await second.signOut();
+    await Performer.instance.settled;
+    expect((Performer.instance.actor, kept.kept.length, mark(server.figure)), (Actor.azren, 0, mark(good)));
+    await second.signIn('sam@example.com', 'secret');
+    await Performer.instance.settled;
+    expect(Performer.instance.actor, isA<OwnFigure>());
+
+    final third = await device(choices: {'anime': false});
+    expect((Performer.instance.own!.name, Performer.instance.actor), ('Test fighter', Actor.usual));
+    // The same file is not fetched twice.
+    final before = Performer.instance.own;
+    await third.signIn('sam@example.com', 'secret');
+    await Performer.instance.settled;
+    expect(Performer.instance.own, same(before));
+
+    // Replaced and then removed on another device.
+    server
+      ..figure = container(files, about: {'name': 'Another', 'files': {for (final e in files.entries) e.key: e.value.length}})
+      ..figures = 2;
+    await third.signIn('sam@example.com', 'secret');
+    await Performer.instance.settled;
+    expect((Performer.instance.own!.name, Performer.instance.own!.version, mark(kept.kept.values.single)), ('Another', 'v2', mark(server.figure)));
+    server.figure = null;
+    await third.signIn('sam@example.com', 'secret');
+    await Performer.instance.settled;
+    expect((Performer.instance.own, kept.kept.length), (null, 0));
+
+    await Performer.instance.bring(good);
+    await Performer.instance.dismiss();
+    await Performer.instance.settled;
+    expect((server.figure, Performer.instance.own, kept.kept.length), (null, null, 0));
+  });
+
+  test('without a connection nothing changes, and what is here stays', () async {
+    final server = FakeServer(), auth = Auth(ApiClient(client: server.client));
+    addTearDown(() => Performer.instance.follow(null));
+    Performer.instance.follow(auth);
+    await auth.signIn('sam@example.com', 'secret');
+    server.reachable = false;
+    await expectLater(Performer.instance.bring(good), throwsA(isA<ApiException>()));
+    expect((Performer.instance.actor, Performer.instance.own, kept.kept.length), (Actor.usual, null, 0));
+
+    server.reachable = true;
+    await Performer.instance.bring(good);
+    server.reachable = false;
+    final own = Performer.instance.own;
+    await expectLater(Performer.instance.dismiss(), throwsA(isA<ApiException>()));
+    expect((Performer.instance.own, kept.kept.length, mark(server.figure)), (own, 1, mark(good)));
+
+    // The app starts again, still without one.
     await Performer.instance.load();
-    kept.kept.clear();
-    await expectLater((Performer.instance.actor as OwnFigure).open(), throwsA(isA<OwnFigureGone>()));
+    final later = Auth(ApiClient(client: server.client));
+    Performer.instance.follow(later);
+    await later.restore();
+    await Performer.instance.settled;
+    expect((later.offline, Performer.instance.own!.name, Performer.instance.own!.version), (true, 'Test fighter', 'v1'));
+    expect(await Performer.instance.own!.file('skin.webp'), files['skin.webp']);
+  });
+
+  test('a file the browser cleared away is fetched again', () async {
+    final server = FakeServer(), auth = Auth(ApiClient(client: server.client));
+    addTearDown(() => Performer.instance.follow(null));
+    Performer.instance.follow(auth);
+    await auth.signIn('sam@example.com', 'secret');
+    await Performer.instance.bring(good);
+
+    Future<OwnFigure> cleared() async {
+      kept.kept.clear();
+      await Performer.instance.load();
+      final gone = Performer.instance.own!;
+      await expectLater(gone.open(), throwsA(isA<OwnFigureGone>()));
+      return gone;
+    }
+
+    await Performer.instance.recover(await cleared());
+    expect(Performer.instance.actor, isA<OwnFigure>());
+    expect((mark(kept.kept.values.single), server.figures), (mark(good), 1));
+
+    // Out of reach: Azren stands in, and the next start tries again.
+    final gone = await cleared();
+    server.reachable = false;
+    await Performer.instance.recover(gone);
+    expect(Performer.instance.actor, Actor.azren);
+    server.reachable = true;
+    await auth.signIn('sam@example.com', 'secret');
+    await Performer.instance.settled;
+    expect(Performer.instance.actor, isA<OwnFigure>());
+  });
+
+  test('a device that keeps nothing shows it all the same', () async {
+    final server = FakeServer(), auth = Auth(ApiClient(client: server.client));
+    addTearDown(() => Performer.instance.follow(null));
+    DeviceFiles.instance = NoFiles();
+    Performer.instance.follow(auth);
+    await auth.signIn('sam@example.com', 'secret');
+    await Performer.instance.bring(good);
+    expect(await Performer.instance.own!.file('skin.webp'), files['skin.webp']);
   });
 
   test('what is not a figure is refused, and changes nothing', () async {
@@ -216,6 +351,8 @@ void main() {
     await I18n.instance.set('en');
     final server = FakeServer(), api = ApiClient(client: server.client), auth = Auth(api), reminders = SilentReminders(), store = TrainingStore(api, auth, reminders);
     final chooser = FileSelectorPlatform.instance = FakeChooser();
+    Performer.instance.follow(auth);
+    addTearDown(() => Performer.instance.follow(null));
     await tester.runAsync(() => auth.signIn('sam@example.com', 'secret'));
     await tester.pumpWidget(MultiProvider(
       providers: [ChangeNotifierProvider.value(value: auth), ChangeNotifierProvider.value(value: store), Provider<Reminders>.value(value: reminders)],
@@ -247,16 +384,27 @@ void main() {
     }
     await settle();
     expect(find.text('Your figure shows the exercises now.'), findsOneWidget);
-    expect(find.text('Test fighter, by Somebody, CC-BY-4.0. Adapted for this app, on this device only.'), findsOneWidget);
+    expect(find.text('Test fighter, by Somebody, CC-BY-4.0. Adapted for this app. Nobody else sees it.'), findsOneWidget);
     expect(find.text('Test fighter in the 3D guide, Azren in the small pictures'), findsOneWidget);
     expect(tester.widget<Switch>(find.byType(Switch).last).value, isTrue);
+    expect(mark(server.figure), mark(good));
+
+    // No connection: it says so, and nothing is lost.
+    server.reachable = false;
+    await tester.tap(find.byTooltip('Remove'));
+    await settle();
+    await tester.tap(find.text('Remove'));
+    await settle();
+    expect(find.textContaining('Cannot reach the server'), findsOneWidget);
+    expect((Performer.instance.own!.name, mark(server.figure)), ('Test fighter', mark(good)));
+    server.reachable = true;
 
     await tester.tap(find.byTooltip('Remove'));
     await settle();
     await tester.tap(find.text('Remove'));
     await settle();
     expect(Performer.instance.actor, Actor.azren);
-    expect(kept.kept, isEmpty);
+    expect((kept.kept.length, server.figure), (0, null));
     expect(find.textContaining('Test fighter'), findsNothing);
     expect(tester.takeException(), isNull);
   });

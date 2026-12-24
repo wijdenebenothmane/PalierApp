@@ -28,9 +28,11 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
-/// JSON over HTTP with the session attached. Concurrent 401s share a single token refresh.
+/// JSON over HTTP, or a file as bytes, with the session attached. Concurrent 401s share a single token refresh.
 class ApiClient {
   ApiClient({http.Client? client}) : _http = client ?? http.Client();
+
+  static const _file = 'application/octet-stream';
 
   final http.Client _http;
   String? accessToken;
@@ -46,7 +48,10 @@ class ApiClient {
     final request = http.Request(method, Uri.parse('$apiUrl$path'));
     request.headers['Accept-Language'] = I18n.instance.lang;
     if (accessToken != null) request.headers['Authorization'] = 'Bearer $accessToken';
-    if (body != null) {
+    if (body is Uint8List) {
+      request.headers['Content-Type'] = _file;
+      request.bodyBytes = body;
+    } else if (body != null) {
       request.headers['Content-Type'] = 'application/json';
       request.body = jsonEncode(body);
     }
@@ -64,10 +69,12 @@ class ApiClient {
       _refreshing ??= onRefresh!().whenComplete(() => _refreshing = null);
       if (await _refreshing != null) return _send(method, path, body: body, retried: true);
     }
+    final kind = response.headers['content-type'] ?? '';
+    if (response.statusCode < 300 && kind.contains(_file)) return response.bodyBytes;
     final text = utf8.decode(response.bodyBytes);
     if (response.statusCode >= 300) throw ApiException(_message(response.statusCode, text), status: response.statusCode);
     if (text.isEmpty) return null;
-    return (response.headers['content-type'] ?? '').contains('json') ? jsonDecode(text) : text;
+    return kind.contains('json') ? jsonDecode(text) : text;
   }
 
   static String _message(int status, String text) {

@@ -140,7 +140,7 @@ python make_pictures.py anime                                                  a
 
 Before the first of these, `OUT=../tools/mannequin/work/poses.json flutter test tool/poses.dart` (in `app`) writes where the joints are. The muscles are in `muscles.py`, as bundles of fibres on the skin.
 
-**A figure of your own.** In anime mode the 3D guide can also show a model you bring. *Profile, Your own figure* takes a `.palier` file and keeps it on that device only: nothing is uploaded, so everybody loads it on each of their devices. The small pictures keep showing Azren. To make the file from a `.glb` of a figure standing upright with its arms spread (it needs no skeleton), run in `tools/mannequin`, after the steps above:
+**A figure of your own.** In anime mode the 3D guide can also show a model you bring. *Profile, Your own figure* takes a `.palier` file of up to 5 MB and keeps it in that person's account (`GET`, `PUT` and `DELETE /api/me/figure`). It then comes along to every device where they sign in, and the server gives it to nobody else. The small pictures keep showing Azren. To make the file from a `.glb` of a figure standing upright with its arms spread (it needs no skeleton), run in `tools/mannequin`, after the steps above:
 
 ```
 python own_figure.py model.glb                                                 model.palier, beside it

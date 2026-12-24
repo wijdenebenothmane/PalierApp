@@ -20,6 +20,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<WorkoutExercise> WorkoutExercises => Set<WorkoutExercise>();
     public DbSet<WorkoutSet> WorkoutSets => Set<WorkoutSet>();
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
+    public DbSet<Figure> Figures => Set<Figure>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configuration)
     {
@@ -42,6 +43,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             b.Property(x => x.DisplayName).HasMaxLength(100);
             b.Property(x => x.Language).HasMaxLength(5);
             b.Property(x => x.TimeZone).HasMaxLength(64);
+            b.Property(x => x.FigureVersion).HasMaxLength(16);
         });
 
         model.Entity<RefreshToken>(b =>
@@ -114,6 +116,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             b.Property(x => x.P256dh).HasMaxLength(200);
             b.Property(x => x.Auth).HasMaxLength(100);
             b.HasOne(x => x.User).WithMany(u => u.PushSubscriptions).HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // Apart from the user, whose row is read all the time.
+        model.Entity<Figure>(b =>
+        {
+            b.ToTable("figures");
+            b.HasIndex(x => x.UserId).IsUnique();
+            b.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         // Ids are generated in code. Without this, EF takes a new child with an id for an existing row.

@@ -95,3 +95,10 @@ public sealed class PushRepository(AppDbContext db) : IPushRepository
     public Task<List<PushSubscription>> ListAsync(Guid userId, CancellationToken ct) =>
         db.PushSubscriptions.Where(s => s.UserId == userId).ToListAsync(ct);
 }
+
+public sealed class FigureRepository(AppDbContext db) : IFigureRepository
+{
+    public void Add(Figure figure) => db.Figures.Add(figure);
+    public void Remove(Figure figure) => db.Figures.Remove(figure);
+    public Task<Figure?> GetAsync(Guid userId, CancellationToken ct) => db.Figures.FirstOrDefaultAsync(f => f.UserId == userId, ct);
+}

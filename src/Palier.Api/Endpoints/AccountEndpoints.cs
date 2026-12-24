@@ -33,6 +33,17 @@ public static class AccountEndpoints
             Results.File(System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(await s.CsvAsync(u.RequireId(), ct))).ToArray(),
                 "text/csv", "palier.csv"));
 
+        // The 3D figure somebody brought: only ever the caller's own.
+        me.MapGet("/figure", async (FigureService s, ICurrentUser u, HttpResponse response, CancellationToken ct) =>
+        {
+            var file = await s.GetAsync(u.RequireId(), ct);
+            response.Headers.CacheControl = "no-store"; // the app keeps its copy itself, and deletes it
+            return Results.Bytes(file, "application/octet-stream");
+        });
+        me.MapPut("/figure", (HttpRequest r, FigureService s, ICurrentUser u, CancellationToken ct) => s.KeepAsync(u.RequireId(), r.Body, ct))
+            .Accepts<byte[]>("application/octet-stream");
+        me.MapDelete("/figure", (FigureService s, ICurrentUser u, CancellationToken ct) => s.DropAsync(u.RequireId(), ct));
+
         // JWT only: a key cannot manage keys (see ApiKeyHandler).
         var keys = app.MapGroup("/api/api-keys").WithTags("Account").RequireAuthorization();
         keys.MapGet("/", (AccountService s, ICurrentUser u, CancellationToken ct) => s.ListKeysAsync(u.RequireId(), ct));

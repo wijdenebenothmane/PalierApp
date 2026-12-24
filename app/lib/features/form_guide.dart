@@ -258,9 +258,8 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
     } catch (e) {
       if (actor == Actor.usual) rethrow;
       debugPrint('No anime mode: $e');
-      if (e is OwnFigureGone) {
-        // The browser cleared it away: Azren stands in, and the profile says that there is none.
-        if (Performer.instance.own == actor) await Performer.instance.dismiss();
+      if (actor is OwnFigure && e is OwnFigureGone) {
+        await Performer.instance.recover(actor);
         return _cast();
       }
       // The usual figure is better than none.

@@ -1,5 +1,6 @@
 // End-to-end check against a running API: node tools/e2e/smoke.mjs
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { API, day, http, mcp, must, tool } from './client.mjs';
 
 const ORIGINAL =
@@ -155,6 +156,38 @@ await check('another account sees none of it', async () => {
   const other = await must('POST', '/api/auth/register', { email: `other-${email}`, password, displayName: 'Other' });
   assert.equal((await must('GET', '/api/board', undefined, other.accessToken)).exercises.length, 0);
   assert.equal((await http('GET', `/api/workouts/${day(0)}`, undefined, other.accessToken)).status, 404);
+});
+await check('a 3D figure follows its owner, and nobody else gets it', async () => {
+  const other = await must('POST', '/api/auth/login', { email: `other-${email}`, password });
+  const figure = async (method, body, as = token) => {
+    const headers = { ...(as && { Authorization: `Bearer ${as}` }), ...(body && { 'Content-Type': 'application/octet-stream' }) };
+    const r = await fetch(`${API}/api/me/figure`, { method, body, headers });
+    return { status: r.status, caching: r.headers.get('cache-control'), bytes: Buffer.from(await r.arrayBuffer()) };
+  };
+  const version = async (as = token) => (await must('GET', '/api/me', undefined, as)).figure ?? null;
+  const head = Buffer.alloc(8);
+  head.write('PLOF');
+  head.writeUInt32LE(2, 4);
+  const file = Buffer.concat([head, Buffer.from('{}'), randomBytes(1_200_000)]);
+  assert.deepEqual([(await figure('GET')).status, await version()], [404, null]);
+
+  const kept = await figure('PUT', file), first = await version();
+  assert.ok(first && JSON.parse(kept.bytes).figure === first);
+  const back = await figure('GET');
+  assert.ok(back.status === 200 && back.bytes.equals(file) && back.caching === 'no-store');
+  assert.deepEqual([(await figure('GET', undefined, other.accessToken)).status, await version(other.accessToken)], [404, null]);
+  for (const as of [key, null]) for (const method of ['GET', 'DELETE']) assert.equal((await figure(method, undefined, as)).status, 401);
+
+  // Another file takes its place; what is not a figure, or too large, does not.
+  const next = Buffer.concat([file, Buffer.from('!')]);
+  assert.equal((await figure('PUT', next)).status, 200);
+  const second = await version();
+  assert.notEqual(second, first);
+  for (const bad of [Buffer.from('RIFF1234WEBPVP8 '), Buffer.concat([file, Buffer.alloc(5 << 20)])]) assert.equal((await figure('PUT', bad)).status, 400);
+  assert.ok(await version() === second && (await figure('GET')).bytes.equals(next));
+
+  assert.equal((await figure('DELETE')).status, 200);
+  assert.deepEqual([(await figure('GET')).status, await version()], [404, null]);
 });
 await check('refresh tokens rotate, a lost answer is forgiven, a new password closes everything', async () => {
   const next = await must('POST', '/api/auth/refresh', { refreshToken: session.refreshToken });

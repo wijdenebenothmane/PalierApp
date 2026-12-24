@@ -53,9 +53,13 @@ class User {
         weeklySessionsGoal = j['weeklySessionsGoal'],
         notificationsEnabled = j['notificationsEnabled'],
         notifyHour = j['notifyHour'],
-        timeZone = j['timeZone'];
+        timeZone = j['timeZone'],
+        figure = j['figure'];
 
   final String email, displayName, language, timeZone;
+
+  /// Changes with the 3D figure they brought. Null without one.
+  final String? figure;
   final int reviewDays, weeklySessionsGoal, notifyHour;
   final bool notificationsEnabled;
 }

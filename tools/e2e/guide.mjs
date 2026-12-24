@@ -6,15 +6,20 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { must } from './client.mjs';
 
 const APP = process.env.APP_URL ?? 'http://localhost:5180';
+const email = 'demo-en@example.com', password = 'demo-palier-1';
+// A run that failed half way may have left its figure in the account.
+await must('DELETE', '/api/me/figure', undefined, (await must('POST', '/api/auth/login', { email, password })).accessToken);
+
 const out = process.argv[2];
 if (out) mkdirSync(out, { recursive: true });
 const executablePath = [process.env.CHROME, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/google-chrome'].find((p) => p && existsSync(p));
 
 const software = !!process.env.SOFTWARE;
 const browser = await puppeteer.launch({ executablePath, headless: true, args: ['--lang=en', ...(software ? ['--disable-gpu', '--enable-unsafe-swiftshader'] : ['--enable-gpu', '--ignore-gpu-blocklist'])] });
-const page = await browser.newPage();
+let page = await browser.newPage();
 // Without a screen the browser does not wait for the graphics chip; reading a point back makes it, as a screen would.
 if (!software) {
   await page.evaluateOnNewDocument(() => {
@@ -39,11 +44,15 @@ if (!software) {
   });
 }
 const errors = new Set(), pictures = new Set(), animePictures = new Set();
-page.on('console', (m) => m.type() === 'error' && errors.add(m.text()));
-page.on('pageerror', (e) => errors.add(e.stack ?? String(e)));
+const asPhone = async (page) => {
+  page.on('console', (m) => m.type() === 'error' && errors.add(m.text()));
+  page.on('pageerror', (e) => errors.add(e.stack ?? String(e)));
+  await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  return page;
+};
+await asPhone(page);
 page.on('request', (r) => /moves\/[a-z-]+\.webp$/.test(r.url()) && pictures.add(r.url().split('/').pop()));
 page.on('request', (r) => /moves\/anime\/[a-z-]+\.webp$/.test(r.url()) && animePictures.add(r.url().split('/').pop()));
-await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const read = () => page.evaluate(() => {
@@ -103,20 +112,27 @@ const looks = async (a) => page.evaluate(async (data) => {
 const shot = (name) => out && page.screenshot({ path: `${out}/guide-${name}.png` });
 let passed = 0;
 const step = async (name, run) => { await run(); passed++; console.log(`  ok    ${name}`); };
-
-try {
-  await page.goto(`${APP}/exercises`, { waitUntil: 'networkidle0' });
+// Starts the app, or starts it again, at one of its pages.
+const open = async (path) => {
+  await page.goto(`${APP}${path}`, { waitUntil: 'networkidle0' });
   await page.waitForSelector('flt-semantics-placeholder', { timeout: 30000 });
   await page.evaluate(() => document.querySelector('flt-semantics-placeholder').click());
-  await wait(700);
+  await wait(900);
+};
+const signIn = async () => {
+  await open('/exercises');
   const inputs = await page.$$('input');
-  for (const [i, text] of ['demo-en@example.com', 'demo-palier-1'].entries()) {
+  for (const [i, text] of [email, password].entries()) {
     await inputs[i].focus();
     await wait(200);
     await page.keyboard.type(text);
   }
   await page.keyboard.press('Enter');
   await sees('Today');
+};
+
+try {
+  await signIn();
   await tap('Exercises');
   await sees('Yours');
 
@@ -239,13 +255,6 @@ try {
     await shot('exercise-page');
   });
 
-  // Starts the app again on another page.
-  const open = async (path) => {
-    await page.goto(`${APP}${path}`, { waitUntil: 'networkidle0' });
-    await page.waitForSelector('flt-semantics-placeholder', { timeout: 30000 });
-    await page.evaluate(() => document.querySelector('flt-semantics-placeholder').click());
-    await wait(900);
-  };
   await step('anime mode from the profile is still on after a restart, and can be turned off again', async () => {
     await open('/profile');
     await tap('Anime mode');
@@ -267,7 +276,7 @@ try {
   });
 
   if (!software) {
-    await step("a figure of one's own comes from a file, stays on this device, and leaves again", async () => {
+    await step("a figure of one's own comes from a file, follows its owner to another device, and leaves both", async () => {
       // What tools/mannequin/own_figure.py writes. This one is Azren, but in the colours of his map of muscles, mostly green.
       const from = (name) => readFileSync(new URL(`../../app/assets/figure/anime/${name}`, import.meta.url));
       const files = { 'figure.bin': from('figure.bin'), 'colour.webp': from('muscles.webp'), 'skin.webp': from('skin.webp'), 'muscles.webp': from('muscles.webp') };
@@ -285,6 +294,7 @@ try {
         const [chooser] = await Promise.all([page.waitForFileChooser({ timeout: 15000 }), tap('Your own figure')]);
         await chooser.accept([path]);
       };
+      const own = (l) => l.green > 0.02 && l.warm < 0.01, azren = (l) => l.warm > 0.03 && l.green < 0.01;
       const inGuide = async (is, what) => {
         await open('/exercises');
         await sees('Yours');
@@ -308,17 +318,28 @@ try {
         await choose(good);
         await sees('Test fighter, by Somebody, CC-BY-4.0');
         await shot('profile-own');
-        const look = await inGuide((l) => l.green > 0.02 && l.warm < 0.01, 'The own figure is not on stage');
+        const look = await inGuide(own, 'The own figure is not on stage');
         console.log(`        ${(look.green * 100).toFixed(1)}% of the scene has its colours`);
         await wait(700);
         await shot('own');
-        await open('/profile');
-        await sees('Test fighter, by Somebody, CC-BY-4.0');
-        await tap('Remove');
-        await sees('Remove your figure?');
-        await tap('Remove');
-        await sees('Test fighter', false);
-        await inGuide((l) => l.warm > 0.03 && l.green < 0.01, 'Azren is not back');
+        // On another device, signing in is enough.
+        const first = page, elsewhere = await browser.createBrowserContext();
+        page = await asPhone(await elsewhere.newPage());
+        try {
+          await signIn();
+          await inGuide(own, 'The own figure has not come along');
+          await open('/profile');
+          await sees('Test fighter, by Somebody, CC-BY-4.0');
+          await tap('Remove');
+          await sees('Remove your figure?');
+          await tap('Remove');
+          await sees('Test fighter', false);
+          await inGuide(azren, 'Azren is not back');
+        } finally {
+          await elsewhere.close();
+          page = first;
+        }
+        await inGuide(azren, 'Removed on the other device, but still on stage here');
         await open('/profile');
         await tap('Anime mode');
       } finally {

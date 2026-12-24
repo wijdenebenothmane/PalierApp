@@ -94,6 +94,21 @@ class Auth extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The file of the 3D figure they brought. The server gives it to nobody else.
+  Future<Uint8List> figure() async => await _api.get('/api/me/figure') as Uint8List;
+
+  /// Puts it in the place of the one before, and says what [User.figure] is now.
+  Future<String> keepFigure(Uint8List file) async {
+    _apply(User.fromJson(await _api.put('/api/me/figure', file)));
+    notifyListeners();
+    return user!.figure!;
+  }
+
+  Future<void> dropFigure() async {
+    _apply(User.fromJson(await _api.delete('/api/me/figure')));
+    notifyListeners();
+  }
+
   Future<void> changePassword(String current, String next) async {
     final email = user!.email;
     await _api.post('/api/auth/change-password', {'currentPassword': current, 'newPassword': next});

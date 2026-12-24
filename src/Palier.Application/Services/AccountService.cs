@@ -160,8 +160,8 @@ public sealed class AccountService(
 
     private static string Normalize(string email) => email.Trim().ToLowerInvariant();
 
-    private static UserDto ToDto(User u) => new(u.Id, u.Email, u.DisplayName, u.Language, u.ReviewDays,
-        u.WeeklySessionsGoal, u.NotificationsEnabled, u.NotifyHour, u.TimeZone, u.CreatedAt);
+    internal static UserDto ToDto(User u) => new(u.Id, u.Email, u.DisplayName, u.Language, u.ReviewDays,
+        u.WeeklySessionsGoal, u.NotificationsEnabled, u.NotifyHour, u.TimeZone, u.CreatedAt, u.FigureVersion);
 
     private static ApiKeyDto ToDto(ApiKey k) => new(k.Id, k.Name, k.Prefix, k.CreatedAt, k.ExpiresAt, k.LastUsedAt, k.RevokedAt);
 }

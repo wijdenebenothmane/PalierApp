@@ -36,18 +36,21 @@ class OwnFigureGone implements Exception {
   const OwnFigureGone();
 }
 
-/// A figure the user made from a 3D model of their own, with tools/mannequin/own_figure.py. It stays on this device: many
+/// A figure the user made from a 3D model of their own, with tools/mannequin/own_figure.py. Only they get to see it: many
 /// models may be adapted for oneself but not passed on.
 class OwnFigure extends Actor {
   OwnFigure._(this.name, this.author, this.licence) : super(coloured: true);
 
   static const _kept = 'own.palier';
-  static const _files = ['figure.bin', 'colour.webp', 'skin.webp', 'muscles.webp'], _most = 24 << 20;
+  static const _files = ['figure.bin', 'colour.webp', 'skin.webp', 'muscles.webp'], _most = 5 << 20; // like FigureService.cs
 
   final String name;
 
   /// Whom the model is by, and what the author allows.
   final String author, licence;
+
+  /// What the account calls this file, or null if it only exists here.
+  String? version;
 
   Map<String, Uint8List>? _open;
 
@@ -55,13 +58,14 @@ class OwnFigure extends Actor {
   static OwnFigure? known(String? about) {
     if (about == null) return null;
     try {
-      return OwnFigure._about(jsonDecode(about) as Map<String, dynamic>);
+      final known = jsonDecode(about) as Map<String, dynamic>;
+      return OwnFigure._about(known)..version = known['version'] as String?;
     } catch (_) {
       return null;
     }
   }
 
-  String get about => jsonEncode({'name': name, 'credits': {'author': author, 'license': licence}});
+  String get about => jsonEncode({'name': name, 'credits': {'author': author, 'license': licence}, 'version': version});
 
   factory OwnFigure._about(Map<String, dynamic> about) {
     // Only letters the app can write; addresses in brackets are left out.
@@ -93,8 +97,8 @@ class OwnFigure extends Actor {
     }
   }
 
-  /// Takes in a file the user chose and keeps it here, but only if it can really go on stage.
-  static Future<OwnFigure> keep(Uint8List bytes) async {
+  /// Reads a file and makes sure that this figure can really go on stage.
+  static Future<OwnFigure> check(Uint8List bytes) async {
     final figure = OwnFigure.parse(bytes);
     try {
       FigureMesh.parse(ByteData.sublistView(await figure.file('figure.bin')));
@@ -104,9 +108,11 @@ class OwnFigure extends Actor {
     } catch (e) {
       throw FormatException('Damaged: $e');
     }
-    await DeviceFiles.instance.write(_kept, bytes);
     return figure;
   }
+
+  /// Keeps the file it came from on this device, in the place of the one before.
+  Future<void> keep(Uint8List bytes) => DeviceFiles.instance.write(_kept, bytes);
 
   static Future<void> forget() => DeviceFiles.instance.delete(_kept);
 

@@ -1,8 +1,8 @@
 """Makes a model somebody brings into a figure for the app, for their own use: python own_figure.py model.glb
 
 The model stands upright with its arms spread and its palms down; it needs no skeleton. The result, model.palier, is chosen in the app, in the
-profile. It stays on the devices it is copied to: licences of such models rarely allow publishing a changed copy, so nothing here puts it
-into the app or on the website. Needs work/surface.npz and work/anime_body.npz (see the README), and Blender (BLENDER=<path>)."""
+profile, and kept in the account of whoever chose it, for them alone: licences of such models rarely allow publishing a changed copy, so
+nothing here puts it into the app or on the website. Needs work/surface.npz and work/anime_body.npz (see the README), and Blender (BLENDER=<path>)."""
 import io
 import json
 import os
@@ -489,8 +489,9 @@ def make(path):
     about = {"name": title.replace("_", " ").strip() or path.stem, "credits": {k: str(v)[:300] for k, v in credits.items() if k in ("title", "author", "license", "source")},
              "files": {k: len(v) for k, v in blobs.items()}}
     text = json.dumps(about).encode()
-    target = path.with_suffix(".palier")
-    target.write_bytes(b"PLOF" + struct.pack("<I", len(text)) + text + b"".join(blobs.values()))
+    target, file = path.with_suffix(".palier"), b"PLOF" + struct.pack("<I", len(text)) + text + b"".join(blobs.values())
+    assert len(file) <= 5 << 20, f"The app takes files of up to 5 MB, this one has {len(file) / (1 << 20):.1f}"
+    target.write_bytes(file)
     np.savez(WORK / "own_view.npz", p=where[ids], n=m, tri=t, joint=joint[ids], weight=weight[ids], uv=u, colour=spread(colour * 255), frames=arm.frames, closed=arm.closed, opened=arm.opened)
     print(f"{target.name}: {len(pick)} points, {len(t)} triangles, {target.stat().st_size // 1024} KB;", {k: v // 1024 for k, v in about["files"].items()})
 

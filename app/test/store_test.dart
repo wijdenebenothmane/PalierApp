@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +19,11 @@ class FakeServer {
   bool reachable = true, refusesLogs = false;
   final logged = <dynamic>[];
   int boards = 0;
+
+  /// The 3D figure of the account, and how often another one came.
+  Uint8List? figure;
+  int figures = 0;
+  Map<String, dynamic> get _user => {...userJson, if (figure != null) 'figure': 'v$figures'};
   String lastRefreshToken = '';
 
   late final client = MockClient((request) async {
@@ -25,12 +31,21 @@ class FakeServer {
     http.Response json(Object body, [int status = 200]) => http.Response(jsonEncode(body), status, headers: {'content-type': 'application/json'});
     switch (request.url.path) {
       case '/api/auth/login':
-        return json({'accessToken': 'a', 'refreshToken': 'r1', 'user': userJson});
+        return json({'accessToken': 'a', 'refreshToken': 'r1', 'user': _user});
       case '/api/auth/refresh':
         lastRefreshToken = jsonDecode(request.body)['refreshToken'];
-        return json({'accessToken': 'b', 'refreshToken': 'r2', 'user': userJson});
+        return json({'accessToken': 'b', 'refreshToken': 'r2', 'user': _user});
       case '/api/me':
-        return json(userJson);
+        return json(_user);
+      case '/api/me/figure' when request.method == 'PUT':
+        figure = request.bodyBytes;
+        figures++;
+        return json(_user);
+      case '/api/me/figure' when request.method == 'DELETE':
+        figure = null;
+        return json(_user);
+      case '/api/me/figure' when figure != null:
+        return http.Response.bytes(figure!, 200, headers: {'content-type': 'application/octet-stream'});
       case '/api/board':
         boards++;
         return json(boardJson([progressionJson()]));

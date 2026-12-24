@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261223215725_ReplacedTokens";
+    public override string LastMigrationId => "20261224173043_OwnFigures";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -172,6 +172,39 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("exercises", "palier");
             });
 
+        modelBuilder.Entity("Palier.Domain.Entities.Figure", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<byte[]>("File")
+                    .IsRequired()
+                    .HasColumnType("bytea")
+                    .HasColumnName("file");
+
+                b.Property<DateTime?>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("user_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_figures");
+
+                b.HasIndex("UserId")
+                    .IsUnique()
+                    .HasDatabaseName("ix_figures_user_id");
+
+                b.ToTable("figures", "palier");
+            });
+
         modelBuilder.Entity("Palier.Domain.Entities.PushSubscription", b =>
             {
                 b.Property<Guid>("Id")
@@ -291,6 +324,11 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(256)
                     .HasColumnType("character varying(256)")
                     .HasColumnName("email");
+
+                b.Property<string>("FigureVersion")
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)")
+                    .HasColumnName("figure_version");
 
                 b.Property<string>("Language")
                     .IsRequired()
@@ -584,6 +622,18 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasConstraintName("fk_exercises_users_owner_id");
 
                 b.Navigation("Owner");
+            });
+
+        modelBuilder.Entity("Palier.Domain.Entities.Figure", b =>
+            {
+                b.HasOne("Palier.Domain.Entities.User", "User")
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_figures_users_user_id");
+
+                b.Navigation("User");
             });
 
         modelBuilder.Entity("Palier.Domain.Entities.PushSubscription", b =>

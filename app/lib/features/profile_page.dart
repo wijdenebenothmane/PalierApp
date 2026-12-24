@@ -111,22 +111,38 @@ class _ProfilePageState extends State<ProfilePage> {
     } on FormatException catch (e) {
       debugPrint('Not a figure: $e');
       if (mounted) toast(context, t('This is not a .palier figure, or the file is damaged.', "Ce n'est pas un personnage .palier, ou le fichier est abîmé."));
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
     } catch (e) {
-      debugPrint('The figure was not kept: $e');
-      if (mounted) toast(context, t('The figure could not be kept on this device.', "Le personnage n'a pas pu être gardé sur cet appareil."));
+      debugPrint('The figure was not taken in: $e');
+      if (mounted) toast(context, t('This file could not be read.', "Ce fichier n'a pas pu être lu."));
     } finally {
       if (mounted) setState(() => _fetching = false);
     }
   }
 
   Future<void> _dismiss() async {
-    if (await confirm(context, title: t('Remove your figure?', 'Retirer votre personnage ?'), text: t('Its file is deleted from this device, and Azren takes over again.', 'Son fichier est supprimé de cet appareil, et Azren reprend sa place.'), action: t('Remove', 'Retirer'))) await Performer.instance.dismiss();
+    final sure = await confirm(
+      context,
+      title: t('Remove your figure?', 'Retirer votre personnage ?'),
+      text: t('Its file is deleted from your account and your devices, and Azren takes over again.', 'Son fichier est supprimé de votre compte et de vos appareils, et Azren reprend sa place.'),
+      action: t('Remove', 'Retirer'),
+    );
+    if (!sure || !mounted) return;
+    setState(() => _fetching = true);
+    try {
+      await Performer.instance.dismiss();
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    } finally {
+      if (mounted) setState(() => _fetching = false);
+    }
   }
 
   /// Whom the model is by, as its licence asks.
   static String _credit(OwnFigure own) => [
         [own.name, if (own.author.isNotEmpty) t('by ${own.author}', 'par ${own.author}'), if (own.licence.isNotEmpty) own.licence].join(', '),
-        t('Adapted for this app, on this device only.', "Adapté pour cette app, sur cet appareil seulement."),
+        t('Adapted for this app. Nobody else sees it.', "Adapté pour cette app. Personne d'autre ne le voit."),
       ].join('. ');
 
   @override
@@ -208,7 +224,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 t('Your own figure', 'Votre propre personnage'),
                 switch (Performer.instance.own) {
                   final own? => _credit(own),
-                  _ => t("Takes Azren's place in the 3D guide. Choose a .palier file: it stays on this device.", 'Prend la place d\'Azren dans le guide 3D. Choisissez un fichier .palier : il reste sur cet appareil.'),
+                  _ => t("Takes Azren's place in the 3D guide on all your devices. Choose a .palier file: nobody else will see it.", "Prend la place d'Azren dans le guide 3D sur tous vos appareils. Choisissez un fichier .palier : personne d'autre ne le verra."),
                 },
                 _fetching
                     ? const SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2))

@@ -33,6 +33,7 @@ Future<void> main() async {
   final reminders = Reminders(api);
   final store = TrainingStore(api, auth, reminders);
   final router = buildRouter(auth);
+  Performer.instance.follow(auth);
   reminders.onOpen = router.go;
   auth.restore();
 

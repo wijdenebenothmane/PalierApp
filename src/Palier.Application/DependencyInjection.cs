@@ -11,6 +11,7 @@ public static class DependencyInjection
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<AccountService>();
+        services.AddScoped<FigureService>();
         services.AddScoped<TrainingContextLoader>();
         services.AddScoped<ExerciseService>();
         services.AddScoped<WorkoutService>();

@@ -13,9 +13,10 @@ public sealed record UpdateProfileRequest(
     string? DisplayName = null, string? Language = null, int? ReviewDays = null, int? WeeklySessionsGoal = null,
     bool? NotificationsEnabled = null, int? NotifyHour = null, string? TimeZone = null);
 
+/// <param name="Figure">Changes with the 3D figure the user brought. Null without one.</param>
 public sealed record UserDto(
     Guid Id, string Email, string DisplayName, string Language, int ReviewDays, int WeeklySessionsGoal,
-    bool NotificationsEnabled, int NotifyHour, string TimeZone, DateTime CreatedAt);
+    bool NotificationsEnabled, int NotifyHour, string TimeZone, DateTime CreatedAt, string? Figure);
 
 public sealed record AuthResponse(string AccessToken, DateTime AccessTokenExpiresAt, string RefreshToken, UserDto User);
 

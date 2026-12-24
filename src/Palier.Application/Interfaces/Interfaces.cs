@@ -69,6 +69,13 @@ public interface IPushRepository
     Task<List<PushSubscription>> ListAsync(Guid userId, CancellationToken ct);
 }
 
+public interface IFigureRepository
+{
+    void Add(Figure figure);
+    void Remove(Figure figure);
+    Task<Figure?> GetAsync(Guid userId, CancellationToken ct);
+}
+
 // ── Infrastructure services ────────────────────────────────────────────────
 
 public interface ICurrentUser

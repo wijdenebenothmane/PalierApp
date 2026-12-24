@@ -22,6 +22,9 @@ public class User : BaseEntity
     /// <summary>IANA id. Decides what "today" means and when the reminder goes out.</summary>
     public string TimeZone { get; set; } = "Europe/Paris";
 
+    /// <summary>Changes with the file of the <see cref="Figure"/>, so that a device knows whether it has the right one. Null without a figure.</summary>
+    public string? FigureVersion { get; set; }
+
     public ICollection<RefreshToken> RefreshTokens { get; set; } = [];
     public ICollection<ApiKey> ApiKeys { get; set; } = [];
     public ICollection<Workout> Workouts { get; set; } = [];
