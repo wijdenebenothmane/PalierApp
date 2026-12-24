@@ -1,7 +1,14 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// The key everybody shares: Android only installs an update signed like the version before it.
+val sharedKey = Properties().apply {
+    rootProject.file("key.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
 
 android {
@@ -32,10 +39,21 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (sharedKey.containsKey("storeFile")) {
+            create("shared") {
+                storeFile = file(sharedKey.getProperty("storeFile"))
+                storePassword = sharedKey.getProperty("storePassword")
+                keyAlias = sharedKey.getProperty("keyAlias")
+                keyPassword = sharedKey.getProperty("storePassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // Signed with the debug key: fine to install directly, not accepted by the Play Store.
-            signingConfig = signingConfigs.getByName("debug")
+            // Without the shared key, the debug key of this computer: enough to try the app, not to hand it out.
+            signingConfig = signingConfigs.findByName("shared") ?: signingConfigs.getByName("debug")
         }
     }
 }

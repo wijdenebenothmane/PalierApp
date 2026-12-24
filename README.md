@@ -64,12 +64,10 @@ One Docker image holds the API, the Claude connection and the web app.
    ```
    Tables are created on the first start. The pool size stays small because Supabase's free plan allows 15 session connections, shared with every other app on the same database.
 3. **Reminders on a free host:** the server falls asleep and cannot send anything. In the GitHub repo, add the secrets `PALIER_URL` and `JOB_KEY` (the value of `Jobs__Key`) and the variable `REMINDERS` set to `on`. A workflow then wakes the server every hour.
-4. **Phone apps:** give them the address when building, or use `codemagic.yaml`:
-   ```
-   cd app
-   flutter build apk --release --dart-define=API_URL=https://your-address
-   ```
-   This APK is signed with a debug key: fine to install directly, not accepted by the Play Store.
+4. **Android app:** every push to `main` that changes the app builds it and puts `Palier.apk` under **Releases** on GitHub, always at the same address. It needs the secrets `PALIER_URL`, `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`. To build it without a change, use **Actions, CI, Run workflow**.
+5. **iPhone app:** `codemagic.yaml` builds an unsigned one. The web app, added to the Home Screen, is simpler.
+
+Give people only the Android app that GitHub builds. One built on your computer is signed with another key, unless you have the shared one, and Android would refuse to install it as an update. If the shared key is lost, everybody has to uninstall the app once.
 
 Keep `Push__PublicKey` and `Push__PrivateKey` once people have turned reminders on. Changing them silently stops their notifications.
 
@@ -91,6 +89,8 @@ The rules in the table above live in `Progression/ProgressionEngine.cs`, a pure 
 dotnet test --project tests/Palier.Tests/Palier.Tests.csproj
 cd app && flutter test
 ```
+
+Pushing to `main` puts the change online: Render builds and restarts the server, and GitHub builds the Android app.
 
 With Palier running (and `npm install` done once in `tools/e2e`):
 

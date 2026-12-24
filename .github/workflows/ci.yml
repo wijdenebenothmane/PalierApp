@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   api:
@@ -30,3 +31,71 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
+
+  # Publishes the Android app under Releases, always at the same address, once the tests have passed.
+  # Repository secrets: PALIER_URL, ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD. Without them it does nothing.
+  android:
+    needs: [api, app]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    concurrency:
+      group: android
+    env:
+      # The public fingerprint of the shared key. An app signed with another one would not install as an update.
+      FINGERPRINT: 4f3bbf188c3add9ab3262d96d9d29f9eb1b7200a2598ed96f66b9a06a68c05dc
+      API_URL: ${{ secrets.PALIER_URL }}
+      KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Is there an app to publish?
+        id: check
+        run: |
+          if [ -z "$API_URL" ] || [ -z "$KEYSTORE" ] || [ -z "$PASSWORD" ]; then
+            echo "::warning::Android app not built: add the secrets PALIER_URL, ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD."
+          elif [ "$GITHUB_EVENT_NAME" = push ] && git rev-parse -q --verify refs/tags/android > /dev/null && git diff --quiet refs/tags/android HEAD -- app; then
+            echo "::notice::The app has not changed since the last one published."
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.build
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - if: steps.check.outputs.build
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.3
+          cache: true
+      - name: Build
+        if: steps.check.outputs.build
+        working-directory: app
+        run: |
+          printf '%s' "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/palier.jks"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=palier\n' "$RUNNER_TEMP/palier.jks" "$PASSWORD" > android/key.properties
+          flutter build apk --release --target-platform android-arm,android-arm64 \
+            --build-name "1.0.$GITHUB_RUN_NUMBER" --build-number "$GITHUB_RUN_NUMBER" --dart-define=API_URL="${API_URL%/}"
+          cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/Palier.apk"
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$apksigner" verify --print-certs "$RUNNER_TEMP/Palier.apk" | grep -q "$FINGERPRINT" || { echo "::error::Not signed with the shared key."; exit 1; }
+      - name: Publish
+        if: steps.check.outputs.build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="Version 1.0.$GITHUB_RUN_NUMBER. Open Palier.apk on the phone to install or update."
+          if gh release view android > /dev/null 2>&1; then
+            gh release upload android "$RUNNER_TEMP/Palier.apk" --clobber
+            gh release edit android --notes "$notes"
+          else
+            gh release create android "$RUNNER_TEMP/Palier.apk" --target "$GITHUB_SHA" --title "Palier for Android" --notes "$notes"
+          fi
+          # The tag remembers which code the published app was built from.
+          git tag --force android "$GITHUB_SHA"
+          git push --force origin refs/tags/android
