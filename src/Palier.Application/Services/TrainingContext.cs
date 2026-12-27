@@ -2,6 +2,7 @@ using Palier.Application.Dtos;
 using Palier.Application.Exceptions;
 using Palier.Application.Interfaces;
 using Palier.Application.Parsing;
+using Palier.Application.Planning;
 using Palier.Application.Progression;
 using Palier.Domain.Entities;
 using static Palier.Application.Localization.Lang;
@@ -17,7 +18,7 @@ public sealed class TrainingContext
     private readonly Dictionary<Guid, List<HistoryRow>> _rows;
     private ExerciseMatcher? _matcher;
 
-    public TrainingContext(User user, DateOnly today, List<Exercise> exercises, List<UserExercise> settings, List<HistoryRow> history)
+    public TrainingContext(User user, DateOnly today, List<Exercise> exercises, List<UserExercise> settings, List<HistoryRow> history, Plan? plan = null)
     {
         User = user;
         Today = today;
@@ -25,8 +26,11 @@ public sealed class TrainingContext
         _settings = settings.ToDictionary(s => s.ExerciseId);
         _rows = history.GroupBy(r => r.ExerciseId).ToDictionary(g => g.Key, g => g.OrderBy(r => r.Date).ThenBy(r => r.Position).ToList());
         _sessions = _rows.ToDictionary(kv => kv.Key, kv => ToSessions(kv.Value));
+        Schedule = plan is null ? null : new(plan, today, Rows);
     }
 
+    /// <summary>Null without a plan.</summary>
+    public PlanSchedule? Schedule { get; }
     public User User { get; }
     public DateOnly Today { get; }
     public IEnumerable<Exercise> Exercises => _exercises.Values;
@@ -46,6 +50,9 @@ public sealed class TrainingContext
 
     public IReadOnlyList<HistoryRow> Rows(Guid exerciseId) => _rows.GetValueOrDefault(exerciseId) ?? [];
 
+    /// <summary>Working sets of an exercise on one day.</summary>
+    public int SetsDone(Guid exerciseId, DateOnly date) => Sessions(exerciseId).FirstOrDefault(s => s.Date == date)?.Sets.Count ?? 0;
+
     public ProgressionRules Rules(Exercise e)
     {
         var s = Settings(e.Id);
@@ -61,6 +68,16 @@ public sealed class TrainingContext
         var due = p.Status == ProgressionStatus.Building ? ProgressionEngine.Evaluate(history, rules, p.DueOn)! : p;
 
         var s = Settings(e.Id);
+        if (Schedule is not null && PlanProgress.Of(Schedule, e.Id, p) is { } planned)
+            return new(e.Id, e.Name(Current), e.Muscle, e.Equipment, planned.Now.Status, planned.Now.Action,
+                ProgressionText.Headline(planned.Now), planned.Reason,
+                planned.Now.CurrentWeightKg, planned.Now.CurrentReps, planned.Now.NextWeightKg, planned.StepKg > 0 ? planned.StepKg : rules.StepKg,
+                planned.Now.TargetRepsMin, planned.Now.TargetRepsMax, planned.Now.ExpectedReps, planned.Now.Sets,
+                planned.Now.Since, planned.Now.DaysAtWeight, Schedule.Plan.StepWeeks * 7, planned.Now.SessionsAtWeight, planned.Now.DueOn,
+                planned.Now.LastDate, planned.Now.DaysSinceLast, false, planned.Now.E1RmKg,
+                s?.Note, s?.Muted ?? false, s?.SnoozedUntil > Today ? s.SnoozedUntil : null,
+                ProgressionText.Headline(planned.WhenDue), planned.WhenDue.NextWeightKg, Planned: true);
+
         return new(e.Id, e.Name(Current), e.Muscle, e.Equipment, p.Status, p.Action,
             ProgressionText.Headline(p), ProgressionText.Reason(p, rules),
             p.CurrentWeightKg, p.CurrentReps, p.NextWeightKg, rules.StepKg,
@@ -90,14 +107,14 @@ public sealed class TrainingContext
 }
 
 public sealed class TrainingContextLoader(
-    IUserRepository users, IExerciseRepository exercises, IWorkoutRepository workouts, TimeProvider clock)
+    IUserRepository users, IExerciseRepository exercises, IWorkoutRepository workouts, IPlanRepository plans, TimeProvider clock)
 {
     public async Task<TrainingContext> LoadAsync(Guid userId, CancellationToken ct, Guid? exerciseId = null) =>
         await LoadAsync(await users.GetAsync(userId, ct) ?? throw new UnauthorizedException(), ct, exerciseId);
 
     public async Task<TrainingContext> LoadAsync(User user, CancellationToken ct, Guid? exerciseId = null) =>
         new(user, Today(user), await exercises.ListVisibleAsync(user.Id, ct), await exercises.ListSettingsAsync(user.Id, ct),
-            await workouts.HistoryAsync(user.Id, exerciseId, ct));
+            await workouts.HistoryAsync(user.Id, exerciseId, ct), await plans.GetAsync(user.Id, ct));
 
     public DateOnly Today(User user) => DateOnly.FromDateTime(LocalNow(user));
 

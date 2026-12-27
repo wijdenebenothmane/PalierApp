@@ -15,7 +15,10 @@ import 'features/exercise_page.dart';
 import 'features/exercises_page.dart';
 import 'features/journal_page.dart';
 import 'features/log_page.dart';
+import 'features/onboarding_page.dart';
+import 'features/plan_page.dart';
 import 'features/profile_page.dart';
+import 'features/session_page.dart';
 import 'features/shell.dart';
 import 'features/stats_page.dart';
 import 'features/today_page.dart';
@@ -62,7 +65,8 @@ GoRouter buildRouter(Auth auth) {
       }
       if (!auth.signedIn) return here == '/sign-in' ? null : '/sign-in';
       if (here == '/start' || here == '/sign-in') {
-        final to = wanted ?? '/';
+        final to = auth.isNew ? '/plan/new?welcome=1' : wanted ?? '/';
+        auth.isNew = false;
         wanted = null;
         return to == '/sign-in' ? '/' : to;
       }
@@ -76,12 +80,24 @@ GoRouter buildRouter(Auth auth) {
         pageBuilder: (_, state, child) => NoTransitionPage(child: Shell(location: state.matchedLocation, child: child)),
         routes: [
           GoRoute(path: '/', pageBuilder: (_, s) => tab(s, const TodayPage())),
+          GoRoute(path: '/plan', pageBuilder: (_, s) => tab(s, const PlanPage())),
           GoRoute(path: '/exercises', pageBuilder: (_, s) => tab(s, const ExercisesPage())),
           GoRoute(path: '/journal', pageBuilder: (_, s) => tab(s, const JournalPage())),
           GoRoute(path: '/progress', pageBuilder: (_, s) => tab(s, const StatsPage())),
         ],
       ),
       GoRoute(path: '/log', pageBuilder: (_, s) => page(s, LogPage(startWith: s.uri.queryParameters['exercise']))),
+      GoRoute(path: '/plan/new', pageBuilder: (_, s) => page(s, OnboardingPage(welcome: s.uri.queryParameters.containsKey('welcome')))),
+      GoRoute(
+        path: '/plan/day/:weekday',
+        redirect: (_, s) => switch (int.tryParse(s.pathParameters['weekday']!)) { final d? when d >= 1 && d <= 7 => null, _ => '/plan' },
+        pageBuilder: (_, s) => page(s, WithSidebar(location: '/plan', child: PlanDayPage(weekday: int.parse(s.pathParameters['weekday']!)))),
+      ),
+      GoRoute(
+        path: '/plan/:date',
+        redirect: (_, s) => DateTime.tryParse(s.pathParameters['date']!) == null ? '/plan' : null,
+        pageBuilder: (_, s) => page(s, WithSidebar(location: '/plan', child: SessionPage(key: ValueKey(s.pathParameters['date']), date: DateTime.parse(s.pathParameters['date']!)))),
+      ),
       GoRoute(path: '/exercise/:id', pageBuilder: (_, s) => page(s, WithSidebar(location: '/exercises', child: ExercisePage(key: ValueKey(s.pathParameters['id']), id: s.pathParameters['id']!)))),
       GoRoute(
         path: '/workout/:date',

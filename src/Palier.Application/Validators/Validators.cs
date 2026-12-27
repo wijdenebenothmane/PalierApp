@@ -2,6 +2,7 @@ using FluentValidation;
 using Palier.Application.Dtos;
 using Palier.Application.Localization;
 using Palier.Application.Parsing;
+using Palier.Domain.Enums;
 
 namespace Palier.Application.Validators;
 
@@ -21,6 +22,12 @@ internal static class Rules
     public static bool AreAliases(IReadOnlyList<string>? aliases) => aliases!.Count <= 20 && aliases.All(s => s is { Length: > 0 and <= 80 });
 
     public static bool AreSteps(IReadOnlyList<string>? steps) => steps!.Count <= 15 && steps.All(s => s is { Length: <= 400 });
+
+    public static IRuleBuilderOptions<T, IReadOnlyList<PlanExerciseInput>> PlanExercises<T>(this IRuleBuilder<T, IReadOnlyList<PlanExerciseInput>> rule) => rule
+        .Must(e => e.Count <= 20 && e.Select(x => x.ExerciseId).Distinct().Count() == e.Count)
+        .WithMessage(_ => Lang.T("An exercise can be on a day only once, and a day has at most 20.", "Un exercice ne peut être qu'une fois dans un jour, et un jour en a 20 au maximum."))
+        .Must(e => e.All(x => x.WeightsKg is { Count: >= 1 and <= 10 } && x.WeightsKg.All(w => w is >= 0 and <= 999) && x.Reps is >= 1 and <= 200 && x.StepKg is >= -50 and <= 50))
+        .WithMessage(_ => Lang.T("Check the sets, reps and weights.", "Vérifiez les séries, les reps et les poids."));
 
     public static bool IsTimeZone(string? id) => id is not null && TimeZoneInfo.TryFindSystemTimeZoneById(id, out _);
 }
@@ -79,6 +86,16 @@ public sealed class CreateApiKeyRequestValidator : AbstractValidator<CreateApiKe
     {
         RuleFor(x => x.Name).NotEmpty().MaximumLength(60);
         RuleFor(x => x.ExpiresInDays).InclusiveBetween(1, 365).When(x => x.ExpiresInDays.HasValue);
+    }
+}
+
+public sealed class OwnExerciseRequestValidator : AbstractValidator<OwnExerciseRequest>
+{
+    public OwnExerciseRequestValidator()
+    {
+        RuleFor(x => x.Name).ExerciseName();
+        RuleFor(x => x.Muscle).IsInEnum();
+        RuleFor(x => x.Equipment).IsInEnum();
     }
 }
 
@@ -173,6 +190,57 @@ public sealed class LogWorkoutRequestValidator : AbstractValidator<LogWorkoutReq
                 s.RuleFor(x => x.Reps).InclusiveBetween(1, 200);
                 s.RuleFor(x => x.Count).InclusiveBetween(1, 20);
                 s.RuleFor(x => x.Rpe).InclusiveBetween(1, 10);
+            });
+        });
+    }
+}
+
+public sealed class PlanRequestValidator : AbstractValidator<PlanRequest>
+{
+    public PlanRequestValidator()
+    {
+        RuleFor(x => x.Routine).IsInEnum();
+        RuleFor(x => x.Level).IsInEnum();
+        RuleFor(x => x.Sets).InclusiveBetween(1, 10);
+        RuleFor(x => x.Reps).InclusiveBetween(1, 50);
+        RuleFor(x => x.RestSeconds).InclusiveBetween(0, 600);
+        RuleFor(x => x.RepPauseSeconds).InclusiveBetween(0, 30);
+        RuleFor(x => x.BodyWeightKg).InclusiveBetween(30, 300);
+        RuleFor(x => x.StepWeeks).InclusiveBetween(1, 12);
+        RuleFor(x => x.Weeks).InclusiveBetween(4, 104);
+        RuleFor(x => x.ExerciseIds).Must(e => e!.Count <= 300).When(x => x.ExerciseIds is not null);
+        RuleFor(x => x.Days).NotEmpty().Must(d => d.Count <= 7 && d.Select(x => x.Weekday).Distinct().Count() == d.Count)
+            .WithMessage(_ => Lang.T("Choose between one and seven different days.", "Choisissez entre un et sept jours différents."));
+        RuleForEach(x => x.Days).ChildRules(d =>
+        {
+            d.RuleFor(x => x.Weekday).IsInEnum();
+            d.RuleFor(x => x.Focus).IsInEnum();
+            d.RuleFor(x => x.Muscles).NotEmpty().Must(m => m.Count <= Enum.GetValues<Muscle>().Length)
+                .WithMessage(_ => Lang.T("Every day needs at least one muscle.", "Chaque jour a besoin d'au moins un muscle."));
+            d.RuleForEach(x => x.Muscles).IsInEnum();
+            d.RuleFor(x => x.Exercises!).PlanExercises().When(x => x.Exercises is not null);
+        });
+    }
+}
+
+public sealed class SavePlanDayRequestValidator : AbstractValidator<SavePlanDayRequest>
+{
+    public SavePlanDayRequestValidator() => RuleFor(x => x.Exercises).NotEmpty()
+        .WithMessage(_ => Lang.T("Keep at least one exercise on this day.", "Gardez au moins un exercice ce jour-là.")).PlanExercises();
+}
+
+public sealed class TickRequestValidator : AbstractValidator<TickRequest>
+{
+    public TickRequestValidator()
+    {
+        RuleFor(x => x.Exercises).NotEmpty().Must(e => e.Count <= 40);
+        RuleForEach(x => x.Exercises).ChildRules(e =>
+        {
+            e.RuleFor(x => x.Sets).NotNull().Must(s => s.Count <= 30);
+            e.RuleForEach(x => x.Sets).ChildRules(s =>
+            {
+                s.RuleFor(x => x.WeightKg).InclusiveBetween(0, 999);
+                s.RuleFor(x => x.Reps).InclusiveBetween(1, 200);
             });
         });
     }

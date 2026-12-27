@@ -61,7 +61,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                 _TabIcon(tabs[i].$2, on: on, counts: i == 0),
                 const SizedBox(height: 3),
-                Text(tabs[i].$3, style: Type.tiny.copyWith(color: on ? c.ink : c.ink3), maxLines: 1, overflow: TextOverflow.fade, softWrap: false),
+                // Five names on a narrow phone: the longest one shrinks a little rather than touch the edge.
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: FittedBox(fit: BoxFit.scaleDown, child: Text(tabs[i].$3, style: Type.tiny.copyWith(color: on ? c.ink : c.ink3), maxLines: 1)),
+                ),
               ]),
             ),
           ),
@@ -89,6 +93,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             ),
             item(2),
             item(3),
+            item(4),
           ]),
         ),
       ),
@@ -100,6 +105,7 @@ bool _wide(BuildContext context) => MediaQuery.sizeOf(context).width >= 900;
 
 List<(String, IconData, String)> _tabs() => [
       ('/', Icons.fitness_center, t('Today', "Aujourd'hui")),
+      ('/plan', Icons.event_available_outlined, t('Plan', 'Planning')),
       ('/exercises', Icons.format_list_bulleted, t('Exercises', 'Exercices')),
       ('/journal', Icons.calendar_month_outlined, t('Journal', 'Journal')),
       ('/progress', Icons.stairs_outlined, t('Progress', 'Progrès')),

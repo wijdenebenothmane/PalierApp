@@ -27,7 +27,7 @@ public static class McpSetup
 
         When log_workout answers newExercise: true, the server made an entry for this user alone and guessed `muscle` and `equipment`: correct them with update_exercise if they are wrong. An admin can make it everybody's by calling add_exercise with the same name.
 
-        "What should I lift today?" or "is it time to go heavier?": call whats_next.
+        "What should I lift today?": call get_plan_day. If the user has a training plan it answers with the session, and what they log that day ticks it off. Without a plan, or for "is it time to go heavier?", call whats_next.
 
         Weights are in kg. For dumbbells, the weight of one dumbbell. Bodyweight is 0. Dates are yyyy-MM-dd; leave the date out for today.
         """;
@@ -60,7 +60,7 @@ public sealed record ExerciseInput(
 
 [McpServerToolType]
 public sealed class PalierTools(
-    WorkoutService workouts, ExerciseService exercises, ProgressService progress, AccountService accounts,
+    WorkoutService workouts, ExerciseService exercises, ProgressService progress, AccountService accounts, PlanService plans,
     ICurrentUser user, IServiceProvider services)
 {
     private const string ExerciseHelp = "Exercise name in the user's words, or its id.";
@@ -138,6 +138,34 @@ public sealed class PalierTools(
                 goHeavier = list.Where(p => p.NeedsAttention).Select(Present),
                 keepGoing = list.Where(p => !p.NeedsAttention).Select(Present),
                 lastWorkout = board.LastWorkout is null ? null : Present(board.LastWorkout)
+            };
+        });
+
+    [McpServerTool(Name = "get_plan_day", Title = "Session of the training plan", ReadOnly = true)]
+    [Description("What the user's training plan asks for on one day, set by set, what is already done, and the calories. `session` is null on a rest day or without a plan.")]
+    public Task<object> GetPlanDay([Description("yyyy-MM-dd. Omit for today.")] DateOnly? date = null, CancellationToken ct = default) =>
+        Run(async () =>
+        {
+            var plan = await plans.GetAsync(user.RequireId(), ct);
+            if (plan is null) return new { hasPlan = false, session = (object?)null };
+            var day = date ?? plan.Today;
+            var found = (await plans.ListDatesAsync(user.RequireId(), day, day, ct)).FirstOrDefault();
+            return new
+            {
+                hasPlan = true, date = day, plan.Week, plan.Weeks,
+                session = found is null ? null : (object)new
+                {
+                    found.Focus, found.Status, restBetweenSetsSeconds = plan.RestSeconds, pauseBetweenRepsSeconds = plan.RepPauseSeconds,
+                    kcalPlanned = Math.Round(found.Exercises.Where(e => e.Planned).Sum(e => e.KcalPerSet * e.Sets.Count)),
+                    kcalBurned = Math.Round(found.Exercises.Sum(e => e.KcalPerSet * e.Sets.Count(s => s.Done))),
+                    exercises = found.Exercises.Select(e => new
+                    {
+                        e.Name, weightWentUp = e.Raised ? true : (bool?)null, machineNote = e.Note,
+                        toDo = Describe([.. e.Sets.Where(s => !s.Done).Select(s => new SetDto(s.WeightKg, s.Reps))]),
+                        done = Describe([.. e.Sets.Where(s => s.Done).Select(s => new SetDto(s.WeightKg, s.Reps))])
+                    })
+                },
+                nextSession = plan.Sessions.FirstOrDefault(s => s.Date > day)
             };
         });
 

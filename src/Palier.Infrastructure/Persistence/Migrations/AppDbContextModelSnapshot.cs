@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227204207_PhotoCredits";
+    public override string LastMigrationId => "20261227212410_TrainingPlans";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -266,6 +266,186 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("ix_figures_user_id");
 
                 b.ToTable("figures", "palier");
+            });
+
+        modelBuilder.Entity("Palier.Domain.Entities.Plan", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<decimal>("BodyWeightKg")
+                    .HasPrecision(6, 2)
+                    .HasColumnType("numeric(6,2)")
+                    .HasColumnName("body_weight_kg");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<string>("Level")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("level");
+
+                b.Property<bool>("Ramp")
+                    .HasColumnType("boolean")
+                    .HasColumnName("ramp");
+
+                b.Property<int>("RepPauseSeconds")
+                    .HasColumnType("integer")
+                    .HasColumnName("rep_pause_seconds");
+
+                b.Property<int>("Reps")
+                    .HasColumnType("integer")
+                    .HasColumnName("reps");
+
+                b.Property<int>("RestSeconds")
+                    .HasColumnType("integer")
+                    .HasColumnName("rest_seconds");
+
+                b.Property<string>("Routine")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)")
+                    .HasColumnName("routine");
+
+                b.Property<int>("Sets")
+                    .HasColumnType("integer")
+                    .HasColumnName("sets");
+
+                b.Property<DateOnly>("StartsOn")
+                    .HasColumnType("date")
+                    .HasColumnName("starts_on");
+
+                b.Property<int>("StepWeeks")
+                    .HasColumnType("integer")
+                    .HasColumnName("step_weeks");
+
+                b.Property<DateTime?>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("user_id");
+
+                b.Property<int>("Weeks")
+                    .HasColumnType("integer")
+                    .HasColumnName("weeks");
+
+                b.HasKey("Id")
+                    .HasName("pk_plans");
+
+                b.HasIndex("UserId")
+                    .IsUnique()
+                    .HasDatabaseName("ix_plans_user_id");
+
+                b.ToTable("plans", "palier");
+            });
+
+        modelBuilder.Entity("Palier.Domain.Entities.PlanDay", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<string>("Focus")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("focus");
+
+                b.PrimitiveCollection<string[]>("Muscles")
+                    .IsRequired()
+                    .HasColumnType("text[]")
+                    .HasColumnName("muscles");
+
+                b.Property<Guid>("PlanId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("plan_id");
+
+                b.Property<DateTime?>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.Property<int>("Weekday")
+                    .HasColumnType("integer")
+                    .HasColumnName("weekday");
+
+                b.HasKey("Id")
+                    .HasName("pk_plan_days");
+
+                b.HasIndex("PlanId", "Weekday")
+                    .IsUnique()
+                    .HasDatabaseName("ix_plan_days_plan_id_weekday");
+
+                b.ToTable("plan_days", "palier");
+            });
+
+        modelBuilder.Entity("Palier.Domain.Entities.PlanExercise", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<Guid>("ExerciseId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("exercise_id");
+
+                b.Property<DateOnly>("From")
+                    .HasColumnType("date")
+                    .HasColumnName("from");
+
+                b.Property<Guid>("PlanDayId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("plan_day_id");
+
+                b.Property<int>("Position")
+                    .HasColumnType("integer")
+                    .HasColumnName("position");
+
+                b.Property<int>("Reps")
+                    .HasColumnType("integer")
+                    .HasColumnName("reps");
+
+                b.Property<decimal>("StepKg")
+                    .HasPrecision(6, 2)
+                    .HasColumnType("numeric(6,2)")
+                    .HasColumnName("step_kg");
+
+                b.Property<DateOnly?>("Until")
+                    .HasColumnType("date")
+                    .HasColumnName("until");
+
+                b.Property<DateTime?>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.PrimitiveCollection<decimal[]>("WeightsKg")
+                    .IsRequired()
+                    .HasColumnType("numeric[]")
+                    .HasColumnName("weights_kg");
+
+                b.HasKey("Id")
+                    .HasName("pk_plan_exercises");
+
+                b.HasIndex("ExerciseId")
+                    .HasDatabaseName("ix_plan_exercises_exercise_id");
+
+                b.HasIndex("PlanDayId")
+                    .HasDatabaseName("ix_plan_exercises_plan_day_id");
+
+                b.ToTable("plan_exercises", "palier");
             });
 
         modelBuilder.Entity("Palier.Domain.Entities.PushSubscription", b =>
@@ -629,6 +809,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasColumnName("is_warmup");
 
+                b.Property<int?>("PlanSet")
+                    .HasColumnType("integer")
+                    .HasColumnName("plan_set");
+
                 b.Property<int>("Position")
                     .HasColumnType("integer")
                     .HasColumnName("position");
@@ -709,6 +893,51 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasConstraintName("fk_figures_users_user_id");
 
                 b.Navigation("User");
+            });
+
+        modelBuilder.Entity("Palier.Domain.Entities.Plan", b =>
+            {
+                b.HasOne("Palier.Domain.Entities.User", "User")
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_plans_users_user_id");
+
+                b.Navigation("User");
+            });
+
+        modelBuilder.Entity("Palier.Domain.Entities.PlanDay", b =>
+            {
+                b.HasOne("Palier.Domain.Entities.Plan", "Plan")
+                    .WithMany("Days")
+                    .HasForeignKey("PlanId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_plan_days_plans_plan_id");
+
+                b.Navigation("Plan");
+            });
+
+        modelBuilder.Entity("Palier.Domain.Entities.PlanExercise", b =>
+            {
+                b.HasOne("Palier.Domain.Entities.Exercise", "Exercise")
+                    .WithMany()
+                    .HasForeignKey("ExerciseId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_plan_exercises_exercises_exercise_id");
+
+                b.HasOne("Palier.Domain.Entities.PlanDay", "PlanDay")
+                    .WithMany("Exercises")
+                    .HasForeignKey("PlanDayId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_plan_exercises_plan_days_plan_day_id");
+
+                b.Navigation("Exercise");
+
+                b.Navigation("PlanDay");
             });
 
         modelBuilder.Entity("Palier.Domain.Entities.PushSubscription", b =>
@@ -799,6 +1028,16 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasConstraintName("fk_workout_sets_workout_exercises_workout_exercise_id");
 
                 b.Navigation("WorkoutExercise");
+            });
+
+        modelBuilder.Entity("Palier.Domain.Entities.Plan", b =>
+            {
+                b.Navigation("Days");
+            });
+
+        modelBuilder.Entity("Palier.Domain.Entities.PlanDay", b =>
+            {
+                b.Navigation("Exercises");
             });
 
         modelBuilder.Entity("Palier.Domain.Entities.User", b =>

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -7,6 +8,7 @@ import 'api.dart';
 import 'auth.dart';
 import 'i18n.dart';
 import 'models.dart';
+import 'plan.dart';
 import 'reminders/reminders.dart';
 
 /// Training data for the screens: shown from the last copy at once, then refreshed.
@@ -23,6 +25,13 @@ class TrainingStore extends ChangeNotifier {
   Board? board;
   Stats? stats;
   List<Exercise>? exercises;
+
+  /// Null without a training plan.
+  Plan? plan;
+
+  /// The days of the plan seen so far, by date. A date asked for and not in there is a day of rest.
+  final Map<String, PlanDate> dates = {};
+  final _datesLoaded = <String>{};
   String? error;
   /// Something the user must know once, e.g. an offline workout the server refused.
   String? notice;
@@ -30,7 +39,8 @@ class TrainingStore extends ChangeNotifier {
   List<Json> _outbox = [];
   String? _owner;
 
-  int get waiting => _outbox.length;
+  /// Workouts kept until the connection is back. The ticks of one day are one workout.
+  int get waiting => _outbox.where((e) => !e.containsKey('tick')).length + {for (final e in _outbox) ?e['tick']}.length;
 
   static const _cacheKey = 'palier.cache', _outboxKey = 'palier.outbox';
 
@@ -50,7 +60,11 @@ class TrainingStore extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     try {
       _outbox = List<Json>.from(jsonDecode(prefs.getString(_outboxKey) ?? '[]'));
-      if (prefs.getString(_cacheKey) case final cached?) _apply(jsonDecode(cached));
+      if (prefs.getString(_cacheKey) case final cached?) {
+        final data = jsonDecode(cached);
+        _apply(data);
+        _applyPlan(data);
+      }
     } catch (_) {
       await prefs.remove(_cacheKey);
     }
@@ -63,9 +77,37 @@ class TrainingStore extends ChangeNotifier {
     exercises = [for (final e in data['exercises'] as List) Exercise.fromJson(e)];
   }
 
+  /// Weeks looked at earlier stay on screen until they are loaded again.
+  void _applyPlan(dynamic data) {
+    plan = data['plan'] == null ? null : Plan.fromJson(data['plan']);
+    if (plan == null) dates.clear();
+    _datesLoaded.clear();
+    if (data['dates'] case final Map loaded) _addDates(loaded['list'], DateTime.parse(loaded['from']), DateTime.parse(loaded['to']));
+  }
+
+  void _addDates(dynamic list, DateTime from, DateTime to) {
+    for (var d = from; !d.isAfter(to); d = plusDays(d, 1)) {
+      _datesLoaded.add(isoDate(d));
+      dates.remove(isoDate(d));
+    }
+    for (final j in list as List) {
+      final day = PlanDate.fromJson(j);
+      dates[isoDate(day.date)] = day;
+    }
+    // Ticks the server has not seen yet.
+    for (final e in _outbox) {
+      if (dates[e['tick']] case final day?) {
+        dates[e['tick']] = day.withSets(e['exerciseId'], [for (final s in e['sets'] as List) PlannedSet.fromJson(s)]);
+      }
+    }
+  }
+
   Future<void> _forget() async {
     _owner = null;
-    board = stats = exercises = error = null;
+    board = stats = exercises = error = plan = null;
+    dates.clear();
+    _datesLoaded.clear();
+    _soon?.cancel();
     _outbox = [];
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_cacheKey);
@@ -92,9 +134,19 @@ class TrainingStore extends ChangeNotifier {
     try {
       await auth.retry();
       await _flushOutbox();
-      final results = await Future.wait([api.get('/api/board'), api.get('/api/stats?weeks=12'), api.get('/api/exercises')]);
-      final data = {'board': results[0], 'stats': results[1], 'exercises': results[2]};
+      final ticks = _ticks, monday = mondayOf(today());
+      final (from, to) = (plusDays(monday, -7), plusDays(monday, 13));
+      final results = await Future.wait([
+        api.get('/api/board'), api.get('/api/stats?weeks=12'), api.get('/api/exercises'),
+        api.get('/api/plan'), api.get('/api/plan/dates?from=${isoDate(from)}&to=${isoDate(to)}'),
+      ]);
+      final data = {
+        'board': results[0], 'stats': results[1], 'exercises': results[2],
+        'plan': results[3], 'dates': {'from': isoDate(from), 'to': isoDate(to), 'list': results[4]},
+      };
       _apply(data);
+      // An answer from before a tick would undo it on screen.
+      ticks == _ticks ? _applyPlan(data) : _again = true;
       error = null;
       await (await SharedPreferences.getInstance()).setString(_cacheKey, jsonEncode(data));
       if (auth.user case final user?) await reminders.sync(board!, user);
@@ -133,20 +185,110 @@ class TrainingStore extends ChangeNotifier {
     }
   }
 
-  Future<void> _flushOutbox() async {
+  Future<void>? _flushing;
+
+  /// One at a time, in order, whoever asks.
+  Future<void> _flushOutbox() => _flushing ??= _flush().whenComplete(() => _flushing = null);
+
+  Future<void> _flush() async {
     while (_outbox.isNotEmpty) {
+      final first = _outbox.first;
       try {
-        await api.post('/api/workouts/log', _outbox.first);
+        if (first['tick'] case final String date) {
+          await api.put('/api/plan/dates/$date', {'exercises': [{'exerciseId': first['exerciseId'], 'sets': first['sets']}]});
+        } else {
+          await api.post('/api/workouts/log', first);
+        }
       } on ApiException catch (e) {
         // Refused for good: keeping it would block everything behind it, but never drop it silently.
+        if (first['tick'] case final String date when const [400, 404, 409].contains(e.status)) {
+          notice = t('A change to your session of $date was refused (${first['name']}): ${e.message}', 'Une modification de votre séance du $date a été refusée (${first['name']}) : ${e.message}');
+          await _drop(first);
+          continue;
+        }
         if (e.status != 400) rethrow;
         final names = [for (final i in _outbox.first['items'] as List) i['name']].join(', ');
         notice = t('A workout saved offline on ${_outbox.first['date']} was refused ($names): ${e.message}',
             'Une séance gardée hors ligne le ${_outbox.first['date']} a été refusée ($names) : ${e.message}');
       }
-      _outbox.removeAt(0);
-      await _saveOutbox();
+      await _drop(first);
     }
+  }
+
+  Future<void> _drop(Json entry) {
+    _outbox.remove(entry);
+    return _saveOutbox();
+  }
+
+  // ── The training plan ────────────────────────────────────────────────────
+
+  int _ticks = 0;
+  Timer? _soon;
+
+  /// Shows the sets as ticked at once, then sends them, now or when the connection is back.
+  Future<void> tick(PlanDate day, String exerciseId, List<PlannedSet> sets) async {
+    final date = isoDate(day.date);
+    _ticks++;
+    dates[date] = (dates[date] ?? day).withSets(exerciseId, sets);
+    final entry = {
+      'tick': date, 'exerciseId': exerciseId, 'name': day.exercises.firstWhere((e) => e.exerciseId == exerciseId).name,
+      'sets': [for (final s in sets) s.toJson()],
+    };
+    // Only the last state counts. The first in line may be on its way already.
+    final from = _flushing == null ? 0 : 1;
+    _outbox = [for (final (i, e) in _outbox.indexed) if (i < from || e['tick'] != date || e['exerciseId'] != exerciseId) e, entry];
+    notifyListeners();
+    await _saveOutbox();
+    try {
+      await _flushOutbox();
+    } on ApiException catch (e) {
+      error = e.message;
+      notifyListeners();
+    }
+    // The board and the totals follow once the ticking pauses.
+    _soon?.cancel();
+    _soon = Timer(const Duration(seconds: 2), () => _owner == null ? null : refresh());
+  }
+
+  bool datesKnown(DateTime from, DateTime to) {
+    for (var d = from; !d.isAfter(to); d = plusDays(d, 1)) {
+      if (!_datesLoaded.contains(isoDate(d))) return false;
+    }
+    return true;
+  }
+
+  Future<void> loadDates(DateTime from, DateTime to) async {
+    final ticks = _ticks;
+    final list = await api.get('/api/plan/dates?from=${isoDate(from)}&to=${isoDate(to)}');
+    if (ticks != _ticks && datesKnown(from, to)) return;
+    _addDates(list, from, to);
+    notifyListeners();
+  }
+
+  Future<PlanDraft> draftPlan(Json answers) async => PlanDraft.fromJson(await api.post('/api/plan/draft', answers));
+
+  Future<void> createPlan(Json answers) async => _planChanged(await api.post('/api/plan', answers));
+
+  Future<void> savePlanDay(int weekday, List<PlanExercise> exercises) async =>
+      _planChanged(await api.put('/api/plan/days/${weekdayKey(weekday)}', {'exercises': [for (final e in exercises) e.toJson()]}));
+
+  Future<void> deletePlan() async {
+    await api.delete('/api/plan');
+    await _planChanged(null);
+  }
+
+  Future<void> _planChanged(dynamic json) async {
+    dates.clear();
+    _applyPlan({'plan': json});
+    notifyListeners();
+    await refresh();
+  }
+
+  Future<Exercise> addExercise(String name, Muscle muscle, Equipment equipment) async {
+    final added = Exercise.fromJson(await api.post('/api/exercises/own', {'name': name, 'muscle': muscle.name, 'equipment': equipment.name}));
+    exercises = [added, ...?exercises?.where((e) => e.id != added.id)]; // the server gives back one it already knows
+    notifyListeners();
+    return added;
   }
 
   Future<void> _saveOutbox() async => (await SharedPreferences.getInstance()).setString(_outboxKey, jsonEncode(_outbox));

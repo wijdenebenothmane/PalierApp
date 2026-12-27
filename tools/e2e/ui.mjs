@@ -89,7 +89,10 @@ try {
     await tap('Create an account');
     await fill('Alex', email, password);
     await tap('Create account');
-    await sees('Log your first workout', 'Connect Claude');
+    await sees('What does your week look like?');
+    await shot('0-welcome');
+    await tap('Later');
+    await sees('Make my plan', 'Log your first workout', 'Connect Claude');
     await shot('1-first-steps');
     token = (await must('POST', '/api/auth/login', { email, password })).accessToken;
   });
@@ -139,6 +142,58 @@ try {
     await tool(key, 'log_workout_text', { text: 'squat 80kg 3x5' });
     await open('/');
     await sees('Squat');
+  });
+  await step('answer the questions and get a plan', async () => {
+    await open('/');
+    await tap('Make my plan');
+    await tap('Push Pull Legs');
+    await shot('plan-1-routine');
+    await tap('Continue');
+    await sees('Which days do you train?');
+    // Today has to be one of the days, whatever day this runs.
+    if (![1, 3, 5].includes(new Date().getDay())) await tap(new Date().toLocaleDateString('en', { weekday: 'long' }));
+    await shot('plan-2-days');
+    for (const [question, name] of [['Sets, reps and rest', '3-effort'], ['What does your gym have?', '4-gym'], ['About you', '5-you'], ['How fast do you go up?', '6-pace'], ['Your starting weights', '7-weights'], ['Your plan is ready', '8-ready']]) {
+      await tap('Continue');
+      await sees(question);
+      await wait(700);
+      await shot(`plan-${name}`);
+    }
+    await tap('Start my plan');
+    await sees('Week 1 of 52', 'sessions done');
+    await wait(700);
+    await shot('plan-9-week');
+    assert.equal((await must('GET', '/api/plan', undefined, token)).routine, 'pushPullLegs');
+    await tap('The whole plan');
+    await sees('Step 12', 'partly done');
+    await shot('plan-10-whole');
+  });
+  await step('tick today off, set by set', async () => {
+    await open(`/plan/${day(0)}`);
+    const [today] = await must('GET', `/api/plan/dates?from=${day(0)}&to=${day(0)}`, undefined, token);
+    const first = today.exercises.find((e) => e.planned && !e.sets.some((s) => s.done));
+    await tap(`${first.name}, set 1`);
+    await sees('Skip');
+    await shot('plan-11-session');
+    await tap('Skip');
+    await tap('Tick the whole session');
+    await sees('Session done');
+    await wait(1500);
+    const [done] = await must('GET', `/api/plan/dates?from=${day(0)}&to=${day(0)}`, undefined, token);
+    assert.equal(done.status, 'done');
+    await open('/');
+    await sees('Session done, well played');
+    await shot('plan-12-today');
+  });
+  await step('take an exercise out of a day', async () => {
+    const plan = await must('GET', '/api/plan', undefined, token), first = plan.days[0];
+    await open(`/plan/day/${['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].indexOf(first.weekday) + 1}`);
+    await tap(`Change ${first.exercises[0].name}`);
+    await tap('Remove');
+    await shot('plan-13-edit');
+    await tap('Save');
+    await wait(1500);
+    assert.equal((await must('GET', '/api/plan', undefined, token)).days[0].exercises.length, first.exercises.length - 1);
   });
   await step('switch to French', async () => {
     await open('/profile');

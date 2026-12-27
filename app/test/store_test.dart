@@ -26,6 +26,10 @@ class FakeServer {
   Map<String, dynamic> get _user => {...userJson, if (figure != null) 'figure': 'v$figures'};
   String lastRefreshToken = '';
 
+  /// The training plan, one of its days, and the ticks that came for it.
+  Map<String, dynamic>? plan, planDate;
+  final ticked = <dynamic>[];
+
   late final client = MockClient((request) async {
     if (!reachable) throw http.ClientException('no network');
     http.Response json(Object body, [int status = 200]) => http.Response(jsonEncode(body), status, headers: {'content-type': 'application/json'});
@@ -53,6 +57,13 @@ class FakeServer {
         return json(statsJson);
       case '/api/exercises':
         return json([]);
+      case '/api/plan':
+        return plan == null ? http.Response('', 204) : json(plan!);
+      case '/api/plan/dates':
+        return json([?planDate]);
+      case final path when path.startsWith('/api/plan/dates/'):
+        ticked.add(jsonDecode(request.body));
+        return json(planDate!);
       case '/api/workouts/log':
         if (refusesLogs) return json({'title': 'Too heavy.'}, 400);
         logged.add(jsonDecode(request.body));

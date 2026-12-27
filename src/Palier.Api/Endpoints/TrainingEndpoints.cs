@@ -36,10 +36,33 @@ public static class TrainingEndpoints
             return Results.NoContent();
         });
 
+        var plan = api.MapGroup("/plan").WithTags("Plan");
+        plan.MapGet("/", async (PlanService s, ICurrentUser u, CancellationToken ct) =>
+            await s.GetAsync(u.RequireId(), ct) is { } p ? Results.Ok(p) : Results.NoContent()).Produces<PlanDto>().WithSummary("The training plan, with every session from first to last.");
+        plan.MapPost("/draft", (PlanRequest r, PlanService s, ICurrentUser u, CancellationToken ct) => s.DraftAsync(u.RequireId(), r, ct))
+            .Validate<PlanRequest>().WithSummary("Proposes exercises and weights, without saving anything.");
+        plan.MapPost("/", (PlanRequest r, PlanService s, ICurrentUser u, CancellationToken ct) => s.CreateAsync(u.RequireId(), r, ct))
+            .Validate<PlanRequest>().WithSummary("Starts a plan, in place of the one before.");
+        plan.MapDelete("/", async (PlanService s, ICurrentUser u, CancellationToken ct) =>
+        {
+            await s.DeleteAsync(u.RequireId(), ct);
+            return Results.NoContent();
+        });
+        plan.MapGet("/dates", (DateOnly from, DateOnly to, PlanService s, ICurrentUser u, CancellationToken ct) => s.ListDatesAsync(u.RequireId(), from, to, ct))
+            .WithSummary("What each day asks for and what was done.");
+        plan.MapPut("/dates/{date}", (DateOnly date, TickRequest r, PlanService s, ICurrentUser u, CancellationToken ct) => s.TickAsync(u.RequireId(), date, r, ct))
+            .Validate<TickRequest>().WithSummary("Ticks sets off. They become part of that day's workout.");
+        plan.MapPut("/days/{weekday}", async (string weekday, SavePlanDayRequest r, PlanService s, ICurrentUser u, CancellationToken ct) =>
+                // Spelled as in the answers: "monday".
+                Enum.TryParse<DayOfWeek>(weekday, ignoreCase: true, out var day) && Enum.IsDefined(day) ? Results.Ok(await s.SaveDayAsync(u.RequireId(), day, r, ct)) : Results.NotFound())
+            .Validate<SavePlanDayRequest>().Produces<PlanDto>().WithSummary("Changes the exercises of a weekday from its next session on.");
+
         var exercises = api.MapGroup("/exercises").WithTags("Exercises");
         exercises.MapGet("/", (ExerciseService s, ICurrentUser u, CancellationToken ct, string? search = null) => s.ListAsync(u.RequireId(), search, ct));
         exercises.MapPost("/", (CreateExerciseRequest r, ExerciseService s, ICurrentUser u, CancellationToken ct) => s.CreateAsync(u.RequireId(), r, ct))
             .Validate<CreateExerciseRequest>();
+        exercises.MapPost("/own", (OwnExerciseRequest r, ExerciseService s, ICurrentUser u, CancellationToken ct) => s.AddOwnAsync(u.RequireId(), r, ct))
+            .Validate<OwnExerciseRequest>().WithSummary("Adds an exercise for this person only.");
         exercises.MapGet("/{id:guid}", (Guid id, ExerciseService s, ICurrentUser u, CancellationToken ct) => s.GetDetailAsync(u.RequireId(), id, ct));
         exercises.MapPut("/{id:guid}", (Guid id, UpdateExerciseRequest r, ExerciseService s, ICurrentUser u, CancellationToken ct) =>
             s.UpdateAsync(u.RequireId(), id, r, ct)).Validate<UpdateExerciseRequest>();

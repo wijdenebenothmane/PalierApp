@@ -257,6 +257,61 @@ await check('a 3D figure follows its owner, and nobody else gets it', async () =
   assert.equal((await figure('DELETE')).status, 200);
   assert.deepEqual([(await figure('GET')).status, await version()], [404, null]);
 });
+await check('a training plan is drafted, started, ticked off, changed and replaced', async () => {
+  const account = await must('POST', '/api/auth/register', { email: `plan-${email}`, password, displayName: 'Plan', language: 'en' });
+  const as = account.accessToken, planKey = (await must('POST', '/api/api-keys', { name: 'smoke' }, as)).secret;
+  assert.equal((await http('GET', '/api/plan', undefined, as)).status, 204);
+
+  const all = await must('GET', '/api/exercises', undefined, as);
+  const id = (slug) => all.find((e) => e.slug === slug).id;
+  // The server is on Paris time for this account; a session every day leaves no doubt about today.
+  const days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+  const request = {
+    routine: 'custom', days: days.map((weekday) => ({ weekday, focus: 'arms', muscles: ['biceps', 'triceps'] })), sets: 3, reps: 10, restSeconds: 90,
+    repPauseSeconds: 1, ramp: true, level: 'beginner', bodyWeightKg: 80, stepWeeks: 4, weeks: 52, exerciseIds: [id('dumbbell-curl'), id('triceps-pushdown')],
+  };
+  const draft = await must('POST', '/api/plan/draft', request, as);
+  assert.deepEqual(draft.days[0].exercises.map((e) => [e.name, e.weightsKg]), [['Dumbbell curl', [6, 8, 10]], ['Triceps pushdown', [12.5, 15, 17.5]]]);
+  assert.equal((await http('POST', '/api/plan', { ...request, days: [] }, as)).status, 400);
+
+  const curl = { exerciseId: id('dumbbell-curl'), weightsKg: [8, 10, 12], reps: 10, stepKg: 2 };
+  const plan = await must('POST', '/api/plan', { ...request, days: request.days.map((d) => ({ ...d, exercises: [curl] })) }, as);
+  const today = plan.today, dates = (from) => must('GET', `/api/plan/dates?from=${from}&to=${from}`, undefined, as);
+  assert.deepEqual(plan.days[0].exercises[0].weightsKg, [8, 10, 12]);
+  const [later] = await dates(plan.nextStepOn);
+  assert.deepEqual(later.exercises[0].sets.map((s) => s.weightKg), [10, 12, 14]);
+
+  // One set through the app, the others said to Claude.
+  const set = (weightKg, done) => ({ weightKg, reps: 10, done });
+  const tick = (sets, date = today) => http('PUT', `/api/plan/dates/${date}`, { exercises: [{ exerciseId: curl.exerciseId, sets }] }, as);
+  assert.equal((await tick([set(8, false), set(10, true), set(12, false)])).status, 200);
+  assert.deepEqual((await dates(today))[0].exercises[0].sets.map((s) => s.done), [false, true, false]);
+  assert.equal((await tick([set(8, true)], plan.sessions.at(-1).date)).status, 400);
+  await tool(planKey, 'log_workout', { exercises: [{ name: 'dumbbell curl', sets: [{ weightKg: 8, reps: 10 }, { weightKg: 12, reps: 10 }] }] });
+  const claude = await tool(planKey, 'get_plan_day');
+  assert.equal(claude.session.status, 'Done');
+  assert.ok(claude.session.kcalBurned > 0 && claude.session.kcalBurned === claude.session.kcalPlanned);
+  assert.equal((await must('GET', '/api/plan', undefined, as)).sessionsDone, 1);
+  assert.equal((await tick([set(8, false), set(10, false), set(12, false)])).status, 200);
+  assert.equal((await must('GET', `/api/workouts?from=${today}&to=${today}`, undefined, as)).length, 0);
+
+  // A machine of one's own gym takes no admin, and stays while a plan needs it.
+  const own = await must('POST', '/api/exercises/own', { name: 'Zorglub curl', muscle: 'biceps', equipment: 'machine' }, as);
+  assert.deepEqual([own.custom, own.shared], [true, false]);
+  await must('PUT', '/api/plan/days/wednesday', { exercises: [{ ...curl, exerciseId: own.id }] }, as);
+  assert.equal((await http('DELETE', `/api/exercises/${own.id}`, undefined, as)).status, 409);
+
+  const pushdown = { exerciseId: id('triceps-pushdown'), weightsKg: [20, 20], reps: 12, stepKg: 2.5 };
+  const changed = await must('PUT', '/api/plan/days/monday', { exercises: [pushdown, { ...curl, weightsKg: [9, 11, 13] }] }, as);
+  assert.deepEqual(changed.days[0].exercises.map((e) => e.weightsKg), [[20, 20], [9, 11, 13]]);
+  assert.deepEqual(changed.days[1].exercises.map((e) => e.weightsKg), [[9, 11, 13]]);
+  assert.equal((await http('PUT', '/api/plan/days/monday', { exercises: [] }, as)).status, 400);
+
+  const second = await must('POST', '/api/plan', { ...request, days: request.days.slice(0, 2), weeks: 12 }, as);
+  assert.equal(second.days.length, 2);
+  assert.equal((await http('DELETE', '/api/plan', undefined, as)).status, 204);
+  assert.equal((await http('GET', '/api/plan', undefined, as)).status, 204);
+});
 await check('refresh tokens rotate, a lost answer is forgiven, a new password closes everything', async () => {
   const next = await must('POST', '/api/auth/refresh', { refreshToken: session.refreshToken });
   assert.notEqual(next.refreshToken, session.refreshToken);

@@ -25,6 +25,9 @@ public sealed record CreateExerciseRequest(
     IReadOnlyList<Muscle>? SecondaryMuscles = null, IReadOnlyList<string>? Aliases = null, string? Note = null,
     string? OtherName = null, string? LibraryId = null, IReadOnlyList<string>? HowToEn = null, IReadOnlyList<string>? HowToFr = null);
 
+/// <summary>An exercise for the person who adds it, and nobody else.</summary>
+public sealed record OwnExerciseRequest(string Name, Muscle Muscle, Equipment Equipment);
+
 /// <param name="Exercise">The new one or, when nothing was added, the one the list already has.</param>
 /// <param name="Similar">Others with a name close to it.</param>
 public sealed record AddedExerciseDto(bool Added, ExerciseDto Exercise, string Message, IReadOnlyList<SimilarExercise> Similar);
@@ -106,7 +109,9 @@ public sealed record ProgressionDto(
     DateOnly LastDate, int DaysSinceLast, bool BigJump, decimal E1RmKg,
     string? Note, bool Muted, DateOnly? SnoozedUntil,
     /// <summary>The advice on DueOn if nothing changes until then, for reminders scheduled on the phone.</summary>
-    string HeadlineWhenDue, decimal WeightWhenDueKg)
+    string HeadlineWhenDue, decimal WeightWhenDueKg,
+    /// <summary>The training plan decides, not the two-week rule.</summary>
+    bool Planned = false)
 {
     /// <summary>Belongs in the "go heavier" list and may trigger a reminder.</summary>
     public bool NeedsAttention =>

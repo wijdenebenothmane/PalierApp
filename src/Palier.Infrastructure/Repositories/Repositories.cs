@@ -52,7 +52,8 @@ public sealed class ExerciseRepository(AppDbContext db) : IExerciseRepository
     public Task<List<UserExercise>> ListSettingsAsync(Guid userId, CancellationToken ct) =>
         db.UserExercises.Where(s => s.UserId == userId).ToListAsync(ct);
 
-    public Task<bool> IsLoggedAsync(Guid exerciseId, CancellationToken ct) => db.WorkoutExercises.AnyAsync(e => e.ExerciseId == exerciseId, ct);
+    public async Task<bool> IsUsedAsync(Guid exerciseId, CancellationToken ct) =>
+        await db.WorkoutExercises.AnyAsync(e => e.ExerciseId == exerciseId, ct) || await db.PlanExercises.AnyAsync(e => e.ExerciseId == exerciseId, ct);
 
     public Task<ExercisePicture?> GetPictureAsync(Guid exerciseId, CancellationToken ct) =>
         db.ExercisePictures.FirstOrDefaultAsync(p => p.ExerciseId == exerciseId, ct);
@@ -101,6 +102,16 @@ public sealed class PushRepository(AppDbContext db) : IPushRepository
 
     public Task<List<PushSubscription>> ListAsync(Guid userId, CancellationToken ct) =>
         db.PushSubscriptions.Where(s => s.UserId == userId).ToListAsync(ct);
+}
+
+public sealed class PlanRepository(AppDbContext db) : IPlanRepository
+{
+    public void Add(Plan plan) => db.Plans.Add(plan);
+    public void Remove(Plan plan) => db.Plans.Remove(plan);
+
+    public Task<Plan?> GetAsync(Guid userId, CancellationToken ct) =>
+        db.Plans.Include(p => p.Days).ThenInclude(d => d.Exercises).ThenInclude(e => e.Exercise)
+            .AsSplitQuery().FirstOrDefaultAsync(p => p.UserId == userId, ct);
 }
 
 public sealed class FigureRepository(AppDbContext db) : IFigureRepository

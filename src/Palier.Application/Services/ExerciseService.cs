@@ -83,6 +83,26 @@ public sealed class ExerciseService(
         return result.Added ? result.Exercise : throw new ConflictException(result.Message);
     }
 
+    /// <summary>
+    /// A machine of this person's gym, for them alone, as when they log a name nobody knows. Open to everyone.
+    /// One the list already has under this very name is returned as it is.
+    /// </summary>
+    public async Task<ExerciseDto> AddOwnAsync(Guid userId, OwnExerciseRequest r, CancellationToken ct)
+    {
+        var context = await loader.LoadAsync(userId, ct);
+        var name = r.Name.Trim();
+        if (context.Matcher.Search(name).FirstOrDefault() is { Score: >= 1 } match) return context.ToDto(match.Exercise);
+
+        var exercise = new Exercise
+        {
+            OwnerId = userId, NameEn = name, NameFr = name, Muscle = r.Muscle, Equipment = r.Equipment,
+            RepMin = 8, RepMax = 12, StepKg = UsualStep(r.Equipment)
+        };
+        exercises.Add(exercise);
+        await unitOfWork.SaveChangesAsync(ct);
+        return context.ToDto(exercise);
+    }
+
     /// <summary>Adds an exercise or a machine for everybody, unless the list already has it under one of its names. Only for admins.</summary>
     /// <param name="evenIfSimilar">The admin said that it is not the one it looks like. The very same name is still refused: nobody could tell the two apart.</param>
     public async Task<AddedExerciseDto> AddAsync(Guid userId, CreateExerciseRequest r, bool evenIfSimilar, CancellationToken ct)
@@ -214,6 +234,11 @@ public sealed class ExerciseService(
             workout.Exercises.Remove(entry);
         }
 
+        foreach (var day in context.Schedule?.Plan.Days ?? [])
+            foreach (var planned in day.Exercises.Where(e => e.ExerciseId == id).ToList())
+                if (day.Exercises.Any(e => e.ExerciseId == intoId)) day.Exercises.Remove(planned);
+                else (planned.ExerciseId, planned.Exercise) = (intoId, into);
+
         var settings = Settings(context, intoId);
         settings.Aliases = [.. settings.Aliases.Append(from.NameEn).Concat(context.Settings(id)?.Aliases ?? []).Distinct(StringComparer.OrdinalIgnoreCase)];
         // First move the sets, then drop the empty exercise: the database forbids deleting one still in use.
@@ -224,15 +249,15 @@ public sealed class ExerciseService(
         return (await loader.LoadAsync(userId, ct, intoId)).ToDto(into);
     }
 
-    /// <summary>Takes back an added exercise nobody has logged yet: an admin those for everybody, anyone their own.</summary>
+    /// <summary>Takes back an added exercise nobody has logged or planned yet: an admin those for everybody, anyone their own.</summary>
     public async Task RemoveAsync(Guid userId, Guid id, CancellationToken ct)
     {
         var context = await loader.LoadAsync(userId, ct, id);
         var exercise = RequireOwn(context, id);
-        if (await exercises.IsLoggedAsync(id, ct))
+        if (await exercises.IsUsedAsync(id, ct))
             throw new ConflictException(T(
-                $"{exercise.Name(Current)} is in somebody's training log, so it stays.",
-                $"{exercise.Name(Current)} figure dans un journal d'entraînement : il reste."));
+                $"{exercise.Name(Current)} is in somebody's training log or plan, so it stays.",
+                $"{exercise.Name(Current)} figure dans un journal ou un planning d'entraînement : il reste."));
         exercises.Remove(exercise);
         await unitOfWork.SaveChangesAsync(ct);
     }

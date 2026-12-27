@@ -1,0 +1,111 @@
+using Palier.Application.Interfaces;
+using Palier.Domain.Entities;
+
+namespace Palier.Application.Planning;
+
+/// <summary>What one exercise of the plan asks for on one day.</summary>
+public sealed record PlanTarget(IReadOnlyList<decimal> WeightsKg, int Reps);
+
+/// <summary>
+/// Turns the weekly plan into dated sessions and weights. The rule: a period (4 weeks, say) in which the exercise was
+/// completed at least every other time earns one step on every set; otherwise the weight holds and the period is tried again.
+/// What is still to come is worked out as if every period will be earned.
+/// Pure function of the plan and the history, so the app, Claude and the reminders can never disagree.
+/// </summary>
+public sealed class PlanSchedule(Plan plan, DateOnly today, Func<Guid, IReadOnlyList<HistoryRow>> history)
+{
+    /// <summary>Bodyweight exercises gain this many reps at most.</summary>
+    private const int MaxExtraReps = 10;
+    private readonly Dictionary<Guid, int[]> _levels = [];
+
+    public Plan Plan => plan;
+    public DateOnly Today => today;
+    public DateOnly FirstMonday { get; } = Monday(plan.StartsOn);
+    public DateOnly EndsOn => FirstMonday.AddDays(plan.Weeks * 7 - 1);
+    public int Periods => (plan.Weeks + plan.StepWeeks - 1) / plan.StepWeeks;
+
+    public static DateOnly Monday(DateOnly date) => date.AddDays(-(((int)date.DayOfWeek + 6) % 7));
+
+    /// <summary>From 0.</summary>
+    public int Week(DateOnly date) => (Monday(date).DayNumber - FirstMonday.DayNumber) / 7;
+    public int Period(DateOnly date) => Week(date) / plan.StepWeeks;
+    public DateOnly PeriodStart(int period) => FirstMonday.AddDays(period * plan.StepWeeks * 7);
+
+    public PlanDay? DayOn(DateOnly date) =>
+        date < plan.StartsOn || date > EndsOn ? null : plan.Days.FirstOrDefault(d => d.Weekday == date.DayOfWeek);
+
+    public static List<PlanExercise> Exercises(PlanDay day, DateOnly date) =>
+        [.. day.Exercises.Where(e => e.IsActive(date)).OrderBy(e => e.Position)];
+
+    /// <summary>Every date with a session, in order.</summary>
+    public IEnumerable<(DateOnly Date, PlanDay Day)> Sessions()
+    {
+        for (var date = plan.StartsOn; date <= EndsOn; date = date.AddDays(1))
+            if (DayOn(date) is { } day) yield return (date, day);
+    }
+
+    /// <summary>The exercise in the plan on that day, whichever weekday it falls on.</summary>
+    public PlanExercise? Find(Guid exerciseId, DateOnly date) =>
+        plan.Days.SelectMany(d => d.Exercises).FirstOrDefault(e => e.ExerciseId == exerciseId && e.IsActive(date));
+
+    public PlanTarget Target(PlanExercise e, DateOnly date) => At(e, Level(e, Period(date)));
+
+    public PlanTarget TargetIn(PlanExercise e, int period) => At(e, Level(e, Math.Clamp(period, 0, Math.Max(0, Periods - 1))));
+
+    /// <summary>Whether this day is in the first period at a weight just earned.</summary>
+    public bool IsRaised(PlanExercise e, DateOnly date)
+    {
+        var period = Period(date);
+        if (period <= Period(e.From)) return false;
+        var (now, before) = (TargetIn(e, period), TargetIn(e, period - 1));
+        return now.Reps != before.Reps || !now.WeightsKg.SequenceEqual(before.WeightsKg);
+    }
+
+    /// <summary>Weights stop at twice what they were: nobody doubles more than that on one plan, and new weights can be entered at any time.</summary>
+    public static PlanTarget At(PlanExercise e, int level)
+    {
+        if (e.WeightsKg.All(w => w == 0)) return new(e.WeightsKg, e.Reps + Math.Min(level, MaxExtraReps));
+        if (e.StepKg > 0) level = Math.Min(level, Math.Max(1, (int)(e.WeightsKg.Max() / e.StepKg)));
+        return new([.. e.WeightsKg.Select(w => Math.Max(0, w + e.StepKg * level))], e.Reps);
+    }
+
+    /// <summary>Steps earned before a period begins.</summary>
+    private int Level(PlanExercise e, int period)
+    {
+        if (!_levels.TryGetValue(e.Id, out var levels)) _levels[e.Id] = levels = Climb(e);
+        return levels[Math.Clamp(period, 0, levels.Length - 1)];
+    }
+
+    private int[] Climb(PlanExercise e)
+    {
+        var levels = new int[Periods + 1];
+        var first = Math.Max(0, Period(e.From));
+        var current = Period(today);
+        var days = history(e.ExerciseId).Where(r => !r.IsWarmup && r.Date >= e.From).GroupBy(r => r.Date).ToList();
+        for (var p = first; p < Periods; p++)
+            levels[p + 1] = levels[p] + (p >= current || IsEarned(e, p, At(e, levels[p]), days) ? 1 : 0);
+        return levels;
+    }
+
+    private bool IsEarned(PlanExercise e, int period, PlanTarget target, List<IGrouping<DateOnly, HistoryRow>> days)
+    {
+        var (from, to) = (PeriodStart(period), PeriodStart(period + 1));
+        var planned = 0;
+        for (var date = Max(from, e.From); date < to; date = date.AddDays(1))
+            if (DayOn(date)?.Exercises.Any(x => x.ExerciseId == e.ExerciseId && x.IsActive(date)) == true) planned++;
+        // Any day counts, not only the planned one: Monday's session done on Tuesday was done.
+        var done = days.Count(d => d.Key >= from && d.Key < to && IsComplete(target, e.StepKg, d));
+        return planned > 0 && done * 2 >= planned;
+    }
+
+    public static bool IsComplete(PlanTarget target, decimal step, IEnumerable<HistoryRow> sets)
+    {
+        var good = sets.Where(s => s.Reps >= target.Reps).Select(s => s.WeightKg);
+        // The hardest against the hardest: the order of the sets does not matter.
+        var did = (step < 0 ? good.Order() : good.OrderDescending()).ToList();
+        var asked = (step < 0 ? target.WeightsKg.Order() : target.WeightsKg.OrderDescending()).ToList();
+        return did.Count >= asked.Count && asked.Select((w, i) => step < 0 ? did[i] <= w : did[i] >= w).All(ok => ok);
+    }
+
+    private static DateOnly Max(DateOnly a, DateOnly b) => a > b ? a : b;
+}

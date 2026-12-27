@@ -39,4 +39,6 @@ public class WorkoutSet : BaseEntity
     public bool IsWarmup { get; set; }
     /// <summary>Reps or number of sets were not said: Palier filled them in and they need confirming.</summary>
     public bool IsAssumed { get; set; }
+    /// <summary>The set of the plan this one ticks off, from 0. Null when it was logged any other way.</summary>
+    public int? PlanSet { get; set; }
 }

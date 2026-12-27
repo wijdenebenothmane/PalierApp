@@ -241,7 +241,8 @@ class Progression {
         snoozedUntil = _dateOrNull(j['snoozedUntil']),
         headlineWhenDue = j['headlineWhenDue'],
         weightWhenDueKg = _d(j['weightWhenDueKg']),
-        needsAttention = j['needsAttention'];
+        needsAttention = j['needsAttention'],
+        planned = j['planned'] ?? false;
 
   final String exerciseId, name, headline, reason, headlineWhenDue;
   final Muscle muscle;
@@ -254,6 +255,9 @@ class Progression {
   final DateTime dueOn, lastDate;
   final String? note;
   final bool muted, needsAttention;
+
+  /// The training plan decides about it.
+  final bool planned;
   final DateTime? snoozedUntil;
 
   /// Due, and upwards: a due exercise can also be one to rebuild with less weight.

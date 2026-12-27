@@ -22,6 +22,8 @@ class Auth extends ChangeNotifier {
 
   /// The session exists but the server did not answer: cached data can still be shown.
   bool offline = false;
+  /// The account was created a moment ago: its questions come first.
+  bool isNew = false;
   bool get signedIn => user != null || offline;
 
   Future<void> restore() async {
@@ -57,9 +59,15 @@ class Auth extends ChangeNotifier {
     try {
       zone = (await FlutterTimezone.getLocalTimezone()).identifier;
     } catch (_) {}
-    await _open('/api/auth/register', {
-      'displayName': name, 'email': email, 'password': password, 'language': I18n.instance.lang, 'timeZone': ?zone,
-    });
+    isNew = true;
+    try {
+      await _open('/api/auth/register', {
+        'displayName': name, 'email': email, 'password': password, 'language': I18n.instance.lang, 'timeZone': ?zone,
+      });
+    } catch (_) {
+      isNew = false;
+      rethrow;
+    }
   }
 
   Future<void> _open(String path, Json body) async {

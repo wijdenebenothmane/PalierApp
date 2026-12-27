@@ -1,0 +1,309 @@
+using Palier.Application.Catalog;
+using Palier.Application.Dtos;
+using Palier.Application.Exceptions;
+using Palier.Application.Interfaces;
+using Palier.Application.Localization;
+using Palier.Application.Planning;
+using Palier.Application.Services;
+using Palier.Application.Validators;
+using Palier.Domain.Entities;
+using Palier.Domain.Enums;
+
+namespace Palier.Tests;
+
+/// <summary>The plan: who gets which exercise, when weights climb, and what ticking a set does.</summary>
+public class PlanTests
+{
+    // A Monday.
+    private static readonly DateOnly Start = new(2026, 3, 2);
+    private static readonly Guid Curl = ExerciseCatalog.IdFor("dumbbell-curl"), Bench = ExerciseCatalog.IdFor("bench-press"), Squat = ExerciseCatalog.IdFor("squat"),
+        PullUp = ExerciseCatalog.IdFor("pull-up"), Assisted = ExerciseCatalog.IdFor("assisted-pull-up"), Hammer = ExerciseCatalog.IdFor("hammer-curl");
+    private readonly PlanDb _db = new(Start);
+    private readonly PlanService _plans;
+    private readonly ProgressService _progress;
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public PlanTests()
+    {
+        Lang.Use("en");
+        var loader = new TrainingContextLoader(_db, _db, _db, _db, _db);
+        _plans = new(_db, _db, _db, loader);
+        _progress = new(_db, loader);
+    }
+
+    private static PlanExerciseInput Ask(Guid id, decimal step, params decimal[] weights) => new(id, weights, 10, step);
+    private static PlanDayInput On(DayOfWeek day, params PlanExerciseInput[] exercises) => new(day, PlanFocus.Custom, [Muscle.Biceps], exercises);
+    private static PlanRequest Request(params PlanDayInput[] days) =>
+        new(PlanRoutine.Custom, days, 3, 10, 90, 1, true, TrainingLevel.Beginner, 80, 4, 52);
+
+    /// <summary>Curls of 8, 10 and 12 kg every Monday, 2 kg more every four weeks.</summary>
+    private Task<PlanDto> Curls() => _plans.CreateAsync(_db.Sam.Id, Request(On(DayOfWeek.Monday, Ask(Curl, 2, 8, 10, 12))), Ct);
+
+    private async Task<PlanDateDto> Day(DateOnly date) => (await _plans.ListDatesAsync(_db.Sam.Id, date, date, Ct)).Single();
+    private async Task<decimal[]> Weights(DateOnly date, int exercise = 0) => [.. (await Day(date)).Exercises[exercise].Sets.Select(s => s.WeightKg)];
+
+    /// <summary>Ticks every set of the day, as asked.</summary>
+    private async Task<PlanDateDto> Complete(DateOnly date)
+    {
+        _db.Today = date;
+        var day = await Day(date);
+        return await _plans.TickAsync(_db.Sam.Id, date, new([.. day.Exercises.Select(e => new TickExercise(e.ExerciseId, [.. e.Sets.Select(s => s with { Done = true })]))]), Ct);
+    }
+
+    [Fact]
+    public async Task A_year_holds_every_session_of_its_weeks()
+    {
+        var plan = await _plans.CreateAsync(_db.Sam.Id, Request(On(DayOfWeek.Thursday, Ask(Bench, 2.5m, 40)), On(DayOfWeek.Monday, Ask(Curl, 2, 8, 10, 12))), Ct);
+        Assert.Equal((104, Start.AddDays(363)), (plan.Sessions.Count, plan.EndsOn));
+        Assert.Equal([DayOfWeek.Monday, DayOfWeek.Thursday], plan.Days.Select(d => d.Weekday));
+        Assert.Equal((1, Start.AddDays(28)), (plan.Week, plan.NextStepOn));
+        Assert.Equal(2, _db.Sam.WeeklySessionsGoal);
+    }
+
+    [Fact]
+    public async Task Every_set_gains_a_step_after_a_completed_period()
+    {
+        await Curls();
+        Assert.Equal([8, 10, 12], await Weights(Start));
+        for (var week = 0; week < 4; week++) await Complete(Start.AddDays(7 * week));
+
+        _db.Today = Start.AddDays(28);
+        var day = await Day(Start.AddDays(28));
+        Assert.Equal([10, 12, 14], day.Exercises[0].Sets.Select(s => s.WeightKg));
+        Assert.True(day.Exercises[0].Raised);
+        // What was done stays what it was.
+        Assert.Equal([8, 10, 12], await Weights(Start));
+    }
+
+    [Theory]
+    [InlineData(0, 8)]
+    [InlineData(1, 8)]
+    [InlineData(2, 10)]
+    public async Task The_weight_holds_when_the_exercise_was_mostly_missed(int sessionsDone, int firstSet)
+    {
+        await Curls();
+        for (var week = 0; week < sessionsDone; week++) await Complete(Start.AddDays(7 * week));
+        _db.Today = Start.AddDays(28);
+        Assert.Equal(firstSet, (await Weights(Start.AddDays(28)))[0]);
+        // The rest of the year follows from there.
+        Assert.Equal(firstSet + 2, (await Weights(Start.AddDays(56)))[0]);
+    }
+
+    [Fact]
+    public async Task Fewer_reps_than_asked_do_not_earn_the_step()
+    {
+        await Curls();
+        for (var week = 0; week < 4; week++)
+        {
+            _db.Today = Start.AddDays(7 * week);
+            await _plans.TickAsync(_db.Sam.Id, _db.Today, new([new(Curl, [new(8, 10, true), new(10, 10, true), new(12, 7, true)])]), Ct);
+        }
+        _db.Today = Start.AddDays(28);
+        Assert.Equal([8, 10, 12], await Weights(_db.Today));
+    }
+
+    [Fact]
+    public async Task Weights_stop_at_twice_what_they_were()
+    {
+        await Curls();
+        Assert.Equal([20, 22, 24], await Weights(Start.AddDays(7 * 48)));
+    }
+
+    [Fact]
+    public async Task Bodyweight_gains_reps_and_the_assisted_machine_loses_help()
+    {
+        await _plans.CreateAsync(_db.Sam.Id, Request(On(DayOfWeek.Monday, Ask(PullUp, 2.5m, 0, 0), Ask(Assisted, -5, 40, 35, 30))), Ct);
+        var later = await Day(Start.AddDays(28));
+        Assert.Equal([11, 11], later.Exercises[0].Sets.Select(s => s.Reps));
+        Assert.Equal([35, 30, 25], later.Exercises[1].Sets.Select(s => s.WeightKg));
+        for (var week = 0; week < 4; week++) await Complete(Start.AddDays(7 * week));
+        _db.Today = Start.AddDays(28);
+        Assert.Equal([35, 30, 25], await Weights(_db.Today, 1));
+    }
+
+    [Fact]
+    public async Task Ticking_writes_the_workout_and_unticking_takes_it_out()
+    {
+        await Curls();
+        TickRequest Sets(bool a, bool b, bool c) => new([new(Curl, [new(8, 10, a), new(10, 10, b), new(12, 10, c)])]);
+
+        // The second set alone stays the second one.
+        var day = await _plans.TickAsync(_db.Sam.Id, Start, Sets(false, true, false), Ct);
+        Assert.Equal([false, true, false], day.Exercises[0].Sets.Select(s => s.Done));
+        Assert.Equal([false, true, false], (await Day(Start)).Exercises[0].Sets.Select(s => s.Done));
+        Assert.Equal(10, Assert.Single(_db.Workouts.Single().Exercises.Single().Sets).WeightKg);
+
+        for (var twice = 0; twice < 2; twice++) day = await _plans.TickAsync(_db.Sam.Id, Start, Sets(true, true, true), Ct);
+        Assert.Equal(SessionStatus.Done, day.Status);
+        Assert.Equal([8, 10, 12], _db.Workouts.Single().Exercises.Single().Sets.OrderBy(s => s.Position).Select(s => s.WeightKg));
+        var plan = (await _plans.GetAsync(_db.Sam.Id, Ct))!;
+        Assert.Equal(1, plan.SessionsDone);
+        Assert.Equal((int)Math.Round(day.Exercises[0].KcalPerSet * 3), plan.KcalBurned);
+
+        await _plans.TickAsync(_db.Sam.Id, Start, Sets(false, false, false), Ct);
+        Assert.Empty(_db.Workouts);
+    }
+
+    [Fact]
+    public async Task A_workout_logged_another_way_ticks_the_plan_and_extras_are_shown()
+    {
+        await Curls();
+        _db.Log(Start, (Curl, [(8, 10), (10, 10)]), (Squat, [(60, 8)]));
+        var day = await Day(Start);
+        Assert.Equal([true, true, false], day.Exercises[0].Sets.Select(s => s.Done));
+        Assert.Equal((Squat, false), (day.Exercises[1].ExerciseId, day.Exercises[1].Planned));
+    }
+
+    [Fact]
+    public async Task Only_a_session_that_has_come_can_be_ticked()
+    {
+        await Curls();
+        await Assert.ThrowsAsync<ValidationException>(() => _plans.TickAsync(_db.Sam.Id, Start.AddDays(7), new([new(Curl, [new(8, 10, true)])]), Ct));
+        await Assert.ThrowsAsync<NotFoundException>(() => _plans.TickAsync(_db.Sam.Id, Start, new([new(Squat, [new(8, 10, true)])]), Ct));
+    }
+
+    [Fact]
+    public async Task Changing_a_day_leaves_the_past_alone()
+    {
+        await Curls();
+        await Complete(Start);
+        _db.Today = Start.AddDays(2);
+        var plan = await _plans.SaveDayAsync(_db.Sam.Id, DayOfWeek.Monday, new([Ask(Bench, 2.5m, 40, 40), Ask(Hammer, 2, 10)]), Ct);
+
+        Assert.Equal([Bench, Hammer], plan.Days[0].Exercises.Select(e => e.ExerciseId));
+        Assert.Equal([Curl], (await Day(Start)).Exercises.Select(e => e.ExerciseId));
+        Assert.Equal(SessionStatus.Done, plan.Sessions[0].Status);
+        Assert.Equal([Bench, Hammer], (await Day(Start.AddDays(7))).Exercises.Select(e => e.ExerciseId));
+    }
+
+    [Fact]
+    public async Task New_weights_follow_the_exercise_to_its_other_days_and_climb_from_there()
+    {
+        await _plans.CreateAsync(_db.Sam.Id, Request(On(DayOfWeek.Monday, Ask(Curl, 2, 8, 10, 12)), On(DayOfWeek.Friday, Ask(Curl, 2, 8, 10, 12))), Ct);
+        _db.Today = Start.AddDays(26); // the Saturday before the step: Monday already shows the next period
+        var plan = (await _plans.GetAsync(_db.Sam.Id, Ct))!;
+        Assert.Equal([10, 12, 14], plan.Days[0].Exercises[0].WeightsKg);
+
+        plan = await _plans.SaveDayAsync(_db.Sam.Id, DayOfWeek.Monday, new([Ask(Curl, 2, 14, 16, 18)]), Ct);
+        Assert.All(plan.Days, d => Assert.Equal([14, 16, 18], d.Exercises[0].WeightsKg));
+        Assert.Equal([16, 18, 20], await Weights(Start.AddDays(56)));
+        Assert.Equal([16, 18, 20], await Weights(Start.AddDays(60)));
+    }
+
+    [Fact]
+    public async Task Saving_a_day_as_it_is_changes_nothing()
+    {
+        await Curls();
+        for (var week = 0; week < 4; week++) await Complete(Start.AddDays(7 * week));
+        _db.Today = Start.AddDays(30);
+        await _plans.SaveDayAsync(_db.Sam.Id, DayOfWeek.Monday, new([Ask(Curl, 2, 10, 12, 14)]), Ct);
+        Assert.Equal(Start, Assert.Single(_db.Plan!.Days[0].Exercises).From);
+    }
+
+    [Fact]
+    public async Task The_board_follows_the_plan_and_not_the_two_week_rule()
+    {
+        await Curls();
+        for (var week = 0; week < 4; week++) await Complete(Start.AddDays(7 * week));
+
+        // Three weeks at one weight would be due without a plan.
+        var before = (await _progress.GetBoardAsync(_db.Sam.Id, Ct)).Exercises.Single();
+        Assert.Equal((false, true, Start.AddDays(28)), (before.NeedsAttention, before.Planned, before.DueOn));
+        Assert.Equal((12, 14), (before.NextWeightKg, before.WeightWhenDueKg));
+
+        _db.Today = Start.AddDays(28);
+        var due = (await _progress.GetBoardAsync(_db.Sam.Id, Ct)).Exercises.Single();
+        Assert.Equal((true, 12, 14), (due.NeedsAttention, due.CurrentWeightKg, due.NextWeightKg));
+        Assert.Equal("Go up to 14 kg", due.Headline);
+    }
+
+    [Fact]
+    public async Task The_draft_fills_every_day_from_what_was_chosen()
+    {
+        Guid[] chosen = [.. ExerciseCatalog.All.Select(e => e.Id)];
+        var push = new PlanDayInput(DayOfWeek.Monday, PlanFocus.Push, [Muscle.Chest, Muscle.Shoulders, Muscle.Triceps]);
+        var draft = await _plans.DraftAsync(_db.Sam.Id, Request(push, push with { Weekday = DayOfWeek.Thursday }, new(DayOfWeek.Friday, PlanFocus.Back, [Muscle.Back])) with { ExerciseIds = chosen }, Ct);
+
+        Assert.Null(_db.Plan);
+        Assert.Equal([6, 6, 5], draft.Days.Select(d => d.Exercises.Count));
+        // The second push day brings other exercises.
+        Assert.Empty(draft.Days[0].Exercises.Select(e => e.ExerciseId).Intersect(draft.Days[1].Exercises.Select(e => e.ExerciseId)));
+        Assert.All(draft.Days, d => Assert.InRange(d.Kcal, 100, 500));
+        var bench = draft.Days[0].Exercises.Single(e => e.ExerciseId == Bench);
+        Assert.Equal([30, 32.5m, 35], bench.WeightsKg); // 45 % of 80 kg, in steps of 2.5
+    }
+
+    [Fact]
+    public async Task The_draft_starts_from_what_is_lifted_already()
+    {
+        _db.Log(Start.AddDays(-3), (Curl, [(16, 10)]));
+        var draft = await _plans.DraftAsync(_db.Sam.Id, Request(new PlanDayInput(DayOfWeek.Monday, PlanFocus.Arms, [Muscle.Biceps])) with { ExerciseIds = [Curl] }, Ct);
+        Assert.Equal([12, 14, 16], draft.Days[0].Exercises[0].WeightsKg);
+    }
+
+    [Fact]
+    public async Task A_day_without_exercises_is_refused() =>
+        await Assert.ThrowsAsync<ValidationException>(() => _plans.DraftAsync(_db.Sam.Id, Request(new PlanDayInput(DayOfWeek.Monday, PlanFocus.Legs, [Muscle.Quads])) with { ExerciseIds = [Curl] }, Ct));
+
+    [Fact]
+    public void Two_sessions_on_one_weekday_are_refused()
+    {
+        var day = On(DayOfWeek.Monday, Ask(Curl, 2, 8));
+        Assert.True(new PlanRequestValidator().Validate(Request(day)).IsValid);
+        Assert.False(new PlanRequestValidator().Validate(Request(day, day)).IsValid);
+        Assert.False(new PlanRequestValidator().Validate(Request(On(DayOfWeek.Monday, Ask(Curl, 2, 8), Ask(Curl, 2, 8)))).IsValid);
+        Assert.False(new PlanRequestValidator().Validate(Request(On(DayOfWeek.Monday, Ask(Curl, 2)))).IsValid);
+    }
+
+    private sealed class PlanDb(DateOnly today) : TimeProvider, IUserRepository, IExerciseRepository, IWorkoutRepository, IPlanRepository, IUnitOfWork
+    {
+        public DateOnly Today { get; set; } = today;
+        public User Sam { get; } = new() { Email = "sam@example.com", TimeZone = "UTC" };
+        public List<Workout> Workouts { get; } = [];
+        public Plan? Plan { get; private set; }
+        public override DateTimeOffset GetUtcNow() => new(Today.ToDateTime(new(12, 0)), TimeSpan.Zero);
+
+        public void Log(DateOnly date, params (Guid Id, (decimal Kg, int Reps)[] Sets)[] done) => Workouts.Add(new()
+        {
+            UserId = Sam.Id, Date = date,
+            Exercises = [.. done.Select((d, i) => new WorkoutExercise
+            {
+                ExerciseId = d.Id, Exercise = ExerciseCatalog.All.Single(e => e.Id == d.Id), Position = i,
+                Sets = [.. d.Sets.Select((s, n) => new WorkoutSet { Position = n, WeightKg = s.Kg, Reps = s.Reps })]
+            })]
+        });
+
+        public void Add(Plan plan) => Plan = plan;
+        public void Remove(Plan plan) => Plan = null;
+        Task<Plan?> IPlanRepository.GetAsync(Guid userId, CancellationToken ct) => Task.FromResult(Plan);
+
+        Task<User?> IUserRepository.GetAsync(Guid id, CancellationToken ct) => Task.FromResult(id == Sam.Id ? Sam : null);
+        public void Add(User user) => throw new NotSupportedException();
+        public Task<User?> GetByEmailAsync(string email, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> EmailExistsAsync(string email, CancellationToken ct) => throw new NotSupportedException();
+        public Task<List<User>> ListForRemindersAsync(CancellationToken ct) => throw new NotSupportedException();
+
+        public void Add(Exercise exercise) => throw new NotSupportedException();
+        public void Remove(Exercise exercise) => throw new NotSupportedException();
+        public Task<bool> IsUsedAsync(Guid exerciseId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<ExercisePicture?> GetPictureAsync(Guid exerciseId, CancellationToken ct) => throw new NotSupportedException();
+        public void Add(ExercisePicture picture) => throw new NotSupportedException();
+        public void Remove(ExercisePicture picture) => throw new NotSupportedException();
+        public Task<List<Exercise>> ListVisibleAsync(Guid userId, CancellationToken ct) => Task.FromResult(ExerciseCatalog.All.ToList());
+        public Task<List<UserExercise>> ListSettingsAsync(Guid userId, CancellationToken ct) => Task.FromResult(new List<UserExercise>());
+        public void Add(UserExercise settings) => throw new NotSupportedException();
+        public void Remove(UserExercise settings) => throw new NotSupportedException();
+
+        public void Add(Workout workout) => Workouts.Add(workout);
+        public void Remove(Workout workout) => Workouts.Remove(workout);
+        Task<Workout?> IWorkoutRepository.GetAsync(Guid userId, DateOnly date, CancellationToken ct) => Task.FromResult(Workouts.FirstOrDefault(w => w.Date == date));
+        public Task<List<Workout>> ListAsync(Guid userId, DateOnly from, DateOnly to, CancellationToken ct) => Task.FromResult(Workouts.Where(w => w.Date >= from && w.Date <= to).ToList());
+        public Task<Workout?> GetLastAsync(Guid userId, DateOnly until, CancellationToken ct) => Task.FromResult(Workouts.Where(w => w.Date <= until).MaxBy(w => w.Date));
+        public Task<List<Workout>> ListContainingAsync(Guid userId, Guid exerciseId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<List<HistoryRow>> HistoryAsync(Guid userId, Guid? exerciseId, CancellationToken ct) => Task.FromResult(
+            (from w in Workouts from e in w.Exercises from s in e.Sets where exerciseId is null || e.ExerciseId == exerciseId
+             select new HistoryRow(e.ExerciseId, w.Date, s.Position, s.WeightKg, s.Reps, s.IsWarmup, s.IsAssumed, s.Rpe)).ToList());
+
+        public Task<int> SaveChangesAsync(CancellationToken ct = default) => Task.FromResult(0);
+    }
+}

@@ -22,12 +22,18 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
     public DbSet<Figure> Figures => Set<Figure>();
     public DbSet<ExercisePicture> ExercisePictures => Set<ExercisePicture>();
+    public DbSet<Plan> Plans => Set<Plan>();
+    public DbSet<PlanDay> PlanDays => Set<PlanDay>();
+    public DbSet<PlanExercise> PlanExercises => Set<PlanExercise>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configuration)
     {
         configuration.Properties<Muscle>().HaveConversion<string>().HaveMaxLength(20);
         configuration.Properties<Equipment>().HaveConversion<string>().HaveMaxLength(20);
         configuration.Properties<WorkoutSource>().HaveConversion<string>().HaveMaxLength(20);
+        configuration.Properties<PlanRoutine>().HaveConversion<string>().HaveMaxLength(30);
+        configuration.Properties<PlanFocus>().HaveConversion<string>().HaveMaxLength(20);
+        configuration.Properties<TrainingLevel>().HaveConversion<string>().HaveMaxLength(20);
         configuration.Properties<decimal>().HavePrecision(6, 2);
     }
 
@@ -136,6 +142,28 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             b.ToTable("exercise_pictures");
             b.HasIndex(x => x.ExerciseId).IsUnique();
             b.HasOne(x => x.Exercise).WithMany().HasForeignKey(x => x.ExerciseId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<Plan>(b =>
+        {
+            b.ToTable("plans");
+            b.HasIndex(x => x.UserId).IsUnique();
+            b.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<PlanDay>(b =>
+        {
+            b.ToTable("plan_days");
+            b.HasIndex(x => new { x.PlanId, x.Weekday }).IsUnique();
+            b.PrimitiveCollection(x => x.Muscles).ElementType().HasConversion<string>();
+            b.HasOne(x => x.Plan).WithMany(p => p.Days).HasForeignKey(x => x.PlanId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<PlanExercise>(b =>
+        {
+            b.ToTable("plan_exercises");
+            b.HasOne(x => x.PlanDay).WithMany(d => d.Exercises).HasForeignKey(x => x.PlanDayId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne(x => x.Exercise).WithMany().HasForeignKey(x => x.ExerciseId).OnDelete(DeleteBehavior.Restrict);
         });
 
         // Ids are generated in code. Without this, EF takes a new child with an id for an existing row.

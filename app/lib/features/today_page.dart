@@ -6,11 +6,14 @@ import '../core/api.dart';
 import '../core/auth.dart';
 import '../core/i18n.dart';
 import '../core/models.dart';
+import '../core/plan.dart';
 import '../core/store.dart';
 import '../ui/load_visual.dart';
 import '../ui/move_picture.dart';
+import '../ui/plan_widgets.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'plan_page.dart';
 
 class TodayPage extends StatelessWidget {
   const TodayPage({super.key});
@@ -24,7 +27,7 @@ class TodayPage extends StatelessWidget {
     return PageBody(
       maxWidth: wide ? 1080 : 720,
       subtitle: fullDay(board?.today ?? today()),
-      title: board == null ? 'Palier' : _headline(board),
+      title: board == null ? 'Palier' : _planHeadline(store) ?? _headline(board),
       onRefresh: store.refresh,
       actions: [if (!wide) const _ProfileButton()],
       children: [
@@ -40,15 +43,15 @@ class TodayPage extends StatelessWidget {
         else if (store.error != null && board != null) _Banner(t('Offline: showing your last data', 'Hors ligne : dernières données affichées')),
         if (board == null)
           LoadingOrError(error: store.error, onRetry: store.refresh)
-        else if (board.exercises.isEmpty)
+        else if (board.exercises.isEmpty && store.plan == null)
           const _FirstSteps()
         else if (wide)
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(flex: 3, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _main(context, board))),
+            Expanded(flex: 3, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _main(context, store, board))),
             const SizedBox(width: 36),
             Expanded(flex: 2, child: Transform.translate(offset: const Offset(0, -28), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _side(context, store, board)))),
           ])
-        else ...[..._main(context, board), ..._side(context, store, board)],
+        else ...[..._main(context, store, board), ..._side(context, store, board)],
       ],
     );
   }
@@ -65,13 +68,54 @@ class TodayPage extends StatelessWidget {
     return days == 1 ? t('Next step tomorrow', 'Prochain palier demain') : t('Next step in $days days', 'Prochain palier dans $days jours');
   }
 
-  List<Widget> _main(BuildContext context, Board board) => [
-        if (board.due.isNotEmpty) _DueDeck(due: board.due),
-        if (board.building.isNotEmpty)
+  /// With a plan, today's session is what the day is about.
+  String? _planHeadline(TrainingStore store) {
+    final plan = store.plan;
+    if (plan == null || plan.over) return null;
+    if (plan.week == 0) return t('Your plan starts soon', 'Votre planning commence bientôt');
+    final day = store.dates[isoDate(plan.today)];
+    if (day?.focus == null) return t('Rest day', 'Jour de repos');
+    return switch (day!.status) {
+      SessionStatus.done => t('Session done, well played', 'Séance terminée, bien joué'),
+      _ => day.setsDone > 0 ? t('Your session is under way', 'Votre séance est en cours') : t('Your session today', 'Votre séance du jour'),
+    };
+  }
+
+  List<Widget> _planned(BuildContext context, TrainingStore store) {
+    final plan = store.plan;
+    if (plan == null || plan.over) return const [Padding(padding: EdgeInsets.only(bottom: 20), child: PlanInvitation())];
+    final day = store.dates[isoDate(plan.today)], next = plan.nextSession;
+    return [
+      if (day != null && day.focus != null) SessionTile(day: day),
+      if (next != null && (day?.focus == null || day!.status == SessionStatus.done))
+        Padding(
+          padding: EdgeInsets.only(top: day?.focus == null ? 0 : 12),
+          child: Panel(children: [
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              leading: Icon(Icons.event_available_outlined, color: context.c.blue),
+              title: Text(t('Next: ${_nameOn(plan, next)}', 'Prochaine : ${_nameOn(plan, next)}'), style: Type.strong),
+              subtitle: Text(fullDay(next.date), style: Type.small.copyWith(color: context.c.ink2)),
+              trailing: Icon(Icons.chevron_right, color: context.c.ink3),
+              onTap: () => context.push('/plan/${isoDate(next.date)}'),
+            ),
+          ]),
+        ),
+      const SizedBox(height: 20),
+    ];
+  }
+
+  static String _nameOn(Plan plan, PlanSession s) => plan.on(s.date.weekday)?.name ?? s.focus.label;
+
+  List<Widget> _main(BuildContext context, TrainingStore store, Board board) => [
+        ..._planned(context, store),
+        // The weights of the plan are in its sessions.
+        if (board.due.where((p) => !p.planned).toList() case final due when due.isNotEmpty) _DueDeck(due: due),
+        if (board.building.isNotEmpty || board.due.any((p) => p.planned))
           Section(
             title: t('On the way', 'En cours'),
             hint: t('Each notch is a day at the same weight.', 'Chaque cran est un jour au même poids.'),
-            child: _rows(context, board, board.building),
+            child: _rows(context, board, [...board.due.where((p) => p.planned), ...board.building]),
           ),
         if (board.resting.isNotEmpty) Section(title: t('Not trained lately', 'Pas travaillés récemment'), child: _rows(context, board, board.resting)),
       ];
@@ -379,6 +423,8 @@ class _FirstSteps extends StatelessWidget {
   Widget build(BuildContext context) {
     final days = context.watch<Auth>().user?.reviewDays ?? 14;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const PlanInvitation(),
+      const SizedBox(height: 14),
       RubberTile(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(t('Type or say what you lifted', 'Écrivez ou dites ce que vous avez soulevé'), style: Type.heading),

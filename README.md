@@ -6,6 +6,8 @@ A workout log that tells you when to go heavier. Say what you did to Claude, or 
 
 Palier stores the weight, sets and reps of each exercise. After two weeks at the same weight, or sooner if your reps have earned it, it notifies you with the exact weight to load next.
 
+Or let it plan the year: a few questions after signing up, and every session is ready with its exercises, sets and weights. All that is left is to tick them off.
+
 Every exercise in the catalogue moves in the lists as a small animated picture, and opens as a 3D guide: an anatomical figure shows good form, then the usual mistakes, from any side, with the working muscles lit up.
 
 *Palier* is French for both a plateau and the next step up.
@@ -48,6 +50,18 @@ Each exercise has a rep range (8 to 12 for a lat pulldown), a step (2.5 kg) and 
 
 If you leave out the sets or reps, Palier fills them in from last time and marks them as assumed. Assumed sets never count as a record or as a reason to go up. Numbers that look like a slip ("1 rep") are questioned.
 
+## The training plan
+
+A new account starts with a few questions: the weekly routine (push pull legs, one muscle group a day, upper lower, full body or your own), the days, the sets, reps and rest, the machines and exercises the gym has, and the weights to start from. The answers make a fixed week, repeated for the length of the plan, a year by default.
+
+- **Steps:** the plan is cut into periods of 4 weeks. An exercise completed at least every other time during a period goes up one step on every set, so 8, 10, 12 kg becomes 10, 12, 14 kg. Otherwise the weight stays for another period. Weights shown for later periods assume every step is earned.
+- **Limits:** a weight never goes past twice where it began. Exercises without weight gain one rep per period instead, 10 at most.
+- **Ticking off:** a set ticked in the plan is an ordinary set in the journal, so records, charts and Claude see it too.
+- **Changes:** exercises can be added, swapped, changed or removed at any time. Sessions already past keep what was planned then.
+- **Calories:** estimated from body weight and the time a session takes, rests included. An order of magnitude, not a measurement.
+
+While an exercise is in the plan, the plan decides its next weight, in place of the table above. Claude can read any day of it: "what is my session today?".
+
 ## Reminders
 
 - **Web app:** sent by the server, so they include what Claude logged a minute ago. On iPhone, add Palier to the Home Screen first.
@@ -86,7 +100,7 @@ app/lib/moves               the 3D guide: figure, equipment, movements and their
 tools                       local database, start script, end-to-end checks, icons, the 3D figure and the small pictures
 ```
 
-The rules in the table above live in `Progression/ProgressionEngine.cs`, a pure function. The exercise list, with French and English names and nicknames, is in `Catalog/ExerciseCatalog.cs`.
+The rules in the table above live in `Progression/ProgressionEngine.cs`, a pure function. Those of the plan are in `Planning`: its sessions are computed, and only the week and the ticks are stored. The exercise list, with French and English names and nicknames, is in `Catalog/ExerciseCatalog.cs`.
 
 ```
 dotnet test --project tests/Palier.Tests/Palier.Tests.csproj

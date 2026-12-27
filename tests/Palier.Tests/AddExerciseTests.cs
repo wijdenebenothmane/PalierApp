@@ -21,7 +21,7 @@ public class AddExerciseTests
     public AddExerciseTests()
     {
         Lang.Use("en");
-        _exercises = new(_db, _db, _db, new(_db, _db, _db, _db), new Admins("boss@example.com, SAM@example.com"), _photos);
+        _exercises = new(_db, _db, _db, new(_db, _db, _db, _db, _db), new Admins("boss@example.com, SAM@example.com"), _photos);
     }
 
     private Task<AddedExerciseDto> Add(CreateExerciseRequest r, bool evenIfSimilar = false) => _exercises.AddAsync(_db.Sam.Id, r, evenIfSimilar, Ct);
@@ -187,6 +187,16 @@ public class AddExerciseTests
     }
 
     [Fact]
+    public async Task Anyone_can_add_a_machine_for_themselves()
+    {
+        var mine = await _exercises.AddOwnAsync(_db.Alex.Id, new(" Zorglub press ", Muscle.Quads, Equipment.Machine), Ct);
+        Assert.Equal(("Zorglub press", true, false, 5m), (mine.Name, mine.Custom, mine.Shared, mine.StepKg));
+        Assert.Equal(mine.Id, (await _exercises.AddOwnAsync(_db.Alex.Id, new("zorglub press", Muscle.Quads, Equipment.Machine), Ct)).Id);
+        Assert.Equal(ExerciseCatalog.IdFor("bench-press"), (await _exercises.AddOwnAsync(_db.Alex.Id, new("Bench press", Muscle.Chest, Equipment.Barbell), Ct)).Id);
+        Assert.DoesNotContain(await _exercises.ListAsync(_db.Sam.Id, null, Ct), e => e.Id == mine.Id);
+    }
+
+    [Fact]
     public async Task Only_what_nobody_logged_can_be_removed()
     {
         var id = (await Add(new("Pendulum squat", Muscle.Quads, Equipment.Machine))).Exercise.Id;
@@ -254,7 +264,7 @@ public class AddExerciseTests
     public void A_name_must_be_one_that_can_be_found_again(string name, bool valid) =>
         Assert.Equal(valid, new CreateExerciseRequestValidator().Validate(new CreateExerciseRequest(name, Muscle.Chest, Equipment.Machine)).IsValid);
 
-    private sealed class Fakes : TimeProvider, IUserRepository, IExerciseRepository, IWorkoutRepository, IUnitOfWork
+    private sealed class Fakes : TimeProvider, IUserRepository, IExerciseRepository, IWorkoutRepository, IPlanRepository, IUnitOfWork
     {
         public User Sam { get; } = new() { Email = "sam@example.com" };
         public User Alex { get; } = new() { Email = "alex@example.com" };
@@ -263,7 +273,7 @@ public class AddExerciseTests
         private readonly List<UserExercise> _settings = [];
         private readonly List<ExercisePicture> _pictures = [];
 
-        public Task<bool> IsLoggedAsync(Guid exerciseId, CancellationToken ct) => Task.FromResult(Logged.Contains(exerciseId));
+        public Task<bool> IsUsedAsync(Guid exerciseId, CancellationToken ct) => Task.FromResult(Logged.Contains(exerciseId));
         public Task<ExercisePicture?> GetPictureAsync(Guid exerciseId, CancellationToken ct) => Task.FromResult(_pictures.FirstOrDefault(p => p.ExerciseId == exerciseId));
         public void Add(ExercisePicture picture) => _pictures.Add(picture);
         public void Remove(ExercisePicture picture) => _pictures.Remove(picture);
@@ -289,6 +299,10 @@ public class AddExerciseTests
         public Task<List<Workout>> ListAsync(Guid userId, DateOnly from, DateOnly to, CancellationToken ct) => throw new NotSupportedException();
         public Task<Workout?> GetLastAsync(Guid userId, DateOnly until, CancellationToken ct) => throw new NotSupportedException();
         public Task<List<Workout>> ListContainingAsync(Guid userId, Guid exerciseId, CancellationToken ct) => throw new NotSupportedException();
+
+        public void Add(Plan plan) => throw new NotSupportedException();
+        public void Remove(Plan plan) => throw new NotSupportedException();
+        Task<Plan?> IPlanRepository.GetAsync(Guid userId, CancellationToken ct) => Task.FromResult<Plan?>(null);
 
         public Task<int> SaveChangesAsync(CancellationToken ct = default) => Task.FromResult(0);
     }

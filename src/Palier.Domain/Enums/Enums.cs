@@ -13,3 +13,10 @@ public enum Equipment
 }
 
 public enum WorkoutSource { App, Claude }
+
+public enum PlanRoutine { PushPullLegs, OneMusclePerDay, UpperLower, FullBody, PushPullLegsUpperLower, Custom }
+
+/// <summary>What a day of the plan is called.</summary>
+public enum PlanFocus { Push, Pull, Legs, Upper, Lower, FullBody, Chest, Back, Shoulders, Arms, LegsAbs, Custom }
+
+public enum TrainingLevel { Beginner, Intermediate, Advanced }

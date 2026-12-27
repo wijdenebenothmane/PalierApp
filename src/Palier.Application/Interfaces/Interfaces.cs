@@ -45,8 +45,8 @@ public interface IExerciseRepository
     Task<List<UserExercise>> ListSettingsAsync(Guid userId, CancellationToken ct);
     void Add(UserExercise settings);
     void Remove(UserExercise settings);
-    /// <summary>Whether anybody at all has logged it.</summary>
-    Task<bool> IsLoggedAsync(Guid exerciseId, CancellationToken ct);
+    /// <summary>Whether anybody at all has logged it, or has it in a plan.</summary>
+    Task<bool> IsUsedAsync(Guid exerciseId, CancellationToken ct);
     Task<ExercisePicture?> GetPictureAsync(Guid exerciseId, CancellationToken ct);
     void Add(ExercisePicture picture);
     void Remove(ExercisePicture picture);
@@ -72,6 +72,14 @@ public interface IPushRepository
     void Remove(PushSubscription subscription);
     Task<PushSubscription?> GetAsync(string endpoint, CancellationToken ct);
     Task<List<PushSubscription>> ListAsync(Guid userId, CancellationToken ct);
+}
+
+public interface IPlanRepository
+{
+    void Add(Plan plan);
+    void Remove(Plan plan);
+    /// <summary>Tracked, with its days and every exercise it ever had.</summary>
+    Task<Plan?> GetAsync(Guid userId, CancellationToken ct);
 }
 
 public interface IFigureRepository
