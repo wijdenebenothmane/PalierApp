@@ -4,6 +4,7 @@ using Palier.Application.Interfaces;
 using Palier.Application.Parsing;
 using Palier.Application.Progression;
 using Palier.Domain.Entities;
+using Palier.Domain.Enums;
 using static Palier.Application.Localization.Lang;
 
 namespace Palier.Application.Services;
@@ -70,20 +71,48 @@ public sealed class ExerciseService(
 
     public async Task<ExerciseDto> CreateAsync(Guid userId, CreateExerciseRequest r, CancellationToken ct)
     {
+        var result = await AddAsync(userId, r, evenIfSimilar: true, ct);
+        return result.Added ? result.Exercise : throw new ConflictException(result.Message);
+    }
+
+    /// <summary>Adds an exercise or a machine of the user's own, unless the list already has it under one of its names.</summary>
+    /// <param name="evenIfSimilar">The user said that it is not the one it looks like. The very same name is still refused: nobody could tell the two apart.</param>
+    public async Task<AddedExerciseDto> AddAsync(Guid userId, CreateExerciseRequest r, bool evenIfSimilar, CancellationToken ct)
+    {
+        var repMin = r.RepMin ?? Math.Min(8, r.RepMax ?? 8);
+        var repMax = r.RepMax ?? Math.Max(12, repMin);
+        CheckRange(repMin, repMax);
+
         var context = await loader.LoadAsync(userId, ct);
         var name = r.Name.Trim();
-        var key = string.Concat(TextNormalizer.NameTokens(name));
-        if (context.Matcher.Search(name, 1).FirstOrDefault() is { Score: >= 1 } same)
-            throw new ConflictException(T($"This exercise already exists: {same.Exercise.Name(Current)}.", $"Cet exercice existe déjà : {same.Exercise.Name(Current)}."));
+        var aliases = Words(r.Aliases ?? []).Where(a => !a.Equals(name, StringComparison.OrdinalIgnoreCase)).ToArray();
+        foreach (var said in aliases.Prepend(name))
+        {
+            if (context.Matcher.Search(said, 1).FirstOrDefault() is not { } match || match.Score < (evenIfSimilar ? 1 : ExerciseMatcher.Confident)) continue;
+            var known = match.Exercise.Name(Current);
+            return new(false, context.ToDto(match.Exercise), match.Score >= 1
+                ? T($"\"{said}\" is already in the list: {known}. Nothing was added.", $"« {said} » est déjà dans la liste : {known}. Rien n'a été ajouté.")
+                : T($"\"{said}\" looks like {known}, which is already in the list. Nothing was added.", $"« {said} » ressemble à {known}, déjà dans la liste. Rien n'a été ajouté."),
+                SimilarTo(context, name, match.Exercise.Id));
+        }
 
         var exercise = new Exercise
         {
-            OwnerId = userId, NameEn = name, NameFr = name, Muscle = r.Muscle, Equipment = r.Equipment,
-            RepMin = r.RepMin ?? 8, RepMax = Math.Max(r.RepMin ?? 8, r.RepMax ?? 12), StepKg = r.StepKg ?? 2.5m
+            OwnerId = userId, NameEn = name, NameFr = name, Muscle = r.Muscle, SecondaryMuscles = Helpers(r.SecondaryMuscles ?? [], r.Muscle),
+            Equipment = r.Equipment, RepMin = repMin, RepMax = repMax, StepKg = r.StepKg ?? UsualStep(r.Equipment)
         };
+        var similar = SimilarTo(context, name, exercise.Id);
         exercises.Add(exercise);
+        if (aliases.Length > 0 || !string.IsNullOrWhiteSpace(r.Note))
+        {
+            var settings = Settings(context, exercise.Id);
+            settings.Aliases = aliases;
+            settings.Note = string.IsNullOrWhiteSpace(r.Note) ? null : r.Note.Trim();
+        }
         await unitOfWork.SaveChangesAsync(ct);
-        return context.ToDto(exercise);
+        var muscle = WorkoutService.MuscleName(exercise.Muscle);
+        return new(true, (await loader.LoadAsync(userId, ct, exercise.Id)).ToDto(exercise),
+            T($"{name} is in the list now ({muscle}).", $"{name} est maintenant dans la liste ({muscle})."), similar);
     }
 
     public async Task<ExerciseDto> UpdateAsync(Guid userId, Guid id, UpdateExerciseRequest r, CancellationToken ct)
@@ -94,8 +123,13 @@ public sealed class ExerciseService(
         {
             if (r.Name?.Trim() is { } name) exercise.NameEn = exercise.NameFr = name;
             exercise.Muscle = r.Muscle ?? exercise.Muscle;
+            exercise.SecondaryMuscles = Helpers(r.SecondaryMuscles ?? exercise.SecondaryMuscles, exercise.Muscle);
             exercise.Equipment = r.Equipment ?? exercise.Equipment;
         }
+        else if (r.Name is not null || r.Muscle is not null || r.SecondaryMuscles is not null || r.Equipment is not null)
+            throw new ValidationException("name", T(
+                "Only an exercise you added can change its name, muscles or equipment.",
+                "Seul un exercice que vous avez ajouté peut changer de nom, de muscles ou de matériel."));
 
         var s = Settings(context, id);
         s.RepMin = r.RepMin ?? s.RepMin;
@@ -104,10 +138,9 @@ public sealed class ExerciseService(
         s.ReviewDays = r.ReviewDays ?? s.ReviewDays;
         s.Muted = r.Muted ?? s.Muted;
         if (r.Note is not null) s.Note = string.IsNullOrWhiteSpace(r.Note) ? null : r.Note.Trim();
-        if (r.Aliases is not null) s.Aliases = [.. r.Aliases.Select(a => a.Trim()).Where(a => a.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)];
+        if (r.Aliases is not null) s.Aliases = [.. Words(r.Aliases)];
         s.UpdatedAt = DateTime.UtcNow;
-        if ((s.RepMax ?? exercise.RepMax) < (s.RepMin ?? exercise.RepMin))
-            throw new ValidationException("repMax", T("The top of the rep range must be above the bottom.", "Le haut de la fourchette doit dépasser le bas."));
+        CheckRange(s.RepMin ?? exercise.RepMin, s.RepMax ?? exercise.RepMax);
 
         await unitOfWork.SaveChangesAsync(ct);
         return (await loader.LoadAsync(userId, ct, id)).ToDto(exercise);
@@ -160,6 +193,29 @@ public sealed class ExerciseService(
         await unitOfWork.SaveChangesAsync(ct);
         return (await loader.LoadAsync(userId, ct, intoId)).ToDto(into);
     }
+
+    private static void CheckRange(int repMin, int repMax)
+    {
+        if (repMax < repMin)
+            throw new ValidationException("repMax", T("The top of the rep range must be above the bottom.", "Le haut de la fourchette doit dépasser le bas."));
+    }
+
+    private static IEnumerable<string> Words(IEnumerable<string> aliases) =>
+        aliases.Select(a => a.Trim()).Where(a => a.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase);
+
+    private static Muscle[] Helpers(IEnumerable<Muscle> muscles, Muscle main) => [.. muscles.Where(m => m != main).Distinct()];
+
+    /// <summary>The smallest jump most gyms have, as in the catalogue.</summary>
+    private static decimal UsualStep(Equipment equipment) => equipment switch
+    {
+        Equipment.Machine => 5,
+        Equipment.Dumbbell => 2,
+        Equipment.Kettlebell => 4,
+        _ => 2.5m
+    };
+
+    private static List<SimilarExercise> SimilarTo(TrainingContext context, string name, Guid except) =>
+        [.. context.Matcher.Search(name).Where(m => m.Exercise.Id != except).Take(4).Select(m => new SimilarExercise(m.Exercise.Id, m.Exercise.Name(Current), m.Score))];
 
     private UserExercise Settings(TrainingContext context, Guid id)
     {

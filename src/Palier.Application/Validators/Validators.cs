@@ -1,6 +1,7 @@
 using FluentValidation;
 using Palier.Application.Dtos;
 using Palier.Application.Localization;
+using Palier.Application.Parsing;
 
 namespace Palier.Application.Validators;
 
@@ -10,6 +11,14 @@ internal static class Rules
         .NotEmpty().MinimumLength(8).MaximumLength(128)
         .Matches("[A-Za-z]").WithMessage(_ => Lang.T("The password must contain a letter.", "Le mot de passe doit contenir une lettre."))
         .Matches("[0-9]").WithMessage(_ => Lang.T("The password must contain a digit.", "Le mot de passe doit contenir un chiffre."));
+
+    /// <summary>Exercises are found by the letters and digits of their name.</summary>
+    public static IRuleBuilderOptions<T, string> ExerciseName<T>(this IRuleBuilder<T, string> rule) => rule
+        .NotEmpty().MaximumLength(80)
+        .Must(n => n is null || TextNormalizer.NameTokens(n).Length > 0)
+        .WithMessage(_ => Lang.T("Write the name with Latin letters or digits.", "Écrivez le nom avec des lettres latines ou des chiffres."));
+
+    public static bool AreAliases(IReadOnlyList<string>? aliases) => aliases!.Count <= 20 && aliases.All(s => s is { Length: > 0 and <= 80 });
 
     public static bool IsTimeZone(string? id) => id is not null && TimeZoneInfo.TryFindSystemTimeZoneById(id, out _);
 }
@@ -75,12 +84,15 @@ public sealed class CreateExerciseRequestValidator : AbstractValidator<CreateExe
 {
     public CreateExerciseRequestValidator()
     {
-        RuleFor(x => x.Name).NotEmpty().MaximumLength(80);
+        RuleFor(x => x.Name).ExerciseName();
         RuleFor(x => x.Muscle).IsInEnum();
+        RuleForEach(x => x.SecondaryMuscles).IsInEnum();
         RuleFor(x => x.Equipment).IsInEnum();
         RuleFor(x => x.RepMin).InclusiveBetween(1, 50);
         RuleFor(x => x.RepMax).InclusiveBetween(1, 100);
         RuleFor(x => x.StepKg).InclusiveBetween(0.25m, 50);
+        RuleFor(x => x.Note).MaximumLength(300);
+        RuleFor(x => x.Aliases).Must(Rules.AreAliases).When(x => x.Aliases is not null);
     }
 }
 
@@ -88,13 +100,16 @@ public sealed class UpdateExerciseRequestValidator : AbstractValidator<UpdateExe
 {
     public UpdateExerciseRequestValidator()
     {
-        RuleFor(x => x.Name!).NotEmpty().MaximumLength(80).When(x => x.Name is not null);
+        RuleFor(x => x.Name!).ExerciseName().When(x => x.Name is not null);
+        RuleFor(x => x.Muscle).IsInEnum();
+        RuleForEach(x => x.SecondaryMuscles).IsInEnum();
+        RuleFor(x => x.Equipment).IsInEnum();
         RuleFor(x => x.RepMin).InclusiveBetween(1, 50);
         RuleFor(x => x.RepMax).InclusiveBetween(1, 100);
         RuleFor(x => x.StepKg).InclusiveBetween(0.25m, 50);
         RuleFor(x => x.ReviewDays).InclusiveBetween(3, 90);
         RuleFor(x => x.Note).MaximumLength(300);
-        RuleFor(x => x.Aliases).Must(a => a!.Count <= 20 && a.All(s => s.Length is > 0 and <= 80)).When(x => x.Aliases is not null);
+        RuleFor(x => x.Aliases).Must(Rules.AreAliases).When(x => x.Aliases is not null);
     }
 }
 

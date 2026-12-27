@@ -14,13 +14,18 @@ public sealed record ExerciseDto(
     int TimesDone, DateOnly? LastDate);
 
 public sealed record CreateExerciseRequest(
-    string Name, Muscle Muscle, Equipment Equipment, int? RepMin = null, int? RepMax = null, decimal? StepKg = null);
+    string Name, Muscle Muscle, Equipment Equipment, int? RepMin = null, int? RepMax = null, decimal? StepKg = null,
+    IReadOnlyList<Muscle>? SecondaryMuscles = null, IReadOnlyList<string>? Aliases = null, string? Note = null);
+
+/// <param name="Exercise">The new one or, when nothing was added, the one the list already has.</param>
+/// <param name="Similar">Others with a name close to it.</param>
+public sealed record AddedExerciseDto(bool Added, ExerciseDto Exercise, string Message, IReadOnlyList<SimilarExercise> Similar);
 
 /// <summary>Null fields are left unchanged.</summary>
 public sealed record UpdateExerciseRequest(
     string? Name = null, Muscle? Muscle = null, Equipment? Equipment = null,
     int? RepMin = null, int? RepMax = null, decimal? StepKg = null, int? ReviewDays = null,
-    IReadOnlyList<string>? Aliases = null, string? Note = null, bool? Muted = null);
+    IReadOnlyList<string>? Aliases = null, string? Note = null, bool? Muted = null, IReadOnlyList<Muscle>? SecondaryMuscles = null);
 
 public sealed record SnoozeRequest(int Days);
 

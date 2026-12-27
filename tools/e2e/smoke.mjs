@@ -93,6 +93,38 @@ await check('unknown exercises are created, then merged', async () => {
   const again = await tool(key, 'get_exercise', { exercise: 'zorglub twister' });
   assert.equal(again.name, 'Cable crunch');
 });
+await check('Claude adds a machine the app does not have, and logs it', async () => {
+  const { result } = await mcp(key, 'tools/list');
+  const { inputSchema } = result.tools.find((t) => t.name === 'add_exercise');
+  assert.deepEqual(inputSchema.required, ['name', 'muscle', 'equipment']);
+  assert.match(JSON.stringify(inputSchema), /"Quads".*"Machine"/);
+
+  const listed = async () => (await must('GET', '/api/exercises', undefined, token)).filter((e) => e.custom).map((e) => e.name);
+  const machine = { name: 'Pendulum squat', muscle: 'quads', equipment: 'machine', alsoWorks: ['glutes'], alsoCalled: ['the pendulum', null], note: 'Pad on 3' };
+  const r = await tool(key, 'add_exercise', machine);
+  assert.deepEqual([r.added, r.exercise.name, r.exercise.repRange, r.exercise.stepKg, r.exercise.note], [true, 'Pendulum squat', '8-12', 5, 'Pad on 3']);
+  assert.deepEqual(await listed(), ['Pendulum squat']);
+  assert.ok((await tool(key, 'list_exercises')).some((e) => e.name === 'Pendulum squat' && e.addedByThem));
+  assert.equal((await tool(key, 'add_exercise', machine)).added, false);
+
+  const day4 = { date: day(-4), exercises: [{ name: 'the pendulum', sets: [{ weightKg: 60, reps: 10, count: 3 }] }] };
+  const logged = (await tool(key, 'log_workout', day4)).exercises[0];
+  assert.deepEqual([logged.savedAs, logged.newExercise], ['Pendulum squat', undefined]);
+  await must('DELETE', `/api/workouts/${day(-4)}`, undefined, token);
+});
+await check('Claude does not add what the app has, asks about what is close, and can correct its own', async () => {
+  const known = await tool(key, 'add_exercise', { name: 'Presse à cuisses', muscle: 'quads', equipment: 'machine' });
+  assert.deepEqual([known.added, known.exercise.name], [false, 'Leg press']);
+  const close = { name: 'Seated leg curl machine', muscle: 'back', equipment: 'cable' };
+  const asked = await tool(key, 'add_exercise', close);
+  assert.deepEqual([asked.added, asked.exercise.name], [false, 'Seated leg curl']);
+  const added = await tool(key, 'add_exercise', { ...close, confirmedDifferent: true });
+  assert.ok(added.added && added.similar.includes('Seated leg curl'));
+  const corrected = await tool(key, 'update_exercise', { exercise: 'seated leg curl machine', name: 'Leg curl Technogym', muscle: 'hamstrings', equipment: 'machine' });
+  assert.deepEqual([corrected.name, corrected.muscle, corrected.equipment], ['Leg curl Technogym', 'Hamstrings', 'Machine']);
+  assert.match((await tool(key, 'update_exercise', { exercise: 'bench press', muscle: 'back' })).error, /Only an exercise you added/);
+  assert.match((await tool(key, 'add_exercise', { name: '???', muscle: 'back', equipment: 'cable' })).error, /Latin letters/);
+});
 await check('errors come back as readable messages', async () => {
   assert.match((await tool(key, 'get_exercise', { exercise: 'xyzzy' })).error, /No exercise called/);
   assert.match((await tool(key, 'log_workout_text', { text: 'hello' , date: '2999-01-01' })).error, /future/);

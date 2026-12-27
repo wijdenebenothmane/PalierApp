@@ -29,6 +29,8 @@ In the app, open **Profile, Connect Claude** and create a key. The page then sho
 - **claude.ai and the Claude phone app** need Palier to be online (see below), because they cannot reach your computer. Add it once on claude.ai and it works on the phone too, including by voice.
 - **Claude Code** also works with the local version.
 
+Claude can also add an exercise or a machine that is not in the list: "add the pendulum squat machine, it works the quads". It appears in the app under *Yours*, for that person only, with everything a catalogue exercise has except the small picture and the 3D guide. Nothing is added if the list already has it, and Claude asks first if it looks like another one.
+
 Each person creates an account and a key of their own. Nobody sees anyone else's workouts.
 
 ## How it decides

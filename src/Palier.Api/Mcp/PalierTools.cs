@@ -21,6 +21,8 @@ public static class McpSetup
 
         After logging, answer in a few short lines: what was saved, any record, and what to do next time. Always pass on `assumptions` and `warnings` as a question, because those numbers may be wrong. Use fix_sets once the user answers.
 
+        New exercises and machines. When the user wants to add one, or describes one that Palier does not have, call add_exercise, then log it if they did it. You usually know which muscle it works; ask if the name does not tell. If the answer says added: false, Palier has it or something very close: tell the user which one, and add it anyway only if they say it is a different one. When log_workout answers newExercise: true, the server made the entry itself and guessed `muscle` and `equipment`: correct them with update_exercise if they are wrong.
+
         "What should I lift today?" or "is it time to go heavier?": call whats_next.
 
         Weights are in kg. For dumbbells, the weight of one dumbbell. Bodyweight is 0. Dates are yyyy-MM-dd; leave the date out for today.
@@ -154,11 +156,11 @@ public sealed class PalierTools(
         });
 
     [McpServerTool(Name = "list_exercises", Title = "List exercises", ReadOnly = true)]
-    [Description("Exercises matching a search, or everything the user has trained when the search is empty.")]
+    [Description("Exercises matching a search, or everything the user has trained or added when the search is empty.")]
     public Task<object> ListExercises([Description("Words to look for.")] string? search = null, CancellationToken ct = default) =>
         Run(async () => (await exercises.ListAsync(user.RequireId(), search, ct))
-            .Where(e => !string.IsNullOrWhiteSpace(search) || e.TimesDone > 0)
-            .Select(e => new { e.Id, e.Name, e.Muscle, e.Equipment, e.TimesDone, e.LastDate, theirWords = e.Aliases }).ToList());
+            .Where(e => !string.IsNullOrWhiteSpace(search) || e.TimesDone > 0 || e.Custom)
+            .Select(e => new { e.Id, e.Name, e.Muscle, e.Equipment, e.TimesDone, e.LastDate, theirWords = e.Aliases, addedByThem = e.Custom ? true : (bool?)null }).ToList());
 
     [McpServerTool(Name = "list_workouts", Title = "Past workouts", ReadOnly = true)]
     [Description("Workouts between two dates, newest first.")]
@@ -173,6 +175,38 @@ public sealed class PalierTools(
 
     // ── Managing ───────────────────────────────────────────────────────────
 
+    [McpServerTool(Name = "add_exercise", Title = "Add an exercise or machine", Destructive = false, Idempotent = true)]
+    [Description("Adds an exercise or a machine that Palier does not have yet. It is then in the app like any other: it can be logged, tracked and reminded about. " +
+                 "Nothing is added when the list already has it, or something very close, under any of the names given: that exercise comes back with added: false. " +
+                 "Only for exercises: to record sets, use log_workout.")]
+    public Task<object> AddExercise(
+        [Description("Its name as the user should see it in the app, in their language, e.g. \"Hip thrust machine\", \"Presse à cuisses 45°\".")] string name,
+        [Description("The muscle it works most. Ask if you cannot tell.")] Muscle muscle,
+        [Description("What it is done with. machine: plates or a stack on a guided path; cable: a pulley.")] Equipment equipment,
+        [Description("Other muscles that clearly help. They count for half in the weekly statistics.")] Muscle[]? alsoWorks = null,
+        [Description("Other names the user gives to it, so that it is recognised next time.")] string[]? alsoCalled = null,
+        [Description("Bottom of the rep range. Omit if not said: 8.")] int? repMin = null,
+        [Description("Top of the rep range: reaching it on every set earns more weight. Omit if not said: 12.")] int? repMax = null,
+        [Description("Smallest increase available, in kg. Omit if not said: the usual one for this equipment.")] decimal? stepKg = null,
+        [Description("Machine settings, if said: seat height, grip, pin.")] string? note = null,
+        [Description("True only after the user said that it is not the similar exercise an earlier call returned.")] bool confirmedDifferent = false,
+        CancellationToken ct = default) =>
+        Run(async () =>
+        {
+            var r = await exercises.AddAsync(user.RequireId(), await Valid(new CreateExerciseRequest(
+                name, muscle, equipment, repMin, repMax, stepKg, alsoWorks, alsoCalled?.OfType<string>().ToArray(), note), ct), confirmedDifferent, ct);
+            return new
+            {
+                r.Added, r.Message,
+                exercise = new
+                {
+                    r.Exercise.Id, r.Exercise.Name, r.Exercise.Muscle, alsoWorks = r.Exercise.SecondaryMuscles, r.Exercise.Equipment,
+                    repRange = $"{r.Exercise.RepMin}-{r.Exercise.RepMax}", r.Exercise.StepKg, theirWords = r.Exercise.Aliases, r.Exercise.Note, r.Exercise.TimesDone
+                },
+                similar = r.Similar.Count > 0 ? r.Similar.Select(s => s.Name) : null
+            };
+        });
+
     [McpServerTool(Name = "delete_workout", Title = "Delete a workout", Destructive = true)]
     [Description("Permanently deletes a whole day. To remove a single exercise, use fix_sets with an empty list. Confirm with the user first.")]
     public Task<object> DeleteWorkout([Description("yyyy-MM-dd")] DateOnly date, CancellationToken ct = default) =>
@@ -184,7 +218,8 @@ public sealed class PalierTools(
 
     [McpServerTool(Name = "update_exercise", Title = "Exercise settings", Idempotent = true)]
     [Description("Changes how one exercise progresses for this user: rep range, smallest weight step, days before the reminder, machine note, muting. " +
-                 "Use alsoCalled when the user says a word that matched the wrong exercise. Omitted fields stay as they are.")]
+                 "Use alsoCalled when the user says a word that matched the wrong exercise. Omitted fields stay as they are. " +
+                 "The name, muscles and equipment can only be changed on exercises the user added.")]
     public Task<object> UpdateExercise(
         [Description(ExerciseHelp)] string exercise,
         [Description("Bottom of the rep range.")] int? repMin = null,
@@ -195,12 +230,17 @@ public sealed class PalierTools(
         [Description("True to never be reminded about it.")] bool? muted = null,
         [Description("Another name the user gives to this exercise.")] string? alsoCalled = null,
         [Description("Hide the reminder for this many days; 0 to show it again.")] int? snoozeDays = null,
+        [Description("New name.")] string? name = null,
+        [Description("The muscle it works most.")] Muscle? muscle = null,
+        [Description("Every other muscle that helps; an empty list for none.")] Muscle[]? alsoWorks = null,
+        [Description("What it is done with.")] Equipment? equipment = null,
         CancellationToken ct = default) =>
         Run(async () =>
         {
             var found = await exercises.FindAsync(user.RequireId(), exercise, ct);
             if (snoozeDays is { } days) await exercises.SnoozeAsync(user.RequireId(), found.Id, days, ct);
             var updated = await exercises.UpdateAsync(user.RequireId(), found.Id, await Valid(new UpdateExerciseRequest(
+                Name: name, Muscle: muscle, Equipment: equipment, SecondaryMuscles: alsoWorks,
                 RepMin: repMin, RepMax: repMax, StepKg: stepKg, ReviewDays: reviewDays, Note: note, Muted: muted,
                 Aliases: alsoCalled is null ? null : [.. found.Aliases, alsoCalled]), ct), ct);
             return (object)updated;
@@ -234,6 +274,8 @@ public sealed class PalierTools(
             said = e.Said,
             savedAs = e.Exercise.Name,
             newExercise = e.IsNew ? true : (bool?)null,
+            muscle = e.IsNew ? e.Exercise.Muscle : (Muscle?)null,
+            equipment = e.IsNew ? e.Exercise.Equipment : (Equipment?)null,
             similar = e.IsNew && e.Similar.Count > 0 ? e.Similar.Select(s => s.Name) : null,
             sets = Describe(e.Sets),
             lastTime = e.Previous is null ? null : $"{e.Previous.Date:yyyy-MM-dd}: {Describe(e.Previous.Sets)}",

@@ -1,0 +1,159 @@
+using Palier.Application.Catalog;
+using Palier.Application.Dtos;
+using Palier.Application.Exceptions;
+using Palier.Application.Interfaces;
+using Palier.Application.Localization;
+using Palier.Application.Services;
+using Palier.Application.Validators;
+using Palier.Domain.Entities;
+using Palier.Domain.Enums;
+
+namespace Palier.Tests;
+
+/// <summary>Adding an exercise or a machine that is not in the list, and only then.</summary>
+public class AddExerciseTests
+{
+    private readonly Fakes _db = new();
+    private readonly ExerciseService _exercises;
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public AddExerciseTests()
+    {
+        Lang.Use("en");
+        _exercises = new(_db, _db, _db, new(_db, _db, _db, _db));
+    }
+
+    private Task<AddedExerciseDto> Add(CreateExerciseRequest r, bool evenIfSimilar = false) => _exercises.AddAsync(_db.Sam.Id, r, evenIfSimilar, Ct);
+
+    [Fact]
+    public async Task A_new_machine_is_kept_with_everything_said_about_it()
+    {
+        var r = await Add(new(" Pendulum squat ", Muscle.Quads, Equipment.Machine, 10, 15, null, [Muscle.Glutes, Muscle.Quads, Muscle.Glutes], ["the pendulum", " "], "Pad on 3"));
+
+        Assert.True(r.Added);
+        Assert.Equal("Pendulum squat", r.Exercise.Name);
+        Assert.Equal([Muscle.Glutes], r.Exercise.SecondaryMuscles);
+        Assert.Equal((10, 15, 5m, "Pad on 3", true), (r.Exercise.RepMin, r.Exercise.RepMax, r.Exercise.StepKg, r.Exercise.Note, r.Exercise.Custom));
+        Assert.Equal(["the pendulum"], r.Exercise.Aliases);
+        // What the user calls it finds it.
+        Assert.Equal(r.Exercise.Id, (await _exercises.FindAsync(_db.Sam.Id, "pendulum squat", Ct)).Id);
+        Assert.Equal(r.Exercise.Id, (await _exercises.FindAsync(_db.Sam.Id, "the pendulum", Ct)).Id);
+    }
+
+    [Theory]
+    [InlineData("Lat pull down", "Lat pulldown")]
+    [InlineData("tirage vertical", "Lat pulldown")]
+    [InlineData("Presse à cuisses", "Leg press")]
+    [InlineData("long pull", "Seated cable row")]
+    public async Task What_the_list_has_is_not_added_again(string name, string known)
+    {
+        foreach (var evenIfSimilar in new[] { false, true })
+        {
+            var r = await Add(new(name, Muscle.Back, Equipment.Machine), evenIfSimilar);
+            Assert.Equal((false, known), (r.Added, r.Exercise.Name));
+            Assert.Contains("already in the list", r.Message);
+        }
+        Assert.Equal(ExerciseCatalog.All.Count, _db.Exercises.Count);
+    }
+
+    [Fact]
+    public async Task One_that_looks_like_another_is_added_once_the_user_says_it_is_different()
+    {
+        var request = new CreateExerciseRequest("Seated leg curl machine", Muscle.Hamstrings, Equipment.Machine);
+        var asked = await Add(request);
+        Assert.Equal((false, "Seated leg curl"), (asked.Added, asked.Exercise.Name));
+        Assert.Contains("looks like", asked.Message);
+
+        var r = await Add(request, evenIfSimilar: true);
+        Assert.True(r.Added);
+        Assert.Contains(r.Similar, s => s.Name == "Seated leg curl");
+        // Each is still found under its own name, and a second call adds nothing.
+        Assert.Equal(r.Exercise.Id, (await _exercises.FindAsync(_db.Sam.Id, "seated leg curl machine", Ct)).Id);
+        Assert.Equal("Seated leg curl", (await _exercises.FindAsync(_db.Sam.Id, "seated leg curl", Ct)).Name);
+        Assert.Equal((false, r.Exercise.Id), ((await Add(request, evenIfSimilar: true)) is var again ? (again.Added, again.Exercise.Id) : default));
+    }
+
+    [Fact]
+    public async Task A_nickname_that_belongs_to_another_exercise_is_not_taken_over()
+    {
+        var r = await Add(new("Zorglub twister", Muscle.Abs, Equipment.Machine, Aliases: ["bench"]), evenIfSimilar: true);
+        Assert.Equal((false, "Bench press"), (r.Added, r.Exercise.Name));
+        Assert.Contains("\"bench\"", r.Message);
+    }
+
+    [Fact]
+    public async Task What_one_person_adds_stays_theirs()
+    {
+        var r = await Add(new("Pendulum squat", Muscle.Quads, Equipment.Machine));
+        await Assert.ThrowsAsync<NotFoundException>(() => _exercises.GetDetailAsync(_db.Alex.Id, r.Exercise.Id, Ct));
+        Assert.True((await _exercises.AddAsync(_db.Alex.Id, new("Pendulum squat", Muscle.Quads, Equipment.Machine), false, Ct)).Added);
+    }
+
+    [Theory]
+    [InlineData(null, null, 8, 12)]
+    [InlineData(15, null, 15, 15)]
+    [InlineData(null, 6, 6, 6)]
+    [InlineData(5, null, 5, 12)]
+    public async Task A_rep_range_said_in_part_is_completed(int? min, int? max, int repMin, int repMax)
+    {
+        var r = await Add(new("Pendulum squat", Muscle.Quads, Equipment.Machine, min, max));
+        Assert.Equal((repMin, repMax), (r.Exercise.RepMin, r.Exercise.RepMax));
+    }
+
+    [Fact]
+    public async Task A_rep_range_upside_down_is_refused() =>
+        await Assert.ThrowsAsync<ValidationException>(() => Add(new("Pendulum squat", Muscle.Quads, Equipment.Machine, 12, 8)));
+
+    [Fact]
+    public async Task Only_an_added_exercise_can_change_name_and_muscles()
+    {
+        var added = (await Add(new("Pendulum", Muscle.Back, Equipment.Cable, SecondaryMuscles: [Muscle.Quads]))).Exercise;
+        var fixedOne = await _exercises.UpdateAsync(_db.Sam.Id, added.Id, new(Name: "Pendulum squat", Muscle: Muscle.Quads, Equipment: Equipment.Machine), Ct);
+        Assert.Equal(("Pendulum squat", Muscle.Quads, Equipment.Machine), (fixedOne.Name, fixedOne.Muscle, fixedOne.Equipment));
+        Assert.Empty(fixedOne.SecondaryMuscles);
+
+        var bench = ExerciseCatalog.IdFor("bench-press");
+        await Assert.ThrowsAsync<ValidationException>(() => _exercises.UpdateAsync(_db.Sam.Id, bench, new(Muscle: Muscle.Back), Ct));
+        Assert.Equal(5m, (await _exercises.UpdateAsync(_db.Sam.Id, bench, new(StepKg: 5), Ct)).StepKg);
+    }
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("???", false)]
+    [InlineData("جهاز الصدر", false)]
+    [InlineData("Machine n°12", true)]
+    public void A_name_must_be_one_that_can_be_found_again(string name, bool valid) =>
+        Assert.Equal(valid, new CreateExerciseRequestValidator().Validate(new CreateExerciseRequest(name, Muscle.Chest, Equipment.Machine)).IsValid);
+
+    private sealed class Fakes : TimeProvider, IUserRepository, IExerciseRepository, IWorkoutRepository, IUnitOfWork
+    {
+        public User Sam { get; } = new() { Email = "sam@example.com" };
+        public User Alex { get; } = new() { Email = "alex@example.com" };
+        public List<Exercise> Exercises { get; } = [.. ExerciseCatalog.All];
+        private readonly List<UserExercise> _settings = [];
+
+        Task<User?> IUserRepository.GetAsync(Guid id, CancellationToken ct) => Task.FromResult(new[] { Sam, Alex }.FirstOrDefault(u => u.Id == id));
+        public void Add(User user) => throw new NotSupportedException();
+        public Task<User?> GetByEmailAsync(string email, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> EmailExistsAsync(string email, CancellationToken ct) => throw new NotSupportedException();
+        public Task<List<User>> ListForRemindersAsync(CancellationToken ct) => throw new NotSupportedException();
+
+        public void Add(Exercise exercise) => Exercises.Add(exercise);
+        public void Remove(Exercise exercise) => Exercises.Remove(exercise);
+        public Task<List<Exercise>> ListVisibleAsync(Guid userId, CancellationToken ct) =>
+            Task.FromResult(Exercises.Where(e => e.OwnerId is null || e.OwnerId == userId).ToList());
+        public Task<List<UserExercise>> ListSettingsAsync(Guid userId, CancellationToken ct) => Task.FromResult(_settings.Where(s => s.UserId == userId).ToList());
+        public void Add(UserExercise settings) => _settings.Add(settings);
+        public void Remove(UserExercise settings) => _settings.Remove(settings);
+
+        public Task<List<HistoryRow>> HistoryAsync(Guid userId, Guid? exerciseId, CancellationToken ct) => Task.FromResult(new List<HistoryRow>());
+        public void Add(Workout workout) => throw new NotSupportedException();
+        public void Remove(Workout workout) => throw new NotSupportedException();
+        Task<Workout?> IWorkoutRepository.GetAsync(Guid userId, DateOnly date, CancellationToken ct) => throw new NotSupportedException();
+        public Task<List<Workout>> ListAsync(Guid userId, DateOnly from, DateOnly to, CancellationToken ct) => throw new NotSupportedException();
+        public Task<Workout?> GetLastAsync(Guid userId, DateOnly until, CancellationToken ct) => throw new NotSupportedException();
+        public Task<List<Workout>> ListContainingAsync(Guid userId, Guid exerciseId, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<int> SaveChangesAsync(CancellationToken ct = default) => Task.FromResult(0);
+    }
+}

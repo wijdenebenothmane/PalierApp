@@ -27,7 +27,9 @@ class _ExercisesPageState extends State<ExercisesPage> {
     final c = context.c;
     final all = store.exercises;
     final found = all == null ? const <Exercise>[] : filterExercises(all, _query, muscle: _muscle);
-    final mine = [for (final e in found) if (e.timesDone > 0) e], others = [for (final e in found) if (e.timesDone == 0) e];
+    // What someone added is theirs before they have tried it.
+    bool isMine(Exercise e) => e.timesDone > 0 || e.custom;
+    final mine = [for (final e in found) if (isMine(e)) e], others = [for (final e in found) if (!isMine(e)) e];
 
     Widget row(Exercise e) {
       final p = store.progressionOf(e.id);
@@ -72,7 +74,7 @@ class _ExercisesPageState extends State<ExercisesPage> {
         if (all != null && found.isEmpty)
           EmptyNote(
             title: t('No exercise matches', 'Aucun exercice trouvé'),
-            text: t('You do not need to create it here: log it under any name and it will be added.', "Pas besoin de le créer ici : notez-le sous le nom de votre choix, il sera ajouté."),
+            text: t('Ask Claude to add it, or log it under any name and it will be added.', "Demandez à Claude de l'ajouter, ou notez-le sous le nom de votre choix : il sera ajouté."),
           ),
       ],
     );
