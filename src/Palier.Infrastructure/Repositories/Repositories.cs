@@ -51,6 +51,13 @@ public sealed class ExerciseRepository(AppDbContext db) : IExerciseRepository
 
     public Task<List<UserExercise>> ListSettingsAsync(Guid userId, CancellationToken ct) =>
         db.UserExercises.Where(s => s.UserId == userId).ToListAsync(ct);
+
+    public Task<bool> IsLoggedAsync(Guid exerciseId, CancellationToken ct) => db.WorkoutExercises.AnyAsync(e => e.ExerciseId == exerciseId, ct);
+
+    public Task<ExercisePicture?> GetPictureAsync(Guid exerciseId, CancellationToken ct) =>
+        db.ExercisePictures.FirstOrDefaultAsync(p => p.ExerciseId == exerciseId, ct);
+    public void Add(ExercisePicture picture) => db.ExercisePictures.Add(picture);
+    public void Remove(ExercisePicture picture) => db.ExercisePictures.Remove(picture);
 }
 
 public sealed class WorkoutRepository(AppDbContext db) : IWorkoutRepository

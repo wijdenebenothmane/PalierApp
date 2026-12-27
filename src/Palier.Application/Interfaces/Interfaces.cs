@@ -45,6 +45,11 @@ public interface IExerciseRepository
     Task<List<UserExercise>> ListSettingsAsync(Guid userId, CancellationToken ct);
     void Add(UserExercise settings);
     void Remove(UserExercise settings);
+    /// <summary>Whether anybody at all has logged it.</summary>
+    Task<bool> IsLoggedAsync(Guid exerciseId, CancellationToken ct);
+    Task<ExercisePicture?> GetPictureAsync(Guid exerciseId, CancellationToken ct);
+    void Add(ExercisePicture picture);
+    void Remove(ExercisePicture picture);
 }
 
 public interface IWorkoutRepository
@@ -90,6 +95,23 @@ public interface IJwtTokenService
     (string Token, DateTime ExpiresAt) CreateAccessToken(User user);
     string GenerateSecret();
     string Hash(string secret);
+}
+
+/// <summary>A photo its author lets everybody reuse and change, as long as they are named.</summary>
+/// <param name="License">As people write it: "CC BY 2.0".</param>
+/// <param name="Page">Where it comes from.</param>
+public sealed record FreePhoto(Guid Id, string Title, string? Author, string License, string Page)
+{
+    public string Credit => string.Join(", ", new[] { Title, Author, License }.Where(x => !string.IsNullOrWhiteSpace(x)));
+}
+
+public interface IPhotoLibrary
+{
+    Task<IReadOnlyList<FreePhoto>> SearchAsync(string words, CancellationToken ct);
+    /// <summary>Null when there is no such photo, or it is not free to reuse.</summary>
+    Task<FreePhoto?> GetAsync(Guid id, CancellationToken ct);
+    /// <summary>A small JPEG or PNG. Null when the library cannot make one.</summary>
+    Task<byte[]?> PreviewAsync(Guid id, CancellationToken ct);
 }
 
 public interface IPasswordHasher

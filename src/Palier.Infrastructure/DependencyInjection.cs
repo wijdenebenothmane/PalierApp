@@ -2,7 +2,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Palier.Application.Interfaces;
+using Palier.Application.Services;
 using Palier.Infrastructure.Persistence;
+using Palier.Infrastructure.Photos;
 using Palier.Infrastructure.Push;
 using Palier.Infrastructure.Repositories;
 using Palier.Infrastructure.Security;
@@ -32,6 +34,14 @@ public static class DependencyInjection
         services.AddOptions<JwtOptions>().Bind(configuration.GetSection(JwtOptions.SectionName)).ValidateDataAnnotations().ValidateOnStart();
         services.AddOptions<PushOptions>().Bind(configuration.GetSection(PushOptions.SectionName));
         services.AddHttpClient<IPushSender, WebPushSender>(c => c.Timeout = TimeSpan.FromSeconds(15));
+
+        services.AddSingleton(new Admins(configuration["Admin:Emails"]));
+
+        services.AddHttpClient<IPhotoLibrary, OpenversePhotos>(c =>
+        {
+            c.Timeout = TimeSpan.FromSeconds(15);
+            c.DefaultRequestHeaders.UserAgent.ParseAdd("exercise-photo-search/1.0");
+        });
 
         services.AddHttpContextAccessor();
         services.AddScoped<ICurrentUser, CurrentUser>();

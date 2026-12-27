@@ -11,11 +11,19 @@ public sealed record ExerciseDto(
     int RepMin, int RepMax, decimal StepKg, int ReviewDays,
     /// <summary>The user's own words for it.</summary>
     IReadOnlyList<string> Aliases, string? Note, bool Muted, DateOnly? SnoozedUntil, bool Custom,
-    int TimesDone, DateOnly? LastDate);
+    int TimesDone, DateOnly? LastDate,
+    /// <summary>Added by an admin, for everybody.</summary>
+    bool Shared,
+    /// <summary>Changes with its photo. Null without one.</summary>
+    string? Picture);
 
+/// <param name="Name">In the language of the account.</param>
+/// <param name="OtherName">The same in the other one of English and French.</param>
+/// <param name="LibraryId">The same exercise in ExerciseLibrary: gives the instructions and the link to the animation.</param>
 public sealed record CreateExerciseRequest(
     string Name, Muscle Muscle, Equipment Equipment, int? RepMin = null, int? RepMax = null, decimal? StepKg = null,
-    IReadOnlyList<Muscle>? SecondaryMuscles = null, IReadOnlyList<string>? Aliases = null, string? Note = null);
+    IReadOnlyList<Muscle>? SecondaryMuscles = null, IReadOnlyList<string>? Aliases = null, string? Note = null,
+    string? OtherName = null, string? LibraryId = null, IReadOnlyList<string>? HowToEn = null, IReadOnlyList<string>? HowToFr = null);
 
 /// <param name="Exercise">The new one or, when nothing was added, the one the list already has.</param>
 /// <param name="Similar">Others with a name close to it.</param>
@@ -25,7 +33,13 @@ public sealed record AddedExerciseDto(bool Added, ExerciseDto Exercise, string M
 public sealed record UpdateExerciseRequest(
     string? Name = null, Muscle? Muscle = null, Equipment? Equipment = null,
     int? RepMin = null, int? RepMax = null, decimal? StepKg = null, int? ReviewDays = null,
-    IReadOnlyList<string>? Aliases = null, string? Note = null, bool? Muted = null, IReadOnlyList<Muscle>? SecondaryMuscles = null);
+    IReadOnlyList<string>? Aliases = null, string? Note = null, bool? Muted = null, IReadOnlyList<Muscle>? SecondaryMuscles = null,
+    string? OtherName = null, string? LibraryId = null, IReadOnlyList<string>? HowToEn = null, IReadOnlyList<string>? HowToFr = null)
+{
+    /// <summary>Touches the exercise itself, not only how this user trains it.</summary>
+    public bool ChangesExercise => Name is not null || OtherName is not null || Muscle is not null || Equipment is not null ||
+                                   SecondaryMuscles is not null || LibraryId is not null || HowToEn is not null || HowToFr is not null;
+}
 
 public sealed record SnoozeRequest(int Days);
 
@@ -109,7 +123,13 @@ public sealed record StepDto(DateOnly From, DateOnly To, decimal WeightKg, int S
 
 public sealed record ExerciseDetailDto(
     ExerciseDto Exercise, ProgressionDto? Progression, IReadOnlyList<SessionPointDto> Sessions,
-    IReadOnlyList<StepDto> Steps, IReadOnlyList<RecordDto> Records);
+    IReadOnlyList<StepDto> Steps, IReadOnlyList<RecordDto> Records,
+    /// <summary>Instructions of an added exercise, in the language of the account.</summary>
+    IReadOnlyList<string> HowTo,
+    /// <summary>A page elsewhere that shows it moving.</summary>
+    string? AnimationUrl,
+    /// <summary>Who to name under the photo, and the page it is from. Null when an admin took it.</summary>
+    string? PictureCredit, string? PicturePage);
 
 // ── Stats ──────────────────────────────────────────────────────────────────
 

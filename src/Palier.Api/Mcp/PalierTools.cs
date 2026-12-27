@@ -1,7 +1,9 @@
 using System.ComponentModel;
 using FluentValidation;
 using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
+using Palier.Application.Catalog;
 using Palier.Application.Dtos;
 using Palier.Application.Exceptions;
 using Palier.Application.Interfaces;
@@ -21,7 +23,9 @@ public static class McpSetup
 
         After logging, answer in a few short lines: what was saved, any record, and what to do next time. Always pass on `assumptions` and `warnings` as a question, because those numbers may be wrong. Use fix_sets once the user answers.
 
-        New exercises and machines. When the user wants to add one, or describes one that Palier does not have, call add_exercise, then log it if they did it. You usually know which muscle it works; ask if the name does not tell. If the answer says added: false, Palier has it or something very close: tell the user which one, and add it anyway only if they say it is a different one. When log_workout answers newExercise: true, the server made the entry itself and guessed `muscle` and `equipment`: correct them with update_exercise if they are wrong.
+        New exercises and machines. Only an admin of Palier can add them, and then everybody has them; the server refuses anyone else. When an admin asks for one, or sends a photo of a machine or an exercise: work out what it is (read the label on the machine too), look it up with search_library using short English words, and show the user the best match with its animation link. If it is not obvious which one it is, ask. Then call add_exercise with that libraryId, so that it gets its instructions; if the library has nothing that is truly the same, leave libraryId out and write the steps yourself in both languages. If the answer says added: false, Palier has it or something very close: tell the user which one, and add it anyway only if they say it is a different one. Then the photo. The one the user sent you cannot be passed on through these tools. Offer to look for a free one with search_photos: look at what comes back, leave out what does not clearly show this machine or exercise, and let the user choose; describe each in a few words and give its link. Call use_photo only with the one they chose. If none fits, or they prefer their own, give them the `addPhotoAt` link: the page has a button to add it. Never copy pictures from search_library, they are not free to use.
+
+        When log_workout answers newExercise: true, the server made an entry for this user alone and guessed `muscle` and `equipment`: correct them with update_exercise if they are wrong. An admin can make it everybody's by calling add_exercise with the same name.
 
         "What should I lift today?" or "is it time to go heavier?": call whats_next.
 
@@ -151,16 +155,17 @@ public sealed class PalierTools(
                 next = d.Progression is null ? null : Present(d.Progression),
                 sessions = d.Sessions.TakeLast(12).Reverse().Select(s => new { s.Date, sets = Describe(s.Sets), estimatedMaxKg = s.E1RmKg }),
                 weightSteps = d.Steps.Select(s => new { s.From, s.To, s.WeightKg, s.Sessions }),
-                records = d.Records.Take(5).Select(r => new { r.Date, r.Text })
+                records = d.Records.Take(5).Select(r => new { r.Date, r.Text }),
+                howTo = d.HowTo.Count > 0 ? d.HowTo : null, animation = d.AnimationUrl
             };
         });
 
     [McpServerTool(Name = "list_exercises", Title = "List exercises", ReadOnly = true)]
-    [Description("Exercises matching a search, or everything the user has trained or added when the search is empty.")]
+    [Description("Exercises matching a search, or everything the user has trained and everything that was added when the search is empty.")]
     public Task<object> ListExercises([Description("Words to look for.")] string? search = null, CancellationToken ct = default) =>
         Run(async () => (await exercises.ListAsync(user.RequireId(), search, ct))
-            .Where(e => !string.IsNullOrWhiteSpace(search) || e.TimesDone > 0 || e.Custom)
-            .Select(e => new { e.Id, e.Name, e.Muscle, e.Equipment, e.TimesDone, e.LastDate, theirWords = e.Aliases, addedByThem = e.Custom ? true : (bool?)null }).ToList());
+            .Where(e => !string.IsNullOrWhiteSpace(search) || e.TimesDone > 0 || e.Custom || e.Shared)
+            .Select(e => new { e.Id, e.Name, e.Muscle, e.Equipment, e.TimesDone, e.LastDate, theirWords = e.Aliases, onlyTheirs = e.Custom ? true : (bool?)null, addedByAdmin = e.Shared ? true : (bool?)null }).ToList());
 
     [McpServerTool(Name = "list_workouts", Title = "Past workouts", ReadOnly = true)]
     [Description("Workouts between two dates, newest first.")]
@@ -175,36 +180,95 @@ public sealed class PalierTools(
 
     // ── Managing ───────────────────────────────────────────────────────────
 
-    [McpServerTool(Name = "add_exercise", Title = "Add an exercise or machine", Destructive = false, Idempotent = true)]
-    [Description("Adds an exercise or a machine that Palier does not have yet. It is then in the app like any other: it can be logged, tracked and reminded about. " +
+    [McpServerTool(Name = "search_library", Title = "Search the exercise library", ReadOnly = true)]
+    [Description("Looks through 1,324 known exercises to recognise one, for instance from a photo, before adding it. These are not in the app: to see what the app has, use list_exercises.")]
+    public Task<object> SearchLibrary(
+        [Description("A few English words: movement, position, equipment. E.g. \"seated leg curl machine\", \"cable fly\". Fewer words find more.")] string words) =>
+        Run(() => Task.FromResult<object>(ExerciseLibrary.Search(words).Select(x => new
+        {
+            libraryId = x.Id, x.Name, x.Equipment, worksMost = x.Target, alsoWorks = x.Helpers, animation = x.AnimationUrl,
+            firstSteps = string.Join(" ", x.En.Take(3))
+        }).ToList()));
+
+    [McpServerTool(Name = "add_exercise", Title = "Add an exercise or machine for everybody", Destructive = false, Idempotent = true)]
+    [Description("Admins only. Adds an exercise or a machine that Palier does not have yet, for everybody who uses Palier. " +
                  "Nothing is added when the list already has it, or something very close, under any of the names given: that exercise comes back with added: false. " +
                  "Only for exercises: to record sets, use log_workout.")]
     public Task<object> AddExercise(
         [Description("Its name as the user should see it in the app, in their language, e.g. \"Hip thrust machine\", \"Presse à cuisses 45°\".")] string name,
         [Description("The muscle it works most. Ask if you cannot tell.")] Muscle muscle,
         [Description("What it is done with. machine: plates or a stack on a guided path; cable: a pulley.")] Equipment equipment,
+        [Description("The name in the other language: French if `name` is English, English if it is French. Always give it.")] string? otherName = null,
+        [Description("From search_library, only if it is the same exercise. Brings the instructions in both languages.")] string? libraryId = null,
+        [Description("Steps in English, one or two sentences each, if there is no libraryId.")] string[]? howToEn = null,
+        [Description("The same steps in French.")] string[]? howToFr = null,
         [Description("Other muscles that clearly help. They count for half in the weekly statistics.")] Muscle[]? alsoWorks = null,
-        [Description("Other names the user gives to it, so that it is recognised next time.")] string[]? alsoCalled = null,
+        [Description("Other names people give to it, so that it is recognised for everybody.")] string[]? alsoCalled = null,
         [Description("Bottom of the rep range. Omit if not said: 8.")] int? repMin = null,
         [Description("Top of the rep range: reaching it on every set earns more weight. Omit if not said: 12.")] int? repMax = null,
         [Description("Smallest increase available, in kg. Omit if not said: the usual one for this equipment.")] decimal? stepKg = null,
-        [Description("Machine settings, if said: seat height, grip, pin.")] string? note = null,
+        [Description("This user's own machine settings, if said: seat height, grip, pin. Nobody else sees them.")] string? note = null,
         [Description("True only after the user said that it is not the similar exercise an earlier call returned.")] bool confirmedDifferent = false,
         CancellationToken ct = default) =>
         Run(async () =>
         {
             var r = await exercises.AddAsync(user.RequireId(), await Valid(new CreateExerciseRequest(
-                name, muscle, equipment, repMin, repMax, stepKg, alsoWorks, alsoCalled?.OfType<string>().ToArray(), note), ct), confirmedDifferent, ct);
+                name, muscle, equipment, repMin, repMax, stepKg, alsoWorks, alsoCalled?.OfType<string>().ToArray(), note,
+                otherName, libraryId, howToEn?.OfType<string>().ToArray(), howToFr?.OfType<string>().ToArray()), ct), confirmedDifferent, ct);
+            var d = await exercises.GetDetailAsync(user.RequireId(), r.Exercise.Id, ct);
             return new
             {
                 r.Added, r.Message,
                 exercise = new
                 {
-                    r.Exercise.Id, r.Exercise.Name, r.Exercise.Muscle, alsoWorks = r.Exercise.SecondaryMuscles, r.Exercise.Equipment,
-                    repRange = $"{r.Exercise.RepMin}-{r.Exercise.RepMax}", r.Exercise.StepKg, theirWords = r.Exercise.Aliases, r.Exercise.Note, r.Exercise.TimesDone
+                    r.Exercise.Id, r.Exercise.Name, r.Exercise.NameEn, r.Exercise.NameFr, r.Exercise.Muscle, alsoWorks = r.Exercise.SecondaryMuscles, r.Exercise.Equipment,
+                    repRange = $"{r.Exercise.RepMin}-{r.Exercise.RepMax}", r.Exercise.StepKg, r.Exercise.Note, r.Exercise.TimesDone,
+                    d.HowTo, animation = d.AnimationUrl, hasPhoto = r.Exercise.Picture is not null
                 },
+                addPhotoAt = r.Exercise is { Shared: true, Picture: null } ? PageOf(r.Exercise.Id) : null,
                 similar = r.Similar.Count > 0 ? r.Similar.Select(s => s.Name) : null
             };
+        });
+
+    [McpServerTool(Name = "search_photos", Title = "Search free photos", ReadOnly = true, OpenWorld = true)]
+    [Description("Admins only. Finds photos on the web that may be reused when their author is named, for an exercise added for everybody. Shows up to 4. " +
+                 "Often there is nothing that fits, and titles can be wrong (a staircase called \"leg press machine\"): judge by the picture, never by the title, before offering any. Few searches a day are allowed, so do not try many variants.")]
+    public Task<object> SearchPhotos(
+        [Description("Short English words that name the machine, e.g. \"leg press machine\". Say machine, barbell or gym, to stay on the subject.")] string words, CancellationToken ct = default) =>
+        Run(async () =>
+        {
+            var found = await exercises.SearchPhotosAsync(user.RequireId(), words, 4, ct);
+            if (found.Count == 0) return new { found = 0 };
+            var answer = new List<ContentBlock>();
+            foreach (var (photo, preview) in found)
+            {
+                answer.Add(new TextContentBlock { Text = $"photoId {photo.Id}: {photo.Credit}. {photo.Page}" });
+                answer.Add(ImageContentBlock.FromBytes(preview, ExerciseService.IsJpeg(preview) ? "image/jpeg" : "image/png"));
+            }
+            return new CallToolResult { Content = answer };
+        });
+
+    [McpServerTool(Name = "use_photo", Title = "Use a free photo", Destructive = false, Idempotent = true, OpenWorld = true)]
+    [Description("Admins only. Gives an exercise that was added for everybody a photo from search_photos, with its author's name under it. It replaces the photo before. Only after the user chose it.")]
+    public Task<object> UsePhoto(
+        [Description(ExerciseHelp)] string exercise, [Description("From search_photos.")] Guid photoId, CancellationToken ct = default) =>
+        Run(async () =>
+        {
+            var found = await exercises.FindAsync(user.RequireId(), exercise, ct);
+            await exercises.UsePhotoAsync(user.RequireId(), found.Id, photoId, ct);
+            var d = await exercises.GetDetailAsync(user.RequireId(), found.Id, ct);
+            return new { exercise = d.Exercise.Name, credit = d.PictureCredit, seeItAt = PageOf(found.Id) };
+        });
+
+    [McpServerTool(Name = "remove_exercise", Title = "Remove an added exercise", Destructive = true)]
+    [Description("Takes back an exercise that was added by mistake and that nobody has logged. Confirm with the user first. An admin can remove those added for everybody. " +
+                 "For a duplicate with history, use merge_exercise.")]
+    public Task<object> RemoveExercise([Description(ExerciseHelp)] string exercise, CancellationToken ct = default) =>
+        Run(async () =>
+        {
+            var found = await exercises.FindAsync(user.RequireId(), exercise, ct);
+            await exercises.RemoveAsync(user.RequireId(), found.Id, ct);
+            return new { removed = found.Name };
         });
 
     [McpServerTool(Name = "delete_workout", Title = "Delete a workout", Destructive = true)]
@@ -219,7 +283,7 @@ public sealed class PalierTools(
     [McpServerTool(Name = "update_exercise", Title = "Exercise settings", Idempotent = true)]
     [Description("Changes how one exercise progresses for this user: rep range, smallest weight step, days before the reminder, machine note, muting. " +
                  "Use alsoCalled when the user says a word that matched the wrong exercise. Omitted fields stay as they are. " +
-                 "The name, muscles and equipment can only be changed on exercises the user added.")]
+                 "The name, muscles, equipment and instructions can only be changed on added exercises; on those everybody has, only by an admin.")]
     public Task<object> UpdateExercise(
         [Description(ExerciseHelp)] string exercise,
         [Description("Bottom of the rep range.")] int? repMin = null,
@@ -230,7 +294,11 @@ public sealed class PalierTools(
         [Description("True to never be reminded about it.")] bool? muted = null,
         [Description("Another name the user gives to this exercise.")] string? alsoCalled = null,
         [Description("Hide the reminder for this many days; 0 to show it again.")] int? snoozeDays = null,
-        [Description("New name.")] string? name = null,
+        [Description("New name, in the user's language.")] string? name = null,
+        [Description("New name in the other one of English and French.")] string? otherName = null,
+        [Description("From search_library: replaces the instructions and the animation link.")] string? libraryId = null,
+        [Description("All the steps in English.")] string[]? howToEn = null,
+        [Description("All the steps in French.")] string[]? howToFr = null,
         [Description("The muscle it works most.")] Muscle? muscle = null,
         [Description("Every other muscle that helps; an empty list for none.")] Muscle[]? alsoWorks = null,
         [Description("What it is done with.")] Equipment? equipment = null,
@@ -240,7 +308,8 @@ public sealed class PalierTools(
             var found = await exercises.FindAsync(user.RequireId(), exercise, ct);
             if (snoozeDays is { } days) await exercises.SnoozeAsync(user.RequireId(), found.Id, days, ct);
             var updated = await exercises.UpdateAsync(user.RequireId(), found.Id, await Valid(new UpdateExerciseRequest(
-                Name: name, Muscle: muscle, Equipment: equipment, SecondaryMuscles: alsoWorks,
+                Name: name, Muscle: muscle, Equipment: equipment, SecondaryMuscles: alsoWorks, OtherName: otherName, LibraryId: libraryId,
+                HowToEn: howToEn?.OfType<string>().ToArray(), HowToFr: howToFr?.OfType<string>().ToArray(),
                 RepMin: repMin, RepMax: repMax, StepKg: stepKg, ReviewDays: reviewDays, Note: note, Muted: muted,
                 Aliases: alsoCalled is null ? null : [.. found.Aliases, alsoCalled]), ct), ct);
             return (object)updated;
@@ -312,6 +381,10 @@ public sealed class PalierTools(
     }
 
     // ── Plumbing ───────────────────────────────────────────────────────────
+
+    /// <summary>The exercise in the web app, which answers at the same address as these tools.</summary>
+    private string? PageOf(Guid id) =>
+        services.GetRequiredService<IHttpContextAccessor>().HttpContext?.Request is { } r ? $"{r.Scheme}://{r.Host}/exercise/{id}" : null;
 
     private async Task<T> Valid<T>(T request, CancellationToken ct) where T : class
     {

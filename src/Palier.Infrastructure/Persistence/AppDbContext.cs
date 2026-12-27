@@ -21,6 +21,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<WorkoutSet> WorkoutSets => Set<WorkoutSet>();
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
     public DbSet<Figure> Figures => Set<Figure>();
+    public DbSet<ExercisePicture> ExercisePictures => Set<ExercisePicture>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configuration)
     {
@@ -71,6 +72,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             b.HasIndex(x => x.Slug).IsUnique();
             b.Property(x => x.NameEn).HasMaxLength(80);
             b.Property(x => x.NameFr).HasMaxLength(80);
+            b.Property(x => x.LibraryId).HasMaxLength(10);
+            b.Property(x => x.PictureVersion).HasMaxLength(16);
+            b.Property(x => x.PictureCredit).HasMaxLength(300);
+            b.Property(x => x.PicturePage).HasMaxLength(500);
             b.PrimitiveCollection(x => x.SecondaryMuscles).ElementType().HasConversion<string>();
             b.HasOne(x => x.Owner).WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Cascade);
         });
@@ -124,6 +129,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             b.ToTable("figures");
             b.HasIndex(x => x.UserId).IsUnique();
             b.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<ExercisePicture>(b =>
+        {
+            b.ToTable("exercise_pictures");
+            b.HasIndex(x => x.ExerciseId).IsUnique();
+            b.HasOne(x => x.Exercise).WithMany().HasForeignKey(x => x.ExerciseId).OnDelete(DeleteBehavior.Cascade);
         });
 
         // Ids are generated in code. Without this, EF takes a new child with an id for an existing row.

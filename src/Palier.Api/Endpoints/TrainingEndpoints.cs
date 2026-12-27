@@ -48,6 +48,21 @@ public static class TrainingEndpoints
             await s.SnoozeAsync(u.RequireId(), id, r.Days, ct);
             return Results.NoContent();
         });
+        exercises.MapDelete("/{id:guid}", async (Guid id, ExerciseService s, ICurrentUser u, CancellationToken ct) =>
+        {
+            await s.RemoveAsync(u.RequireId(), id, ct);
+            return Results.NoContent();
+        });
+        exercises.MapGet("/{id:guid}/picture", async (Guid id, ExerciseService s, ICurrentUser u, HttpResponse response, CancellationToken ct) =>
+        {
+            var file = await s.GetPictureAsync(u.RequireId(), id, ct);
+            // The app asks for it with its version in the address, so a copy never gets old.
+            response.Headers.CacheControl = "private, max-age=31536000, immutable";
+            return Results.Bytes(file, "application/octet-stream");
+        });
+        exercises.MapPut("/{id:guid}/picture", (Guid id, HttpRequest r, ExerciseService s, ICurrentUser u, CancellationToken ct) =>
+            s.KeepPictureAsync(u.RequireId(), id, r.Body, ct)).Accepts<byte[]>("application/octet-stream");
+        exercises.MapDelete("/{id:guid}/picture", (Guid id, ExerciseService s, ICurrentUser u, CancellationToken ct) => s.DropPictureAsync(u.RequireId(), id, ct));
         exercises.MapPost("/{id:guid}/merge", (Guid id, MergeExerciseRequest r, ExerciseService s, ICurrentUser u, CancellationToken ct) =>
             s.MergeAsync(u.RequireId(), id, r.IntoId, ct));
     }

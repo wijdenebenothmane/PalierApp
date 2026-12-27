@@ -64,6 +64,7 @@ public sealed class AppExceptionHandler(IProblemDetailsService problems, ILogger
             ValidationException v => new HttpValidationProblemDetails(v.Errors) { Status = 400, Title = T("Please check your input.", "Vérifiez votre saisie.") },
             NotFoundException => new() { Status = 404, Title = T("Not found", "Introuvable"), Detail = exception.Message },
             ConflictException => new() { Status = 409, Title = T("Conflict", "Conflit"), Detail = exception.Message },
+            ForbiddenException => new() { Status = 403, Title = T("Not allowed", "Non autorisé"), Detail = exception.Message },
             UnauthorizedException => new() { Status = 401, Title = T("Not signed in", "Non connecté"), Detail = exception.Message },
             BadHttpRequestException bad => new() { Status = bad.StatusCode, Title = T("Invalid request", "Requête invalide") },
             _ => new() { Status = 500, Title = T("Something went wrong on the server.", "Une erreur est survenue sur le serveur.") }

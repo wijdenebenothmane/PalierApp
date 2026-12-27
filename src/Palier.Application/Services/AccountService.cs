@@ -9,7 +9,7 @@ namespace Palier.Application.Services;
 /// <summary>Accounts, sessions, preferences and MCP access keys.</summary>
 public sealed class AccountService(
     IUserRepository users, ITokenRepository tokens, IUnitOfWork unitOfWork,
-    IPasswordHasher hasher, IJwtTokenService jwt, TimeProvider clock)
+    IPasswordHasher hasher, IJwtTokenService jwt, TimeProvider clock, Admins admins)
 {
     public const string KeyPrefix = "pl_";
     private const int MaxActiveKeys = 10;
@@ -70,7 +70,7 @@ public sealed class AccountService(
         await unitOfWork.SaveChangesAsync(ct);
     }
 
-    public async Task<UserDto> GetMeAsync(Guid userId, CancellationToken ct) => ToDto(await RequireAsync(userId, ct));
+    public async Task<UserDto> GetMeAsync(Guid userId, CancellationToken ct) => ToDto(await RequireAsync(userId, ct), admins);
 
     public async Task<UserDto> UpdateProfileAsync(Guid userId, UpdateProfileRequest r, CancellationToken ct)
     {
@@ -84,7 +84,7 @@ public sealed class AccountService(
         user.TimeZone = r.TimeZone ?? user.TimeZone;
         user.UpdatedAt = Now;
         await unitOfWork.SaveChangesAsync(ct);
-        return ToDto(user);
+        return ToDto(user, admins);
     }
 
     public async Task ChangePasswordAsync(Guid userId, ChangePasswordRequest request, CancellationToken ct)
@@ -152,7 +152,7 @@ public sealed class AccountService(
         var refresh = jwt.GenerateSecret();
         tokens.Add(new RefreshToken { UserId = user.Id, TokenHash = jwt.Hash(refresh), ExpiresAt = Now.Add(jwt.RefreshTokenLifetime) });
         await unitOfWork.SaveChangesAsync(ct);
-        return new(access, expiresAt, refresh, ToDto(user));
+        return new(access, expiresAt, refresh, ToDto(user, admins));
     }
 
     private static UnauthorizedException SessionExpired() =>
@@ -160,8 +160,8 @@ public sealed class AccountService(
 
     private static string Normalize(string email) => email.Trim().ToLowerInvariant();
 
-    internal static UserDto ToDto(User u) => new(u.Id, u.Email, u.DisplayName, u.Language, u.ReviewDays,
-        u.WeeklySessionsGoal, u.NotificationsEnabled, u.NotifyHour, u.TimeZone, u.CreatedAt, u.FigureVersion);
+    internal static UserDto ToDto(User u, Admins admins) => new(u.Id, u.Email, u.DisplayName, u.Language, u.ReviewDays,
+        u.WeeklySessionsGoal, u.NotificationsEnabled, u.NotifyHour, u.TimeZone, u.CreatedAt, u.FigureVersion, admins.Include(u));
 
     private static ApiKeyDto ToDto(ApiKey k) => new(k.Id, k.Name, k.Prefix, k.CreatedAt, k.ExpiresAt, k.LastUsedAt, k.RevokedAt);
 }

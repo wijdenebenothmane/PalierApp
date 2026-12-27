@@ -29,7 +29,7 @@ In the app, open **Profile, Connect Claude** and create a key. The page then sho
 - **claude.ai and the Claude phone app** need Palier to be online (see below), because they cannot reach your computer. Add it once on claude.ai and it works on the phone too, including by voice.
 - **Claude Code** also works with the local version.
 
-Claude can also add an exercise or a machine that is not in the list: "add the pendulum squat machine, it works the quads". It appears in the app under *Yours*, for that person only, with everything a catalogue exercise has except the small picture and the 3D guide. Nothing is added if the list already has it, and Claude asks first if it looks like another one.
+An **admin** can also ask Claude to add an exercise or a machine for everybody: "add the pendulum squat machine, it works the quads", or a photo of the machine. Claude looks it up among 1,324 exercises of an [open dataset](https://github.com/hasaneyldrm/exercises-dataset), which brings instructions in English and French, and adds nothing if Palier already has it. The dataset's pictures belong to Gym visual and are not free to reuse, so Palier only links to them. For a photo, Claude can offer freely licensed ones from [Openverse](https://openverse.org) (ten searches a day), shown with their author's name, or the admin adds their own from the exercise's page. Anyone else who logs an unknown exercise still gets it, for themselves only.
 
 Each person creates an account and a key of their own. Nobody sees anyone else's workouts.
 
@@ -65,9 +65,10 @@ One Docker image holds the API, the Claude connection and the web app.
    ConnectionStrings__Default=Host=...;Port=5432;Database=postgres;Username=...;Password=...;SSL Mode=Require;Maximum Pool Size=5
    ```
    Tables are created on the first start. The pool size stays small because Supabase's free plan allows 15 session connections, shared with every other app on the same database.
-3. **Reminders on a free host:** the server falls asleep and cannot send anything. In the GitHub repo, add the secrets `PALIER_URL` and `JOB_KEY` (the value of `Jobs__Key`) and the variable `REMINDERS` set to `on`. A workflow then wakes the server every hour.
-4. **Android app:** every push to `main` that changes the app builds it and puts `Palier.apk` under **Releases** on GitHub, always at the same address. It needs the secrets `PALIER_URL`, `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`. To build it without a change, use **Actions, CI, Run workflow**.
-5. **iPhone app:** `codemagic.yaml` builds an unsigned one. The web app, added to the Home Screen, is simpler.
+3. **Admins:** set `Admin__Emails` to the emails of the accounts that may add exercises for everybody, separated by commas. Palier does not check that an email belongs to whoever registers it, so list one only once its owner has their account.
+4. **Reminders on a free host:** the server falls asleep and cannot send anything. In the GitHub repo, add the secrets `PALIER_URL` and `JOB_KEY` (the value of `Jobs__Key`) and the variable `REMINDERS` set to `on`. A workflow then wakes the server every hour.
+5. **Android app:** every push to `main` that changes the app builds it and puts `Palier.apk` under **Releases** on GitHub, always at the same address. It needs the secrets `PALIER_URL`, `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`. To build it without a change, use **Actions, CI, Run workflow**.
+6. **iPhone app:** `codemagic.yaml` builds an unsigned one. The web app, added to the Home Screen, is simpler.
 
 Give people only the Android app that GitHub builds. One built on your computer is signed with another key, unless you have the shared one, and Android would refuse to install it as an update. If the shared key is lost, everybody has to uninstall the app once.
 

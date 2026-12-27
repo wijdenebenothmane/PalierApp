@@ -1,13 +1,17 @@
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/api.dart';
 import '../core/i18n.dart';
 import '../core/models.dart';
+import '../core/photo.dart';
 import '../core/store.dart';
 import '../moves/moves.dart';
 import '../ui/charts.dart';
+import '../ui/exercise_photo.dart';
 import '../ui/load_visual.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
@@ -27,7 +31,7 @@ class ExercisePage extends StatefulWidget {
 class _ExercisePageState extends State<ExercisePage> {
   ExerciseDetail? _detail;
   String? _error;
-  bool _estimatedMax = false;
+  bool _estimatedMax = false, _sending = false;
 
   @override
   void initState() {
@@ -72,13 +76,98 @@ _error = null;
     }
   }
 
+  /// Everybody sees the photo. It is made small here, before it leaves the device.
+  Future<void> _addPhoto() async {
+    final store = context.read<TrainingStore>();
+    try {
+      final file = await openFile(acceptedTypeGroups: const [
+        XTypeGroup(label: 'Photo', extensions: ['jpg', 'jpeg', 'png', 'webp'], mimeTypes: ['image/*'], uniformTypeIdentifiers: ['public.image'], webWildCards: ['image/*']),
+      ]);
+      if (file == null || !mounted) return;
+      setState(() => _sending = true);
+      await store.setPhoto(widget.id, await smallPhoto(await file.readAsBytes()));
+      await _load();
+      if (mounted) toast(context, t('Everybody sees this photo now.', 'Tout le monde voit maintenant cette photo.'));
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    } catch (e) {
+      debugPrint('The photo was not taken in: $e');
+      if (mounted) toast(context, t('This photo could not be read. Try a JPEG or PNG.', "Cette photo n'a pas pu être lue. Essayez en JPEG ou PNG."));
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _dropPhoto() async {
+    final sure = await confirm(context,
+        title: t('Remove this photo?', 'Retirer cette photo ?'),
+        text: t('Nobody will see it any more.', 'Plus personne ne la verra.'), action: t('Remove', 'Retirer'));
+    if (!sure || !mounted) return;
+    try {
+      await context.read<TrainingStore>().setPhoto(widget.id, null);
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
+  }
+
+  Future<void> _remove() async {
+    final e = _detail!.exercise;
+    final sure = await confirm(context,
+        title: t('Remove ${e.name}?', 'Retirer ${e.name} ?'),
+        text: t('It disappears for everybody. This only works while nobody has logged it.', "Il disparaît pour tout le monde. C'est possible tant que personne ne l'a noté."),
+        action: t('Remove', 'Retirer'));
+    if (!sure || !mounted) return;
+    try {
+      await context.read<TrainingStore>().removeExercise(e.id);
+      if (mounted) context.canPop() ? context.pop() : context.go('/exercises');
+    } on ApiException catch (x) {
+      if (mounted) toast(context, x.message);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.c;
+    final admin = context.select<TrainingStore, bool>((s) => s.auth.user?.isAdmin ?? false);
     final d = _detail;
     if (d == null) return Scaffold(body: PageBody(back: true, title: '', children: [LoadingOrError(error: _error, onRetry: _load)]));
     final e = d.exercise, p = d.progression;
-    final guide = [if (moves.containsKey(e.slug)) Section(title: t('How to do it', 'Le bon mouvement'), child: FormSection(slug: e.slug!, name: e.name, progression: p))];
+    final guide = [if (moves.containsKey(e.slug)) Section(title: t('How to do it', 'Le bon mouvement'), child: FormSection(slug: e.slug!, name: e.name, progression: p)),
+      if (e.picture case final version?)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 20),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Semantics(
+              image: true,
+              label: t('Photo of ${e.name}', 'Photo : ${e.name}'),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: Container(height: 300, color: c.panel, child: ExercisePhoto(exerciseId: e.id, version: version, instead: const SizedBox.expand(), fit: BoxFit.contain)),
+              ),
+            ),
+            // The licence of a photo found on the web asks for this.
+            if (d.pictureCredit case final credit?)
+              InkWell(
+                onTap: d.picturePage == null ? null : () => launchUrl(Uri.parse(d.picturePage!), mode: LaunchMode.externalApplication),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text(t('Photo: $credit (made smaller)', 'Photo : $credit (réduite)'), style: Type.small.copyWith(color: c.ink3)),
+                ),
+              ),
+          ]),
+        )
+      else if (admin && e.shared)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 20),
+          child: FilledButton.icon(
+            onPressed: _sending ? null : _addPhoto,
+            icon: const Icon(Icons.add_a_photo_outlined),
+            label: Text(t('Add a photo', 'Ajouter une photo')),
+          ),
+        ),
+      if (d.howTo.isNotEmpty || d.animationUrl != null) Section(title: t('How to do it', 'Le bon mouvement'), child: _HowTo(steps: d.howTo, animationUrl: d.animationUrl)),
+    ];
 
     return Scaffold(
       body: PageBody(
@@ -88,6 +177,16 @@ _error = null;
         onRefresh: _load,
         actions: [
           IconButton(tooltip: t('Settings for this exercise', 'Réglages de cet exercice'), onPressed: _settings, icon: const Icon(Icons.tune)),
+          if (_sending) const Padding(padding: EdgeInsets.all(12), child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))),
+          if (admin && e.shared && !_sending)
+            PopupMenuButton<void>(
+              tooltip: t('More', 'Plus'),
+              itemBuilder: (_) => [
+                if (e.picture != null) PopupMenuItem(onTap: _addPhoto, child: Text(t('Change the photo', 'Changer la photo'))),
+                if (e.picture != null) PopupMenuItem(onTap: _dropPhoto, child: Text(t('Remove the photo', 'Retirer la photo'))),
+                PopupMenuItem(onTap: _remove, child: Text(t('Remove for everybody', 'Retirer pour tout le monde'))),
+              ],
+            ),
           if (e.custom)
             PopupMenuButton<void>(
               tooltip: t('More', 'Plus'),
@@ -161,6 +260,39 @@ _error = null;
   }
 }
 
+/// The steps of an added exercise, and the way to its animation. That belongs to somebody else, so it stays where it is.
+class _HowTo extends StatelessWidget {
+  const _HowTo({required this.steps, required this.animationUrl});
+
+  final List<String> steps;
+  final String? animationUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Panel.single(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (final (i, step) in steps.indexed)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SizedBox(width: 26, child: Text('${i + 1}', style: Type.strong.copyWith(color: c.ink3))),
+              Expanded(child: Text(step)),
+            ]),
+          ),
+        if (animationUrl case final url?) ...[
+          TextButton.icon(
+            onPressed: () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+            icon: const Icon(Icons.open_in_new, size: 18),
+            label: Text(t('See the animation on GitHub', "Voir l'animation sur GitHub")),
+          ),
+          Text('© Gym visual', style: Type.small.copyWith(color: c.ink3)),
+        ],
+      ]),
+    );
+  }
+}
+
 class _SettingsSheet extends StatefulWidget {
   const _SettingsSheet({required this.exercise});
 
@@ -172,6 +304,9 @@ class _SettingsSheet extends StatefulWidget {
 
 class _SettingsSheetState extends State<_SettingsSheet> {
   late final e = widget.exercise;
+
+  /// Whether the exercise itself is theirs to change, and not only how they train it.
+  late final _editable = e.custom || (e.shared && (context.read<TrainingStore>().auth.user?.isAdmin ?? false));
   late double _min = e.repMin.toDouble(), _max = e.repMax.toDouble(), _step = e.stepKg, _days = e.reviewDays.toDouble();
   late bool _muted = e.muted;
   late Muscle _muscle = e.muscle;
@@ -196,7 +331,7 @@ class _SettingsSheetState extends State<_SettingsSheet> {
       await context.read<TrainingStore>().updateExercise(e.id, {
         'repMin': _min.round(), 'repMax': _max.round(), 'stepKg': _step, 'reviewDays': _days.round(), 'muted': _muted, 'note': _note.text.trim(),
         'aliases': [for (final a in _aliases.text.split(',')) if (a.trim().isNotEmpty) a.trim()],
-        if (e.custom) ...{'name': _name.text.trim(), 'muscle': _muscle.name, 'equipment': _equipment.name},
+        if (_editable) ...{'name': _name.text.trim(), 'muscle': _muscle.name, 'equipment': _equipment.name},
       });
       if (mounted) Navigator.pop(context, true);
     } on ApiException catch (x) {
@@ -231,7 +366,8 @@ _saving = false;
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(e.name, style: Type.heading),
         const SizedBox(height: 8),
-        if (e.custom) ...[
+        if (_editable) ...[
+          if (e.shared) Text(t('Name, muscle and equipment change for everybody. The rest is only yours.', 'Le nom, le muscle et le matériel changent pour tout le monde. Le reste ne concerne que vous.'), style: Type.small.copyWith(color: c.ink2)),
           const SizedBox(height: 8),
           TextField(controller: _name, decoration: InputDecoration(labelText: t('Name', 'Nom'), fillColor: c.floor)),
           line(t('Muscle', 'Muscle'), null, pick(_muscle, Muscle.values, (m) => m.label, (m) => _muscle = m)),

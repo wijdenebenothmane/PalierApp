@@ -20,6 +20,8 @@ internal static class Rules
 
     public static bool AreAliases(IReadOnlyList<string>? aliases) => aliases!.Count <= 20 && aliases.All(s => s is { Length: > 0 and <= 80 });
 
+    public static bool AreSteps(IReadOnlyList<string>? steps) => steps!.Count <= 15 && steps.All(s => s is { Length: <= 400 });
+
     public static bool IsTimeZone(string? id) => id is not null && TimeZoneInfo.TryFindSystemTimeZoneById(id, out _);
 }
 
@@ -93,6 +95,10 @@ public sealed class CreateExerciseRequestValidator : AbstractValidator<CreateExe
         RuleFor(x => x.StepKg).InclusiveBetween(0.25m, 50);
         RuleFor(x => x.Note).MaximumLength(300);
         RuleFor(x => x.Aliases).Must(Rules.AreAliases).When(x => x.Aliases is not null);
+        RuleFor(x => x.OtherName!).ExerciseName().When(x => x.OtherName is not null);
+        RuleFor(x => x.LibraryId).MaximumLength(10);
+        RuleFor(x => x.HowToEn).Must(Rules.AreSteps).When(x => x.HowToEn is not null);
+        RuleFor(x => x.HowToFr).Must(Rules.AreSteps).When(x => x.HowToFr is not null);
     }
 }
 
@@ -110,6 +116,10 @@ public sealed class UpdateExerciseRequestValidator : AbstractValidator<UpdateExe
         RuleFor(x => x.ReviewDays).InclusiveBetween(3, 90);
         RuleFor(x => x.Note).MaximumLength(300);
         RuleFor(x => x.Aliases).Must(Rules.AreAliases).When(x => x.Aliases is not null);
+        RuleFor(x => x.OtherName!).ExerciseName().When(x => x.OtherName is not null);
+        RuleFor(x => x.LibraryId).MaximumLength(10);
+        RuleFor(x => x.HowToEn).Must(Rules.AreSteps).When(x => x.HowToEn is not null);
+        RuleFor(x => x.HowToFr).Must(Rules.AreSteps).When(x => x.HowToFr is not null);
     }
 }
 

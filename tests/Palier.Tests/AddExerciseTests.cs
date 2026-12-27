@@ -15,12 +15,13 @@ public class AddExerciseTests
 {
     private readonly Fakes _db = new();
     private readonly ExerciseService _exercises;
+    private readonly FakePhotos _photos = new();
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public AddExerciseTests()
     {
         Lang.Use("en");
-        _exercises = new(_db, _db, _db, new(_db, _db, _db, _db));
+        _exercises = new(_db, _db, _db, new(_db, _db, _db, _db), new Admins("boss@example.com, SAM@example.com"), _photos);
     }
 
     private Task<AddedExerciseDto> Add(CreateExerciseRequest r, bool evenIfSimilar = false) => _exercises.AddAsync(_db.Sam.Id, r, evenIfSimilar, Ct);
@@ -33,8 +34,7 @@ public class AddExerciseTests
         Assert.True(r.Added);
         Assert.Equal("Pendulum squat", r.Exercise.Name);
         Assert.Equal([Muscle.Glutes], r.Exercise.SecondaryMuscles);
-        Assert.Equal((10, 15, 5m, "Pad on 3", true), (r.Exercise.RepMin, r.Exercise.RepMax, r.Exercise.StepKg, r.Exercise.Note, r.Exercise.Custom));
-        Assert.Equal(["the pendulum"], r.Exercise.Aliases);
+        Assert.Equal((10, 15, 5m, "Pad on 3", true, false), (r.Exercise.RepMin, r.Exercise.RepMax, r.Exercise.StepKg, r.Exercise.Note, r.Exercise.Shared, r.Exercise.Custom));
         // What the user calls it finds it.
         Assert.Equal(r.Exercise.Id, (await _exercises.FindAsync(_db.Sam.Id, "pendulum squat", Ct)).Id);
         Assert.Equal(r.Exercise.Id, (await _exercises.FindAsync(_db.Sam.Id, "the pendulum", Ct)).Id);
@@ -82,12 +82,141 @@ public class AddExerciseTests
     }
 
     [Fact]
-    public async Task What_one_person_adds_stays_theirs()
+    public async Task What_an_admin_adds_is_everybodys_and_only_admins_touch_it()
     {
-        var r = await Add(new("Pendulum squat", Muscle.Quads, Equipment.Machine));
-        await Assert.ThrowsAsync<NotFoundException>(() => _exercises.GetDetailAsync(_db.Alex.Id, r.Exercise.Id, Ct));
-        Assert.True((await _exercises.AddAsync(_db.Alex.Id, new("Pendulum squat", Muscle.Quads, Equipment.Machine), false, Ct)).Added);
+        var request = new CreateExerciseRequest("Pendulum squat", Muscle.Quads, Equipment.Machine, Aliases: ["the pendulum"], Note: "Pad on 3");
+        await Assert.ThrowsAsync<ForbiddenException>(() => _exercises.AddAsync(_db.Alex.Id, request, false, Ct));
+        await Assert.ThrowsAsync<ForbiddenException>(() => _exercises.CreateAsync(_db.Alex.Id, request, Ct));
+
+        var id = (await Add(request)).Exercise.Id;
+        var seen = await _exercises.FindAsync(_db.Alex.Id, "the pendulum", Ct);
+        Assert.Equal((id, null, true), (seen.Id, seen.Note, seen.Shared));
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _exercises.UpdateAsync(_db.Alex.Id, id, new(Name: "Mine"), Ct));
+        await Assert.ThrowsAsync<ForbiddenException>(() => _exercises.RemoveAsync(_db.Alex.Id, id, Ct));
+        await Assert.ThrowsAsync<ForbiddenException>(() => _exercises.KeepPictureAsync(_db.Alex.Id, id, new MemoryStream(Png), Ct));
+        await Assert.ThrowsAsync<ForbiddenException>(() => _exercises.DropPictureAsync(_db.Alex.Id, id, Ct));
+        // How somebody trains it is still up to them.
+        Assert.Equal(10, (await _exercises.UpdateAsync(_db.Alex.Id, id, new(StepKg: 10), Ct)).StepKg);
+        Assert.Equal(5, (await _exercises.FindAsync(_db.Sam.Id, "pendulum squat", Ct)).StepKg);
     }
+
+    [Fact]
+    public void Without_the_setting_nobody_is_admin()
+    {
+        foreach (var emails in new[] { null, "", " , ;" }) Assert.False(new Admins(emails).Include(_db.Sam));
+        Assert.False(new Admins("sam@example.com").Include(new User { Email = "" }));
+    }
+
+    [Fact]
+    public async Task One_that_logging_made_for_the_admin_becomes_everybodys_and_keeps_its_history()
+    {
+        var own = new Exercise { OwnerId = _db.Sam.Id, NameEn = "Pendulum squat", NameFr = "Pendulum squat", Muscle = Muscle.Back, Equipment = Equipment.Cable };
+        var alexs = new Exercise { OwnerId = _db.Alex.Id, NameEn = "Pendulum squat", NameFr = "Pendulum squat" };
+        _db.Exercises.AddRange([own, alexs]);
+        var r = await Add(new("Pendulum squat", Muscle.Quads, Equipment.Machine));
+        Assert.Equal((true, own.Id, true, Muscle.Quads), (r.Added, r.Exercise.Id, r.Exercise.Shared, r.Exercise.Muscle));
+        Assert.Equal(_db.Alex.Id, alexs.OwnerId);
+        Assert.False((await Add(new("Pendulum squat", Muscle.Quads, Equipment.Machine))).Added);
+    }
+
+    [Fact]
+    public async Task Both_names_and_the_instructions_follow_the_language()
+    {
+        var known = ExerciseLibrary.Search("seated leg curl machine")[0];
+        Assert.Equal("lever seated leg curl", known.Name);
+        var r = await Add(new("Zorglub curl", Muscle.Hamstrings, Equipment.Machine, OtherName: "Flexion Zorglub", LibraryId: known.Id));
+        Assert.Equal(("Zorglub curl", "Flexion Zorglub"), (r.Exercise.NameEn, r.Exercise.NameFr));
+
+        Lang.Use("fr");
+        var d = await _exercises.GetDetailAsync(_db.Alex.Id, r.Exercise.Id, Ct);
+        Assert.Equal("Flexion Zorglub", d.Exercise.Name);
+        Assert.Equal(known.Fr, d.HowTo);
+        Assert.Equal(known.AnimationUrl, d.AnimationUrl);
+        var renamed = await _exercises.UpdateAsync(_db.Sam.Id, r.Exercise.Id, new(Name: "Leg curl Zorglub", HowToFr: ["Asseyez-vous.", " "]), Ct);
+        Assert.Equal(("Zorglub curl", "Leg curl Zorglub"), (renamed.NameEn, renamed.NameFr));
+        Assert.Equal(["Asseyez-vous."], (await _exercises.GetDetailAsync(_db.Sam.Id, r.Exercise.Id, Ct)).HowTo);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => Add(new("Another thing", Muscle.Back, Equipment.Cable, LibraryId: "nope")));
+    }
+
+    [Fact]
+    public async Task A_photo_is_kept_replaced_and_dropped()
+    {
+        var id = (await Add(new("Pendulum squat", Muscle.Quads, Equipment.Machine))).Exercise.Id;
+        await Assert.ThrowsAsync<NotFoundException>(() => _exercises.GetPictureAsync(_db.Alex.Id, id, Ct));
+        var first = (await _exercises.KeepPictureAsync(_db.Sam.Id, id, new MemoryStream(Png), Ct)).Picture;
+        var second = (await _exercises.KeepPictureAsync(_db.Sam.Id, id, new MemoryStream([.. Png, 1]), Ct)).Picture;
+        Assert.NotEqual(first, second);
+        Assert.Equal([.. Png, 1], await _exercises.GetPictureAsync(_db.Alex.Id, id, Ct));
+
+        foreach (var wrong in new byte[][] { [], [1, 2, 3], [0xFF, 0xD8, 0xFF, 0xE0, 0, 0, 0, 0, 0], [.. Png, .. new byte[ExerciseService.MaxPictureBytes]] })
+            await Assert.ThrowsAsync<ValidationException>(() => _exercises.KeepPictureAsync(_db.Sam.Id, id, new MemoryStream(wrong), Ct));
+        await Assert.ThrowsAsync<ValidationException>(() => _exercises.KeepPictureAsync(_db.Sam.Id, ExerciseCatalog.IdFor("bench-press"), new MemoryStream(Png), Ct));
+
+        Assert.Null((await _exercises.DropPictureAsync(_db.Sam.Id, id, Ct)).Picture);
+        await Assert.ThrowsAsync<NotFoundException>(() => _exercises.GetPictureAsync(_db.Sam.Id, id, Ct));
+    }
+
+    [Fact]
+    public async Task A_free_photo_names_its_author_until_another_takes_its_place()
+    {
+        var id = (await Add(new("Pendulum squat", Muscle.Quads, Equipment.Machine))).Exercise.Id;
+        await Assert.ThrowsAsync<ForbiddenException>(() => _exercises.SearchPhotosAsync(_db.Alex.Id, "pendulum", 4, Ct));
+        await Assert.ThrowsAsync<ForbiddenException>(() => _exercises.UsePhotoAsync(_db.Alex.Id, id, _photos.Good.Id, Ct));
+        // One has no preview, and one is no picture at all.
+        Assert.Equal(_photos.Good, Assert.Single(await _exercises.SearchPhotosAsync(_db.Sam.Id, "pendulum", 4, Ct)).Photo);
+
+        Assert.NotNull((await _exercises.UsePhotoAsync(_db.Sam.Id, id, _photos.Good.Id, Ct)).Picture);
+        var d = await _exercises.GetDetailAsync(_db.Alex.Id, id, Ct);
+        Assert.Equal(("Leg press, Ann, CC BY 2.0", "https://example.com/1"), (d.PictureCredit, d.PicturePage));
+        await Assert.ThrowsAsync<NotFoundException>(() => _exercises.UsePhotoAsync(_db.Sam.Id, id, Guid.NewGuid(), Ct));
+
+        await _exercises.KeepPictureAsync(_db.Sam.Id, id, new MemoryStream(Png), Ct);
+        Assert.Null((await _exercises.GetDetailAsync(_db.Alex.Id, id, Ct)).PictureCredit);
+    }
+
+    private sealed class FakePhotos : IPhotoLibrary
+    {
+        public FreePhoto Good { get; } = new(Guid.NewGuid(), "Leg press", "Ann", "CC BY 2.0", "https://example.com/1");
+        private readonly FreePhoto _none = new(Guid.NewGuid(), "a", null, "CC0", "https://example.com/2"), _wrong = new(Guid.NewGuid(), "b", null, "CC0", "https://example.com/3");
+        public Task<IReadOnlyList<FreePhoto>> SearchAsync(string words, CancellationToken ct) => Task.FromResult<IReadOnlyList<FreePhoto>>([_none, _wrong, Good]);
+        public Task<FreePhoto?> GetAsync(Guid id, CancellationToken ct) => Task.FromResult(id == Good.Id ? Good : null);
+        public Task<byte[]?> PreviewAsync(Guid id, CancellationToken ct) =>
+            Task.FromResult<byte[]?>(id == Good.Id ? [0xFF, 0xD8, 0xFF, 1] : id == _wrong.Id ? "<html>"u8.ToArray() : null);
+    }
+
+    [Fact]
+    public async Task Only_what_nobody_logged_can_be_removed()
+    {
+        var id = (await Add(new("Pendulum squat", Muscle.Quads, Equipment.Machine))).Exercise.Id;
+        _db.Logged.Add(id);
+        await Assert.ThrowsAsync<ConflictException>(() => _exercises.RemoveAsync(_db.Sam.Id, id, Ct));
+        _db.Logged.Clear();
+        await _exercises.RemoveAsync(_db.Sam.Id, id, Ct);
+        Assert.Equal(ExerciseCatalog.All.Count, _db.Exercises.Count);
+        await Assert.ThrowsAsync<ValidationException>(() => _exercises.RemoveAsync(_db.Sam.Id, ExerciseCatalog.IdFor("bench-press"), Ct));
+    }
+
+    [Theory]
+    [InlineData("hack squat", "hack squat")]
+    [InlineData("leg extension machine", "lever leg extension")]
+    [InlineData("incline chest press machine", "lever incline chest press")]
+    [InlineData("Machine: T-Bar rows", "lever t bar row")]
+    public void The_library_finds_what_a_photo_shows(string words, string name) =>
+        Assert.Contains(ExerciseLibrary.Search(words), x => x.Name.Contains(name));
+
+    [Fact]
+    public void The_library_is_whole_and_says_nothing_when_nothing_fits()
+    {
+        Assert.Empty(ExerciseLibrary.Search("zorglub"));
+        Assert.Empty(ExerciseLibrary.Search(" ?! "));
+        var all = Enumerable.Range(1, 9999).Select(i => ExerciseLibrary.Find(i.ToString("D4"))).OfType<LibraryExercise>().ToList();
+        Assert.Equal(1324, all.Count);
+        Assert.All(all, x => Assert.True(new CreateExerciseRequestValidator().Validate(new CreateExerciseRequest("Any", Muscle.Back, Equipment.Cable, HowToEn: x.En, HowToFr: x.Fr)).IsValid && x.En.Length > 0 && x.Fr.Length > 0, x.Name));
+    }
+
+    private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 7];
 
     [Theory]
     [InlineData(null, null, 8, 12)]
@@ -130,7 +259,14 @@ public class AddExerciseTests
         public User Sam { get; } = new() { Email = "sam@example.com" };
         public User Alex { get; } = new() { Email = "alex@example.com" };
         public List<Exercise> Exercises { get; } = [.. ExerciseCatalog.All];
+        public HashSet<Guid> Logged { get; } = [];
         private readonly List<UserExercise> _settings = [];
+        private readonly List<ExercisePicture> _pictures = [];
+
+        public Task<bool> IsLoggedAsync(Guid exerciseId, CancellationToken ct) => Task.FromResult(Logged.Contains(exerciseId));
+        public Task<ExercisePicture?> GetPictureAsync(Guid exerciseId, CancellationToken ct) => Task.FromResult(_pictures.FirstOrDefault(p => p.ExerciseId == exerciseId));
+        public void Add(ExercisePicture picture) => _pictures.Add(picture);
+        public void Remove(ExercisePicture picture) => _pictures.Remove(picture);
 
         Task<User?> IUserRepository.GetAsync(Guid id, CancellationToken ct) => Task.FromResult(new[] { Sam, Alex }.FirstOrDefault(u => u.Id == id));
         public void Add(User user) => throw new NotSupportedException();

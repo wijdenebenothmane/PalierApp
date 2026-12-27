@@ -7,12 +7,13 @@ import '../core/performer.dart';
 import '../core/store.dart';
 import '../features/form_guide.dart';
 import '../moves/moves.dart';
+import 'exercise_photo.dart';
 import 'load_visual.dart';
 import 'on_screen.dart';
 import 'theme.dart';
 
 /// The exercise in motion, to recognise it at a glance. Touch it to see how it is done.
-/// Exercises the catalogue does not know keep the drawing of their equipment.
+/// Exercises the catalogue does not know show the photo an admin gave them, or the drawing of their equipment.
 class ExerciseThumb extends StatelessWidget {
   const ExerciseThumb({super.key, required this.exerciseId, required this.name, required this.equipment, this.heavier = false, this.size = 60, this.opens = true});
 
@@ -29,11 +30,19 @@ class ExerciseThumb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final slug = context.select<TrainingStore?, String?>((s) => s?.exercises?.where((e) => e.id == exerciseId).firstOrNull?.slug);
-    if (!moves.containsKey(slug)) return SizedBox.square(dimension: size, child: Center(child: LoadGlyph(equipment: equipment, heavier: heavier, size: size * 0.62)));
+    final (slug, photo) = context.select<TrainingStore?, (String?, String?)>((s) {
+      final e = s?.exercises?.where((e) => e.id == exerciseId).firstOrNull;
+      return (e?.slug, e?.picture);
+    });
+    final known = moves.containsKey(slug);
+    final glyph = SizedBox.square(dimension: size, child: Center(child: LoadGlyph(equipment: equipment, heavier: heavier, size: size * 0.62)));
+    if (!known && photo == null) return glyph;
 
     final picture = Stack(clipBehavior: Clip.none, children: [
-      MoveTile(slug: slug!, size: size),
+      if (known)
+        MoveTile(slug: slug!, size: size)
+      else
+        ClipRRect(borderRadius: BorderRadius.circular(12), child: SizedBox.square(dimension: size, child: ExercisePhoto(exerciseId: exerciseId!, version: photo!, instead: glyph))),
       if (heavier)
         Positioned(
           right: -4, bottom: -4,
@@ -44,18 +53,18 @@ class ExerciseThumb extends StatelessWidget {
           ),
         ),
     ]);
-    if (!opens) return ExcludeSemantics(child: picture);
+    if (!opens || !known) return ExcludeSemantics(child: picture);
     return Semantics(
       button: true,
       label: t('How to do it: $name', 'Comment faire : $name'),
       excludeSemantics: true,
-      onTap: () => showFormGuide(context, slug: slug, name: name, exerciseId: exerciseId),
+      onTap: () => showFormGuide(context, slug: slug!, name: name, exerciseId: exerciseId),
       child: Tooltip(
         message: t('See how to do it', 'Voir le mouvement'),
         excludeFromSemantics: true,
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
-          onTap: () => showFormGuide(context, slug: slug, name: name, exerciseId: exerciseId),
+          onTap: () => showFormGuide(context, slug: slug!, name: name, exerciseId: exerciseId),
           child: picture,
         ),
       ),

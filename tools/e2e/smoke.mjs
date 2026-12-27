@@ -93,38 +93,74 @@ await check('unknown exercises are created, then merged', async () => {
   const again = await tool(key, 'get_exercise', { exercise: 'zorglub twister' });
   assert.equal(again.name, 'Cable crunch');
 });
-await check('Claude adds a machine the app does not have, and logs it', async () => {
+// Adding for everybody takes an admin: this account is one in appsettings.Development.json.
+const boss = { email: 'admin-e2e@example.com', password, displayName: 'Admin', language: 'en' };
+await http('POST', '/api/auth/register', boss); // refused when it exists already
+const admin = (await must('POST', '/api/auth/login', boss)).accessToken;
+for (const old of await must('GET', '/api/api-keys', undefined, admin)) await must('DELETE', `/api/api-keys/${old.id}`, undefined, admin);
+const adminKey = (await must('POST', '/api/api-keys', { name: 'smoke' }, admin)).secret;
+const shared = async (as = token) => (await must('GET', '/api/exercises', undefined, as)).filter((e) => e.shared);
+const ours = ['Zorglub press', 'Seated leg curl machine', 'Leg curl Zorglub'];
+const clean = async () => {
+  for (const e of await shared(admin)) if (ours.includes(e.nameEn)) await must('DELETE', `/api/exercises/${e.id}`, undefined, admin);
+};
+await clean();
+
+await check('only an admin adds exercises, and then everybody has them', async () => {
   const { result } = await mcp(key, 'tools/list');
   const { inputSchema } = result.tools.find((t) => t.name === 'add_exercise');
   assert.deepEqual(inputSchema.required, ['name', 'muscle', 'equipment']);
   assert.match(JSON.stringify(inputSchema), /"Quads".*"Machine"/);
+  assert.deepEqual([(await must('GET', '/api/me', undefined, token)).isAdmin, (await must('GET', '/api/me', undefined, admin)).isAdmin], [false, true]);
 
-  const listed = async () => (await must('GET', '/api/exercises', undefined, token)).filter((e) => e.custom).map((e) => e.name);
-  const machine = { name: 'Pendulum squat', muscle: 'quads', equipment: 'machine', alsoWorks: ['glutes'], alsoCalled: ['the pendulum', null], note: 'Pad on 3' };
-  const r = await tool(key, 'add_exercise', machine);
-  assert.deepEqual([r.added, r.exercise.name, r.exercise.repRange, r.exercise.stepKg, r.exercise.note], [true, 'Pendulum squat', '8-12', 5, 'Pad on 3']);
-  assert.deepEqual(await listed(), ['Pendulum squat']);
-  assert.ok((await tool(key, 'list_exercises')).some((e) => e.name === 'Pendulum squat' && e.addedByThem));
-  assert.equal((await tool(key, 'add_exercise', machine)).added, false);
+  const machine = { name: 'Zorglub press', otherName: 'Presse Zorglub', muscle: 'quads', equipment: 'machine', alsoWorks: ['glutes'], alsoCalled: ['the zorg', null], note: 'Pad on 3', howToEn: ['Push.'], howToFr: ['Poussez.'] };
+  assert.match((await tool(key, 'add_exercise', machine)).error, /Only an admin/);
+  assert.equal((await http('POST', '/api/exercises', { name: 'Zorglub press', muscle: 'quads', equipment: 'machine' }, token)).status, 403);
 
-  const day4 = { date: day(-4), exercises: [{ name: 'the pendulum', sets: [{ weightKg: 60, reps: 10, count: 3 }] }] };
-  const logged = (await tool(key, 'log_workout', day4)).exercises[0];
-  assert.deepEqual([logged.savedAs, logged.newExercise], ['Pendulum squat', undefined]);
+  const r = await tool(adminKey, 'add_exercise', machine);
+  assert.deepEqual([r.added, r.exercise.nameFr, r.exercise.repRange, r.exercise.stepKg, r.exercise.note, r.exercise.howTo], [true, 'Presse Zorglub', '8-12', 5, 'Pad on 3', ['Push.']]);
+  assert.equal((await tool(adminKey, 'add_exercise', machine)).added, false);
+
+  const seen = (await shared()).find((e) => e.nameEn === 'Zorglub press');
+  assert.deepEqual([seen.custom, seen.note], [false, undefined]);
+  const logged = (await tool(key, 'log_workout', { date: day(-4), exercises: [{ name: 'the zorg', sets: [{ weightKg: 60, reps: 10, count: 3 }] }] })).exercises[0];
+  assert.deepEqual([logged.savedAs, logged.newExercise], ['Zorglub press', undefined]);
+  assert.match((await tool(adminKey, 'remove_exercise', { exercise: 'zorglub press' })).error, /training log/);
+  assert.match((await tool(key, 'update_exercise', { exercise: 'zorglub press', name: 'Mine' })).error, /Only an admin/);
   await must('DELETE', `/api/workouts/${day(-4)}`, undefined, token);
 });
-await check('Claude does not add what the app has, asks about what is close, and can correct its own', async () => {
-  const known = await tool(key, 'add_exercise', { name: 'Presse à cuisses', muscle: 'quads', equipment: 'machine' });
-  assert.deepEqual([known.added, known.exercise.name], [false, 'Leg press']);
-  const close = { name: 'Seated leg curl machine', muscle: 'back', equipment: 'cable' };
-  const asked = await tool(key, 'add_exercise', close);
-  assert.deepEqual([asked.added, asked.exercise.name], [false, 'Seated leg curl']);
-  const added = await tool(key, 'add_exercise', { ...close, confirmedDifferent: true });
-  assert.ok(added.added && added.similar.includes('Seated leg curl'));
-  const corrected = await tool(key, 'update_exercise', { exercise: 'seated leg curl machine', name: 'Leg curl Technogym', muscle: 'hamstrings', equipment: 'machine' });
-  assert.deepEqual([corrected.name, corrected.muscle, corrected.equipment], ['Leg curl Technogym', 'Hamstrings', 'Machine']);
-  assert.match((await tool(key, 'update_exercise', { exercise: 'bench press', muscle: 'back' })).error, /Only an exercise you added/);
-  assert.match((await tool(key, 'add_exercise', { name: '???', muscle: 'back', equipment: 'cable' })).error, /Latin letters/);
+await check('a photo from an admin is seen by everybody, and by nobody without an account', async () => {
+  const { id } = (await shared()).find((e) => e.nameEn === 'Zorglub press');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const send = (body, as) => fetch(`${API}/api/exercises/${id}/picture`, { method: 'PUT', body, headers: { 'Content-Type': 'application/octet-stream', Authorization: `Bearer ${as}` } });
+  assert.equal((await send(png, token)).status, 403);
+  assert.equal((await send(Buffer.from('<svg/>'), admin)).status, 400);
+  assert.equal((await send(png, admin)).status, 200);
+  assert.ok((await shared()).find((e) => e.id === id).picture);
+  const got = await fetch(`${API}/api/exercises/${id}/picture`, { headers: { Authorization: `Bearer ${token}` } });
+  assert.deepEqual(Buffer.from(await got.arrayBuffer()), png);
+  assert.equal((await fetch(`${API}/api/exercises/${id}/picture`)).status, 401);
+  await must('DELETE', `/api/exercises/${id}/picture`, undefined, admin);
 });
+await check('Claude finds an exercise in the library, adds nothing twice, and can correct it', async () => {
+  const found = await tool(adminKey, 'search_library', { words: 'seated leg curl machine' });
+  assert.equal(found[0].name, 'lever seated leg curl');
+  assert.match(found[0].animation, /^https:\/\/github\.com\//);
+
+  const known = await tool(adminKey, 'add_exercise', { name: 'Presse à cuisses', muscle: 'quads', equipment: 'machine' });
+  assert.deepEqual([known.added, known.exercise.name], [false, 'Leg press']);
+  const close = { name: 'Seated leg curl machine', muscle: 'back', equipment: 'cable', libraryId: found[0].libraryId };
+  const asked = await tool(adminKey, 'add_exercise', close);
+  assert.deepEqual([asked.added, asked.exercise.name], [false, 'Seated leg curl']);
+  const added = await tool(adminKey, 'add_exercise', { ...close, confirmedDifferent: true });
+  assert.ok(added.added && added.similar.includes('Seated leg curl') && added.exercise.howTo.length > 2);
+  const corrected = await tool(adminKey, 'update_exercise', { exercise: 'seated leg curl machine', name: 'Leg curl Zorglub', muscle: 'hamstrings', equipment: 'machine' });
+  assert.deepEqual([corrected.name, corrected.muscle, corrected.equipment], ['Leg curl Zorglub', 'Hamstrings', 'Machine']);
+  assert.match((await tool(adminKey, 'update_exercise', { exercise: 'bench press', muscle: 'back' })).error, /Only an added exercise/);
+  assert.match((await tool(adminKey, 'add_exercise', { name: '???', muscle: 'back', equipment: 'cable' })).error, /Latin letters/);
+  assert.equal((await tool(adminKey, 'remove_exercise', { exercise: 'leg curl zorglub' })).removed, 'Leg curl Zorglub');
+});
+await clean();
 await check('errors come back as readable messages', async () => {
   assert.match((await tool(key, 'get_exercise', { exercise: 'xyzzy' })).error, /No exercise called/);
   assert.match((await tool(key, 'log_workout_text', { text: 'hello' , date: '2999-01-01' })).error, /future/);

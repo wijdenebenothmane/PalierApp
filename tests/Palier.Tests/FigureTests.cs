@@ -16,7 +16,7 @@ public class FigureTests
 
     public FigureTests()
     {
-        _figures = new(_db, _db, _db, _db);
+        _figures = new(_db, _db, _db, _db, new Admins(null));
         _db.Users.AddRange([_sam, _alex]);
     }
 

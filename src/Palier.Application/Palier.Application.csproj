@@ -3,6 +3,9 @@
     <ProjectReference Include="..\Palier.Domain\Palier.Domain.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Catalog\exercise-library.json.gz" LogicalName="exercise-library.json.gz" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="FluentValidation" Version="12.2.0" />
     <PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="12.2.0" />
   </ItemGroup>

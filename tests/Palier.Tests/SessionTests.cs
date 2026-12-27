@@ -13,7 +13,7 @@ public class SessionTests
     private readonly AccountService _accounts;
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public SessionTests() => _accounts = new(_db, _db, _db, _db, _db, _db);
+    public SessionTests() => _accounts = new(_db, _db, _db, _db, _db, _db, new Admins(null));
 
     private async Task<string> SignUp() =>
         (await _accounts.RegisterAsync(new("sam@example.com", "secret-1", "Sam", "en", null), Ct)).RefreshToken;

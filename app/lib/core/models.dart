@@ -54,7 +54,8 @@ class User {
         notificationsEnabled = j['notificationsEnabled'],
         notifyHour = j['notifyHour'],
         timeZone = j['timeZone'],
-        figure = j['figure'];
+        figure = j['figure'],
+        isAdmin = j['isAdmin'] ?? false;
 
   final String email, displayName, language, timeZone;
 
@@ -62,6 +63,9 @@ class User {
   final String? figure;
   final int reviewDays, weeklySessionsGoal, notifyHour;
   final bool notificationsEnabled;
+
+  /// May add exercises for everybody.
+  final bool isAdmin;
 }
 
 class ApiKey {
@@ -185,6 +189,8 @@ class Exercise {
         note = j['note'],
         muted = j['muted'],
         custom = j['custom'],
+        shared = j['shared'] ?? false,
+        picture = j['picture'],
         timesDone = j['timesDone'],
         lastDate = _dateOrNull(j['lastDate']);
 
@@ -198,7 +204,13 @@ class Exercise {
   final double stepKg;
   final List<String> aliases;
   final String? note;
-  final bool muted, custom;
+  final bool muted;
+
+  /// Custom: only this person has it. Shared: an admin added it for everybody.
+  final bool custom, shared;
+
+  /// Changes with the photo an admin gave it. Null without one.
+  final String? picture;
   final DateTime? lastDate;
 }
 
@@ -338,13 +350,24 @@ class ExerciseDetail {
         progression = j['progression'] == null ? null : Progression.fromJson(j['progression']),
         sessions = _list(j['sessions'], SessionPoint.fromJson),
         steps = _list(j['steps'], WeightStep.fromJson),
-        records = _list(j['records'], PersonalRecord.fromJson);
+        records = _list(j['records'], PersonalRecord.fromJson),
+        howTo = List<String>.from(j['howTo'] ?? const []),
+        animationUrl = j['animationUrl'],
+        pictureCredit = j['pictureCredit'],
+        picturePage = j['picturePage'];
 
   final Exercise exercise;
   final Progression? progression;
   final List<SessionPoint> sessions;
   final List<WeightStep> steps;
   final List<PersonalRecord> records;
+
+  /// Instructions of an added exercise. The catalogue's have the 3D guide.
+  final List<String> howTo;
+  final String? animationUrl;
+
+  /// Who made the photo, and the page it is from. Null when an admin took it.
+  final String? pictureCredit, picturePage;
 }
 
 typedef Week = ({DateTime start, int sessions, int sets, double volumeKg});

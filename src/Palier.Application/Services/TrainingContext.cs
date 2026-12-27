@@ -79,7 +79,8 @@ public sealed class TrainingContext
         return new(e.Id, e.Slug, e.Name(Current), e.NameEn, e.NameFr, e.Muscle, e.SecondaryMuscles, e.Equipment,
             rules.RepMin, rules.RepMax, rules.StepKg, rules.ReviewDays,
             s?.Aliases ?? [], s?.Note, s?.Muted ?? false, s?.SnoozedUntil > Today ? s.SnoozedUntil : null,
-            e.OwnerId is not null, sessions.Count, sessions.Count > 0 ? sessions[^1].Date : null);
+            e.OwnerId is not null, sessions.Count, sessions.Count > 0 ? sessions[^1].Date : null,
+            e.IsShared, e.PictureVersion);
     }
 
     /// <summary>Warm-ups never count towards progress.</summary>

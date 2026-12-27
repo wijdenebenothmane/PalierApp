@@ -183,5 +183,31 @@ class TrainingStore extends ChangeNotifier {
     await refresh();
   }
 
+  /// Takes back an added exercise. The server refuses once somebody has logged it.
+  Future<void> removeExercise(String id) async {
+    await api.delete('/api/exercises/$id');
+    await refresh();
+  }
+
+  /// The small PNG of [smallPhoto], or null for none.
+  Future<void> setPhoto(String id, Uint8List? png) async {
+    png == null ? await api.delete('/api/exercises/$id/picture') : await api.put('/api/exercises/$id/picture', png);
+    await refresh();
+  }
+
+  final _photos = <String, Future<Uint8List>>{};
+
+  /// The photo of an exercise, fetched once. [version] is [Exercise.picture].
+  Future<Uint8List> photo(String id, String version) => _photos['$id $version'] ??= _fetchPhoto(id, version);
+
+  Future<Uint8List> _fetchPhoto(String id, String version) async {
+    try {
+      return await api.get('/api/exercises/$id/picture?v=$version') as Uint8List;
+    } catch (_) {
+      _photos.remove('$id $version'); // the next look tries again
+      rethrow;
+    }
+  }
+
   Progression? progressionOf(String exerciseId) => board?.exercises.where((p) => p.exerciseId == exerciseId).firstOrNull;
 }

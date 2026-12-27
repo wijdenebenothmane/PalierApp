@@ -9,7 +9,7 @@ using static Palier.Application.Localization.Lang;
 namespace Palier.Application.Services;
 
 /// <summary>The 3D figure an account brought for the guide. It follows its owner to every device, and nobody else ever gets it.</summary>
-public sealed class FigureService(IUserRepository users, IFigureRepository figures, IUnitOfWork unitOfWork, TimeProvider clock)
+public sealed class FigureService(IUserRepository users, IFigureRepository figures, IUnitOfWork unitOfWork, TimeProvider clock, Admins admins)
 {
     /// <summary>The app refuses larger ones too (actor.dart).</summary>
     public const int MaxBytes = 5 << 20;
@@ -28,7 +28,7 @@ public sealed class FigureService(IUserRepository users, IFigureRepository figur
         figure.UpdatedAt = clock.GetUtcNow().UtcDateTime;
         user.FigureVersion = Convert.ToHexStringLower(SHA256.HashData(file))[..16];
         await unitOfWork.SaveChangesAsync(ct);
-        return AccountService.ToDto(user);
+        return AccountService.ToDto(user, admins);
     }
 
     public async Task<UserDto> DropAsync(Guid userId, CancellationToken ct)
@@ -37,7 +37,7 @@ public sealed class FigureService(IUserRepository users, IFigureRepository figur
         if (await figures.GetAsync(userId, ct) is { } figure) figures.Remove(figure);
         user.FigureVersion = null;
         await unitOfWork.SaveChangesAsync(ct);
-        return AccountService.ToDto(user);
+        return AccountService.ToDto(user, admins);
     }
 
     /// <summary>The app has looked at every part of the file. Here only its beginning is checked, so that this is no store for anything else.</summary>

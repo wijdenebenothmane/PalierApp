@@ -74,7 +74,9 @@ class _ExercisesPageState extends State<ExercisesPage> {
         if (all != null && found.isEmpty)
           EmptyNote(
             title: t('No exercise matches', 'Aucun exercice trouvé'),
-            text: t('Ask Claude to add it, or log it under any name and it will be added.', "Demandez à Claude de l'ajouter, ou notez-le sous le nom de votre choix : il sera ajouté."),
+            text: store.auth.user?.isAdmin ?? false
+                ? t('Ask Claude to add it for everybody, or log it under any name and only you will have it.', "Demandez à Claude de l'ajouter pour tout le monde, ou notez-le sous le nom de votre choix : vous seul l'aurez.")
+                : t('Log it under any name and it will be added, for you only.', 'Notez-le sous le nom de votre choix : il sera ajouté, pour vous seul.'),
           ),
       ],
     );

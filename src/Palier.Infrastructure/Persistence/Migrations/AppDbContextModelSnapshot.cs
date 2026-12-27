@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224173043_OwnFigures";
+    public override string LastMigrationId => "20261227204207_PhotoCredits";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -110,6 +110,21 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(20)")
                     .HasColumnName("equipment");
 
+                b.PrimitiveCollection<string[]>("HowToEn")
+                    .IsRequired()
+                    .HasColumnType("text[]")
+                    .HasColumnName("how_to_en");
+
+                b.PrimitiveCollection<string[]>("HowToFr")
+                    .IsRequired()
+                    .HasColumnType("text[]")
+                    .HasColumnName("how_to_fr");
+
+                b.Property<string>("LibraryId")
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("library_id");
+
                 b.Property<string>("Muscle")
                     .IsRequired()
                     .HasMaxLength(20)
@@ -131,6 +146,21 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("OwnerId")
                     .HasColumnType("uuid")
                     .HasColumnName("owner_id");
+
+                b.Property<string>("PictureCredit")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("picture_credit");
+
+                b.Property<string>("PicturePage")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("picture_page");
+
+                b.Property<string>("PictureVersion")
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)")
+                    .HasColumnName("picture_version");
 
                 b.Property<int>("RepMax")
                     .HasColumnType("integer")
@@ -170,6 +200,39 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("ix_exercises_slug");
 
                 b.ToTable("exercises", "palier");
+            });
+
+        modelBuilder.Entity("Palier.Domain.Entities.ExercisePicture", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<Guid>("ExerciseId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("exercise_id");
+
+                b.Property<byte[]>("File")
+                    .IsRequired()
+                    .HasColumnType("bytea")
+                    .HasColumnName("file");
+
+                b.Property<DateTime?>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.HasKey("Id")
+                    .HasName("pk_exercise_pictures");
+
+                b.HasIndex("ExerciseId")
+                    .IsUnique()
+                    .HasDatabaseName("ix_exercise_pictures_exercise_id");
+
+                b.ToTable("exercise_pictures", "palier");
             });
 
         modelBuilder.Entity("Palier.Domain.Entities.Figure", b =>
@@ -622,6 +685,18 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasConstraintName("fk_exercises_users_owner_id");
 
                 b.Navigation("Owner");
+            });
+
+        modelBuilder.Entity("Palier.Domain.Entities.ExercisePicture", b =>
+            {
+                b.HasOne("Palier.Domain.Entities.Exercise", "Exercise")
+                    .WithMany()
+                    .HasForeignKey("ExerciseId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_exercise_pictures_exercises_exercise_id");
+
+                b.Navigation("Exercise");
             });
 
         modelBuilder.Entity("Palier.Domain.Entities.Figure", b =>
