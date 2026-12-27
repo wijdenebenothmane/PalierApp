@@ -7,7 +7,25 @@ on:
   workflow_dispatch:
 
 jobs:
+  # A commit that passed on its branch is not tested again on main. One pushed straight to main is.
+  known:
+    runs-on: ubuntu-latest
+    outputs:
+      passed: ${{ steps.look.outputs.passed }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: look
+        if: github.ref == 'refs/heads/main'
+        run: |
+          tag=$(git ls-remote origin refs/tags/checked | cut -f1)
+          if [ "$tag" = "$GITHUB_SHA" ]; then
+            echo "passed=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::This commit already passed on its branch."
+          fi
+
   api:
+    needs: known
+    if: needs.known.outputs.passed != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,6 +36,8 @@ jobs:
       - run: dotnet test --no-build --project tests/Palier.Tests/Palier.Tests.csproj
 
   app:
+    needs: known
+    if: needs.known.outputs.passed != 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -60,8 +80,11 @@ jobs:
   # Publishes the Android app under Releases, always at the same address, once the tests have passed.
   # Repository secrets: PALIER_URL, ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD. Without them it does nothing.
   android:
-    needs: [api, app]
-    if: github.ref == 'refs/heads/main'
+    needs: [known, api, app]
+    # The tests either passed just now, or were skipped because this very commit had passed before.
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && needs.known.result == 'success' &&
+      (needs.known.outputs.passed == 'true' || (needs.api.result == 'success' && needs.app.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -93,6 +116,12 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+          # Keeps Gradle and the Android libraries for the next build.
+          cache: gradle
+          cache-dependency-path: |
+            app/android/**/*.gradle*
+            app/android/**/gradle-wrapper.properties
+            app/pubspec.lock
       - if: steps.check.outputs.build
         uses: subosito/flutter-action@v2
         with:
