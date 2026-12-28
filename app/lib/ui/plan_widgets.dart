@@ -101,7 +101,7 @@ class SessionDot extends StatelessWidget {
   }
 }
 
-/// The session of a day on a rubber tile, with the way in.
+/// The session of a day on a snowy tile, with the way in.
 class SessionTile extends StatelessWidget {
   const SessionTile({super.key, required this.day});
 
@@ -111,6 +111,7 @@ class SessionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final started = day.setsDone > 0, done = day.status == SessionStatus.done;
     return RubberTile(
+      snow: true,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(day.name, style: Type.title.copyWith(color: Palette.onRubber)),
         const SizedBox(height: 8),
