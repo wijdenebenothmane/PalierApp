@@ -132,11 +132,11 @@ class MovePicture extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Performer.instance,
         builder: (context, _) => Image.asset(
-          asset(slug, anime: Performer.instance.anime),
+          asset(slug, Performer.instance.cast),
           fit: BoxFit.cover, gaplessPlayback: true, filterQuality: FilterQuality.medium,
           errorBuilder: (_, _, _) => const SizedBox(),
         ),
       );
 
-  static String asset(String slug, {required bool anime}) => 'assets/moves/${anime ? 'anime/' : ''}$slug.webp';
+  static String asset(String slug, Cast cast) => 'assets/moves/${cast.folder}$slug.webp';
 }

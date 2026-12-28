@@ -8,6 +8,7 @@ import '../core/models.dart';
 import '../core/plan.dart';
 import '../core/store.dart';
 import '../moves/moves.dart';
+import '../ui/cast_picker.dart';
 import '../ui/load_visual.dart';
 import '../ui/move_picture.dart';
 import '../ui/on_screen.dart';
@@ -420,6 +421,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
             Stepper2(value: _a.bodyWeightKg, step: 1, min: 30, max: 300, unit: 'kg', label: t('Body weight', 'Poids du corps'), onChanged: (v) => setState(() => _a.bodyWeightKg = v)),
           ]),
         ),
+        const SizedBox(height: 22),
+        Text(t('Who shows you the exercises?', 'Qui vous montre les exercices ?'), style: Type.heading),
+        const SizedBox(height: 6),
+        const CastPicker(),
         const SizedBox(height: 22),
         Text(t('Your level', 'Votre niveau'), style: Type.heading),
         const SizedBox(height: 10),

@@ -17,11 +17,13 @@ import '../moves/figure.dart';
 import '../moves/lens.dart';
 import '../moves/move.dart';
 import '../moves/moves.dart';
+import '../moves/pose.dart';
 import '../moves/props.dart';
 import '../moves/space.dart';
 import '../moves/stage.dart';
 import '../moves/studio.dart' deferred as studio;
 import '../moves/theatre.dart';
+import '../ui/cast_picker.dart';
 import '../ui/move_picture.dart';
 import '../ui/load_visual.dart';
 import '../ui/on_screen.dart';
@@ -153,12 +155,12 @@ class _Film extends ChangeNotifier {
     _turnTo = (_turnTo ?? yaw) + 90;
   }
 
-  /// Everything to draw now: between two versions while one turns into the other.
-  (Shot, Figure) now(List<double>? plates) {
+  /// Everything to draw now, for somebody of this [build]: between two versions while one turns into the other.
+  (Shot, Figure) now(List<double>? plates, [Build build = usualBuild]) {
     (Shot, Figure) version(Mistake? m) {
       final at = position * move.cycle(m?.flaw), flaw = m?.flaw, effort = move.effort(at, flaw);
       final shot = move.shot(Take(move.progress(at, flaw), flaw: flaw, plates: plates));
-      return (shot, Figure(shot.pose, breath: move.breath(at, flaw), effort: {for (final r in move.helps) r: effort * 0.6, for (final r in move.works) r: effort}));
+      return (shot, Figure(shot.pose, breath: move.breath(at, flaw), effort: {for (final r in move.helps) r: effort * 0.6, for (final r in move.works) r: effort}, build: build));
     }
 
     final to = version(mistake);
@@ -257,14 +259,14 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
       return await studio.openStudio(actor);
     } catch (e) {
       if (actor == Actor.usual) rethrow;
-      debugPrint('No anime mode: $e');
+      debugPrint('The one chosen cannot come: $e');
       if (actor is OwnFigure && e is OwnFigureGone) {
         await Performer.instance.recover(actor);
         return _cast();
       }
       // The usual figure is better than none.
       _actor = Actor.usual;
-      unawaited(Performer.instance.set(anime: false));
+      Performer.instance.standIn();
       return studio.openStudio(_actor);
     }
   }
@@ -277,7 +279,7 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
     try {
       next = await _cast();
       final move = _move;
-      final (shot, figure) = _film.now(_plates);
+      final (shot, figure) = _film.now(_plates, next.build);
       await next.prepare(shot, figure, _lens(const Size(400, 400), next), move.glow);
       if (!mounted || _theatre == null || move != _move) return next.dispose();
       _finishLeaving();
@@ -322,7 +324,7 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
 
   Future<void> _prepare() async {
     final move = _move;
-    final (shot, figure) = _film.now(_plates);
+    final (shot, figure) = _film.now(_plates, _theatre?.build ?? usualBuild);
     await _theatre?.prepare(shot, figure, _lens(const Size(400, 400), _theatre), move.glow);
     if (mounted && _theatre != null && move == _move) setState(() => _prepared = true);
   }
@@ -404,7 +406,7 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
         child: ColoredBox(
           color: Palette.rubber,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            LayoutBuilder(builder: (context, box) => SizedBox(height: min(box.maxWidth * 0.98, 430), child: Stack(fit: StackFit.expand, children: [_scene(plates), if (_theatre != null) Positioned(top: 8, right: 8, child: _animeButton())]))),
+            LayoutBuilder(builder: (context, box) => SizedBox(height: min(box.maxWidth * 0.98, 430), child: Stack(fit: StackFit.expand, children: [_scene(plates), if (_theatre != null) Positioned(top: 8, right: 8, child: _faces())]))),
             _controls(),
             Padding(padding: const EdgeInsets.fromLTRB(12, 4, 12, 12), child: _versions()),
           ]),
@@ -472,34 +474,10 @@ class _FormGuideState extends State<FormGuide> with SingleTickerProviderStateMix
         ),
       ]);
 
-  Widget _animeButton() => ListenableBuilder(
-        listenable: Performer.instance,
-        builder: (context, _) {
-          final on = Performer.instance.anime;
-          return Semantics(
-            button: true, toggled: on,
-            label: t('Anime mode', 'Mode anime'),
-            excludeSemantics: true,
-            onTap: () => Performer.instance.set(anime: !on),
-            child: Material(
-              color: on ? const Color(0xFF7C4DF0) : const Color(0xCC2B343A),
-              borderRadius: BorderRadius.circular(22),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(22),
-                onTap: () => Performer.instance.set(anime: !on),
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: 44),
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    if (_changing) const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) else const Icon(Icons.bolt, size: 18, color: Colors.white),
-                    const SizedBox(width: 6),
-                    Text('Anime', style: Type.smallStrong.copyWith(color: Colors.white)),
-                  ]),
-                ),
-              ),
-            ),
-          );
-        },
+  /// Who shows it, in the corner of the scene.
+  Widget _faces() => DecoratedBox(
+        decoration: BoxDecoration(color: const Color(0xB31C2125), borderRadius: BorderRadius.circular(24)),
+        child: Material(type: MaterialType.transparency, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: CastPicker(labels: false, busy: _changing))),
       );
 
   Offset _held = Offset.zero;
@@ -675,7 +653,7 @@ class _ScenePainter extends CustomPainter {
     );
 
     final move = film.move, flaw = film.mistake?.flaw;
-    final (shot, figure) = film.now(plates);
+    final (shot, figure) = film.now(plates, theatre?.build ?? usualBuild);
     final lens = aim(size, theatre), camera = lens.camera;
     if (theatre case final theatre?) {
       theatre.paint(canvas, lens, ratio.clamp(1.6, 2.5), shot, figure, effort: move.effort(film.seconds, flaw));

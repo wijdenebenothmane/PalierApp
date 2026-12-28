@@ -1,13 +1,19 @@
-"""Step 2. Fits the model to the skeleton of the app and spreads the skin over all its joints. Writes work/fit.npz."""
+"""Step 2. Fits the model to the skeleton of the app and spreads the skin over all its joints. Writes work/fit.npz.
+With "man" or "woman" behind it, does the same for work/man_model.npz or work/woman_model.npz (people_head.py)."""
+import sys
+
 import numpy as np
 
-from skin import FINGERS, WORK, Poses, across, along, deform, finger_frames, hand_shape, matrix, turn, unit
+from skin import FINGERS, WORK, across, along, deform, finger_frames, hand_shape, matrix, poses_of, turn, unit
 
 SIZE = 1.09  # from the model to a man of 1.80 m
 HAND = 1.02
+WHO = next((a for a in sys.argv[1:] if a in ("man", "woman")), "")
+BEFORE = WHO and WHO + "_"
+HEAD, NECK = {"man": (0.97, 1.02), "woman": (0.955, 0.97)}.get(WHO, (SIZE, SIZE))  # drawn people have smaller heads
 
-poses = Poses()
-d = np.load(WORK / "model.npz")
+poses = poses_of(WHO)
+d = dict(np.load(WORK / f"{BEFORE}model.npz"))
 names = list(d["names"])
 co = turn(d["co"])
 heads, tails = turn(d["heads"]), turn(d["tails"])
@@ -18,8 +24,13 @@ rest = poses.rest
 # ── The left half, exactly symmetric about the middle ──
 faces = [d["corner"][s:s + t] for s, t in zip(d["start"], d["total"])]
 uvs = [d["uv"][s:s + t] for s, t in zip(d["start"], d["total"])]
-middle = np.abs(co[:, 0]) < 3e-3
 keep = [i for i, f in enumerate(faces) if co[f, 0].mean() > 0]
+middle = np.abs(co[:, 0]) < 3e-3
+if WHO:
+    middle = np.zeros((2, len(co)), bool)
+    for f in faces:
+        middle[int(co[f, 0].mean() > 0), f] = True
+    middle = middle.all(0)
 used = np.zeros(len(co), bool)
 for i in keep:
     used[faces[i]] = True
@@ -46,6 +57,17 @@ frames = {
     "neck": (matrix(np.eye(3), (0, 1.385, -0.008)), (SIZE, SIZE, SIZE)),
     "head": (matrix(np.eye(3), (0, 1.490, 0.016)), (SIZE, SIZE, SIZE)),
 }
+if WHO:
+    # The same from her or his own joints: every length ends up as in the app.
+    at = {n: bones[n][0][1] for n in ("abdomen", "chest", "neck", "head", "upper.L", "thigh.L")}
+    low, mid, high = 0.100 / (at["abdomen"] - at["thigh.L"]), 0.150 / (at["chest"] - at["abdomen"]), 0.205 / (at["upper.L"] - at["chest"])
+    frames = {
+        "pelvis": (matrix(np.eye(3), (0, at["thigh.L"], 0)), (SIZE, low, SIZE)),
+        "abdomen": (matrix(np.eye(3), (0, at["abdomen"], 0)), (SIZE, mid, SIZE)),
+        "chest": (matrix(np.eye(3), (0, at["chest"], 0)), (SIZE, high, SIZE)),
+        "neck": (matrix(np.eye(3), (0, at["neck"], -0.008)), (NECK, SIZE, NECK)),
+        "head": (matrix(np.eye(3), (0, at["head"], 0.016)), (HEAD, HEAD, HEAD)),
+    }
 
 
 def model_side():
@@ -59,7 +81,8 @@ def model_side():
     y = -unit(palm)
     x = across(thumb, y)
     inner = bones["clavicle.L"][0]
-    yield "clavicle", matrix(along(s - inner, [0, 0, 1]), inner), (SIZE,) * 3
+    long = np.linalg.norm(rest[J["upper.L"]][:3, 3] - rest[J["clavicle.L"]][:3, 3]) / np.linalg.norm(s - inner) if WHO == "woman" else SIZE
+    yield "clavicle", matrix(along(s - inner, [0, 0, 1]), inner), (SIZE, long, SIZE)
     yield "upper", matrix(along(s - e, pole), s), (SIZE * 1.03, 0.29 / np.linalg.norm(s - e), SIZE * 1.03)
     yield "fore", matrix(along(e - h, pole), e), (SIZE * 1.02, 0.26 / np.linalg.norm(e - h), SIZE * 1.02)
     yield "hand", matrix(np.stack([x, y, np.cross(x, y)], 1), h), (HAND,) * 3
@@ -172,6 +195,6 @@ local = finger_frames({n[:-2]: bones[n] for n in names if n[-2:] == ".L"}, in_ha
 lengths = [np.linalg.norm(in_hand(bones[n + ".L"][1]) - in_hand(bones[n + ".L"][0])) for n in FINGERS]
 closed, opened = hand_shape(local, lengths, True), hand_shape(local, lengths, False)
 
-np.savez(WORK / "fit.npz", co=fitted, sculpt=p, bone_weights=w, bone_moves=move, corner=np.concatenate(faces), total=np.array([len(f) for f in faces]), uv=np.concatenate(uvs), middle=middle,
+np.savez(WORK / f"{BEFORE}fit.npz", co=fitted, sculpt=p, bone_weights=w, bone_moves=move, corner=np.concatenate(faces), total=np.array([len(f) for f in faces]), uv=np.concatenate(uvs), middle=middle,
          used=np.flatnonzero(used), weights=new / new.sum(1, keepdims=True), columns=np.array(list(column)), fingers=local, closed=closed, opened=opened)
 print("height", fitted[:, 1].max().round(3), "lowest", fitted[:, 1].min().round(3), "joints", len(column), "widest hand", fitted[:, 0].max().round(3))

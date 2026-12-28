@@ -22,13 +22,13 @@ void checkFigure(Actor actor, {double? height, required int kilobytes, bool even
   late final List<V3> rest;
   setUpAll(() async {
     file = await actor.file('figure.bin');
-    mesh = FigureMesh.parse(ByteData.sublistView(file));
+    mesh = FigureMesh.parse(ByteData.sublistView(file), build: actor.build);
     rest = [for (var o = 0; o < mesh.vertices.length; o += FigureMesh.stride) V3(mesh.vertices[o], mesh.vertices[o + 1], mesh.vertices[o + 2])];
   });
 
   test('the figure file is whole and small', () {
     expect(file.length, lessThan(kilobytes * 1024));
-    expect(mesh.points, inInclusiveRange(15000, 30000));
+    expect(mesh.points, inInclusiveRange(15000, 46000));
     expect(mesh.triangles.reduce(max), lessThan(mesh.points));
     final v = mesh.vertices;
     for (var o = 0; o < v.length; o += FigureMesh.stride) {
@@ -45,7 +45,7 @@ void checkFigure(Actor actor, {double? height, required int kilobytes, bool even
 
   test('at rest the skin is where it was sculpted', () {
     // Open hands differ from the sculpted ones: leave them out.
-    final now = mesh.skin(Figure.rest);
+    final now = mesh.skin(Figure.standing(actor.build));
     for (var i = 0; i < rest.length; i++) {
       final j = mesh.vertices[i * FigureMesh.stride + 18].toInt();
       if ((j - Middle.values.length) % (Side.values.length + fingerJoints) >= Side.values.length || j < Middle.values.length) continue;
@@ -61,7 +61,7 @@ void checkFigure(Actor actor, {double? height, required int kilobytes, bool even
     for (final m in moves.values) {
       for (final (flaw, times) in [(null, const [0.0, 0.5, 1.0]), for (final w in m.wrong) (w.flaw, const [1.0])]) {
         for (final time in times) {
-          final pose = m.shot(Take(time, flaw: flaw)).pose, p = mesh.skin(Figure(pose, breath: 1, effort: {for (final r in m.works) r: 1})), at = '${m.slug} ${flaw?.name ?? ''} at $time';
+          final pose = m.shot(Take(time, flaw: flaw)).pose, p = mesh.skin(Figure(pose, breath: 1, effort: {for (final r in m.works) r: 1}, build: actor.build)), at = '${m.slug} ${flaw?.name ?? ''} at $time';
           if (p.any((q) => !q.length.isFinite)) problems['$at: lost'] = '';
           final lowest = p.map((q) => q.y).reduce(min);
           if (lowest < -sinks) problems.putIfAbsent('${m.slug} ${flaw?.name ?? ''}: through the floor', () => '${(lowest * 100).toStringAsFixed(1)} cm at $time');
@@ -83,13 +83,13 @@ void checkFigure(Actor actor, {double? height, required int kilobytes, bool even
     // Close-ups show what matters only.
     for (final m in moves.values.where((m) => m.zoom == 1)) {
       final room = actor.room ?? mesh.room(m);
-      // The small pictures only show our own two.
+      // The small pictures only show our own.
       for (final (size, wide) in [if (actor.room != null) (const Size(200, 200), false), (const Size(390, 330), true)]) {
         final lens = Lens(m.camera(aspect: size.width / size.height, wide: wide, room: room), size);
         var worst = 0.0;
         for (final flaw in [null, if (wide) for (final w in m.wrong) w.flaw]) {
           for (final time in const [0.0, 0.5, 1.0]) {
-            for (final p in mesh.skin(Figure(m.shot(Take(time, flaw: flaw)).pose))) {
+            for (final p in mesh.skin(Figure(m.shot(Take(time, flaw: flaw)).pose, build: actor.build))) {
               final at = lens.project(p);
               worst = [worst, -at.dx, -at.dy, at.dx - size.width, at.dy - size.height].reduce(max);
             }

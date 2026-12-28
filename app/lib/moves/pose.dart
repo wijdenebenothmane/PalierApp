@@ -7,6 +7,11 @@ const upperArmLength = 0.29, forearmLength = 0.26, gripLength = 0.075, thighLeng
 const hipWidth = 0.095, shoulderWidth = 0.197;
 
 /// Where a hand is and which way the elbow points.
+/// What differs from one figure to the next: from the middle to each shoulder joint, and how much further than usual the clothes stand out
+/// in front of the legs, in metres.
+typedef Build = ({double shoulders, double front});
+const Build usualBuild = (shoulders: shoulderWidth, front: 0);
+
 class Arm {
   const Arm(this.grip, {this.elbow = const V3(0, 0, -1), this.thumb = const V3(-1, 0, 0), this.hand, this.open = false});
 
@@ -38,12 +43,24 @@ class Leg {
   /// How far the toes bend back, on the ball of the foot.
   final double bend;
 
+  Leg moved(V3 by) => Leg(ankle + by, knee: knee, toes: toes, sole: sole, follow: follow, bend: bend);
   Leg get mirrored => Leg(ankle.mirrored, knee: knee.mirrored, toes: toes.mirrored, sole: sole.mirrored, follow: follow, bend: bend);
 }
 
 /// The whole body at one instant. Angles in degrees.
 class Pose {
-  Pose({required this.hip, this.lean = 0, this.turn = 0, this.tilt = 0, this.round = 0, this.neck = 0, this.shrug = 0, this.reach = 0});
+  Pose({required this.hip, this.lean = 0, this.turn = 0, this.tilt = 0, this.round = 0, this.neck = 0, this.shrug = 0, this.reach = 0, this.build = usualBuild});
+
+  /// The same for somebody of another [build]: the hands stay where they are, on the bar, and the feet on the floor, a little further back in wide clothes.
+  Pose built(Build build) {
+    final back = V3(0, 0, close ? -build.front : 0);
+    return Pose(hip: hip + back, lean: lean, turn: turn, tilt: tilt, round: round, neck: neck, shrug: shrug, reach: reach, build: build)
+      ..close = close
+      ..leftArm = leftArm
+      ..rightArm = rightArm
+      ..leftLeg = leftLeg.moved(back)
+      ..rightLeg = rightLeg.moved(back);
+  }
 
   /// Middle of the hips.
   final V3 hip;
@@ -59,6 +76,11 @@ class Pose {
 
   /// Shoulders up, and forward, in metres.
   final double shrug, reach;
+
+  final Build build;
+
+  /// The hands hold a bar right in front of the legs.
+  bool close = false;
 
   late Arm leftArm, rightArm;
   late Leg leftLeg, rightLeg;
@@ -79,7 +101,7 @@ class Pose {
   late final head = Frame(chest.r * M3.pitch(rad(neck)), chest(V3(0, 0.26 + shrug * 0.15, -0.005)));
 
   /// [side] is 1 for left, -1 for right.
-  V3 shoulder(int side) => chest(V3(side * (shoulderWidth - shrug.abs() * 0.12), 0.205 + shrug, -0.006 + reach));
+  V3 shoulder(int side) => chest(V3(side * (build.shoulders - shrug.abs() * 0.12), 0.205 + shrug, -0.006 + reach));
   V3 hipJoint(int side) => pelvis(V3(side * hipWidth, 0, 0));
 
   /// A point given from the middle of the shoulders, in the directions of the chest.
@@ -91,7 +113,10 @@ class Pose {
   ({Frame upper, Frame fore, Frame hand, V3 elbow, bool open, bool bent}) _arm(int side, Arm a) {
     final from = shoulder(side);
     final wrist = a.hand == null ? a.grip : a.grip - a.hand!.unit * gripLength;
-    final (joint, bend, end) = _reach(from, wrist, upperArmLength, a.hand == null ? forearmLength + gripLength : forearmLength, a.elbow);
+    final lower = a.hand == null ? forearmLength + gripLength : forearmLength;
+    // The movements measure straight arms from the usual shoulders. From others the bar is a little further away: the arms get that much longer.
+    final longer = build == usualBuild ? 1.0 : ((wrist - from).length / (upperArmLength + lower - 0.0015)).clamp(1.0, 1.08);
+    final (joint, bend, end) = _reach(from, wrist, upperArmLength * longer, lower * longer, a.elbow);
     final upper = Frame(M3.along(from - joint, -bend), from);
     final along = (joint - end).unit;
     // The hand turns around the forearm so that the thumb lies along the handle.
@@ -99,7 +124,7 @@ class Pose {
     final fore = Frame(M3(thumb, along, thumb.cross(along)), joint);
     final Frame hand;
     if (a.hand == null) {
-      hand = Frame(fore.r, joint - along * forearmLength);
+      hand = Frame(fore.r, end + along * gripLength);
     } else {
       final y = -a.hand!.unit, x = (a.thumb * side.toDouble()).across(y);
       hand = Frame(M3(x, y, x.cross(y)), end);

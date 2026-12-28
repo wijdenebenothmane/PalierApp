@@ -285,7 +285,7 @@ final backMoves = <Move>[
       final a = part(k.t, 0, 0.62), b = part(k.t, 0.25, 1);
       // A rounded back brings the shoulders down: the plates stay on the floor because the trunk is held higher.
       final low = 1 - (b * 0.8 + a * 0.2), round = k.by(Flaw.roundBack, low);
-      final p = standing(k, hip: lerp(0.585, 0.945, a * 0.55 + b * 0.45) + 0.07 * round, z: lerp(-0.345, 0, b * 0.75 + a * 0.25), lean: 56 * low - 20 * round, neck: lerp(-26, 0, b))..legs = foot(0.12, 0, kneeOut: 0.12, k: k);
+      final p = standing(k, hip: lerp(0.585, 0.945, a * 0.72 + b * 0.28) + 0.07 * round, z: lerp(-0.345, 0, b), lean: 56 * low - 20 * round, neck: lerp(-26, 0, b))..legs = foot(0.12, 0, kneeOut: 0.12, k: k)..close = true;
       p.arms = Arm(hang(p, 0.265, lerp(0.085, 0.115, k.t) + k.by(Flaw.drift, 0.20 * (1 - k.t) + 0.06)), elbow: const V3(0.3, 0, -1), thumb: over);
       return Shot(p, Gear()..bar(p, k));
     },

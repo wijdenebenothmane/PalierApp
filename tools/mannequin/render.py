@@ -45,6 +45,15 @@ lights = [light("key", 74, 1.6, (1, 0.97, 0.93), (-1.6, -2.4, 2.6)), light("fill
           light("rim", 120, 1.2, (0.72, 0.84, 1), (1.7, 2.3, 2.0)), light("rim2", 60, 1.2, (0.9, 0.95, 1), (-2.2, 1.9, 1.2)), light("top", 22, 2.0, (1, 1, 1), (0, 0, 3.4))]
 
 
+# "soft" as the last word: the even light of the drawings of the man and the woman.
+if args[-1] == "soft":
+    for o in lights:
+        bpy.data.objects.remove(o)
+    sky.inputs[0].default_value, sky.inputs[1].default_value = (0.95, 0.97, 1.0, 1), 0.62
+    lights = [light("key", 62, 3.0, (1, 0.98, 0.95), (-0.7, -3.0, 2.4)), light("fill", 16, 3.0, (0.95, 0.97, 1), (2.6, -2.0, 0.8)), light("rim", 26, 1.6, (0.9, 0.95, 1), (1.7, 2.3, 2.2)), light("rim2", 20, 1.6, (0.9, 0.95, 1), (-2.2, 1.9, 1.6))]
+    scene.render.film_transparent = True
+
+
 def picture(name, rgb, data):
     s = rgb.shape[0]
     im = bpy.data.images.new(name, s, s, float_buffer=True, is_data=True)
@@ -73,7 +82,7 @@ def material(colour, relief, rough):
 
 nx, ny = d["nx"], d["ny"]
 relief = picture("relief", np.stack([nx, ny, np.sqrt(np.maximum(0, 1 - nx ** 2 - ny ** 2))], -1) * 0.5 + 0.5, True)
-rough = picture("rough", np.repeat(np.array([0.52, 0.82, 0.70, 0.60, 0.9])[d["kind"].astype(int)][..., None], 3, -1), True)
+rough = picture("rough", np.repeat(np.array([0.52, 0.82, 0.70, 0.60, 0.9, 1.0, 0.3])[d["kind"].astype(int)][..., None], 3, -1), True)
 steel = {}
 
 
@@ -131,7 +140,7 @@ for i in range(int(d["n"])):
     cam.rotation_euler, cam.location, cam.data.ortho_scale = e, centre + e.to_matrix() @ Vector((0, 0, 6)), reach * 2
     turn = Euler((0, 0, math.radians(yaw)))
     for l in lights:
-        k = max(0.8, float(d[f"{i}_cam"][5]) if len(args) < 5 else 1.0)
+        k = max(0.8, float(d[f"{i}_cam"][5]) if len(args) < 5 or args[4] == "soft" else 1.0)
         l.location = centre + turn.to_matrix() @ (Vector(l["place"]) * k)
         l.rotation_euler = (centre - l.location).to_track_quat("-Z", "Y").to_euler()
     scene.render.filepath = f"{args[1]}.{i}.png"

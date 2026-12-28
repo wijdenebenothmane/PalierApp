@@ -6,22 +6,40 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../moves/actor.dart';
 import 'auth.dart';
 
-/// Who shows the movements: the usual figure or, in anime mode, Azren, a fighter of our own, or a figure the user brought.
+/// Who can show the movements.
+enum Cast {
+  man('man/', ('Man', 'Homme')),
+  woman('woman/', ('Woman', 'Femme')),
+
+  /// The grey figure, on which the muscles show best.
+  anatomy('', ('Anatomy', 'Anatomie')),
+
+  /// Azren, a fighter of our own, or a figure the user brought.
+  anime('anime/', ('Anime', 'Anime'));
+
+  const Cast(this.folder, this.label);
+
+  /// Where the small pictures are, in assets/moves, and the face, in assets/figure.
+  final String folder;
+  final (String, String) label;
+}
+
+/// Who shows the movements: a man, a woman, the grey figure or, in anime mode, Azren or a figure the user brought.
 /// The choice is kept on this device. The user's figure is kept in their account: it comes along to every device where they
 /// sign in, and nobody else gets it.
 class Performer extends ChangeNotifier {
   Performer._();
   static final instance = Performer._();
-  static const _key = 'anime', _ownKey = 'ownFigure';
+  static const _key = 'performer', _before = 'anime', _ownKey = 'ownFigure';
 
-  bool _anime = false;
-  bool get anime => _anime;
+  Cast _cast = Cast.man;
+  Cast get cast => _cast;
 
   OwnFigure? _own;
   OwnFigure? get own => _own;
 
   /// Who is on stage now.
-  Actor get actor => _anime ? _own ?? Actor.azren : Actor.usual;
+  Actor get actor => switch (_cast) { Cast.man => Actor.man, Cast.woman => Actor.woman, Cast.anatomy => Actor.usual, Cast.anime => _own ?? Actor.azren };
 
   Auth? _auth;
 
@@ -33,16 +51,24 @@ class Performer extends ChangeNotifier {
 
   Future<void> load() async {
     final kept = await SharedPreferences.getInstance();
-    _anime = kept.getBool(_key) ?? false;
+    // There used to be anime mode and nothing else to choose.
+    _cast = Cast.values.asNameMap()[kept.getString(_key)] ?? (kept.getBool(_before) == true ? Cast.anime : Cast.man);
     _own = OwnFigure.known(kept.getString(_ownKey));
     _last = Future.value();
   }
 
-  Future<void> set({required bool anime}) async {
-    if (anime == _anime) return;
-    _anime = anime;
+  Future<void> set(Cast cast) async {
+    if (cast != _cast) {
+      _cast = cast;
+      notifyListeners();
+    }
+    await (await SharedPreferences.getInstance()).setString(_key, cast.name);
+  }
+
+  /// Whoever was chosen cannot come, perhaps for want of a connection: the grey figure stands in until the next start.
+  void standIn() {
+    _cast = Cast.anatomy;
     notifyListeners();
-    await (await SharedPreferences.getInstance()).setBool(_key, anime);
   }
 
   /// From now on, this device has the figure of whoever is signed in.
@@ -56,7 +82,7 @@ class Performer extends ChangeNotifier {
   Future<void> bring(Uint8List file) => _inTurn(() async {
         final figure = await OwnFigure.check(file);
         await _take(figure, file, await _auth?.keepFigure(file));
-        if (!_anime) return set(anime: true);
+        if (_cast != Cast.anime) return set(Cast.anime);
         notifyListeners();
       });
 
@@ -86,9 +112,9 @@ class Performer extends ChangeNotifier {
       final file = await auth.figure();
       await _take(await OwnFigure.check(file), file, version);
       // Where nobody has chosen yet, it goes on stage at once.
-      final chosen = (await SharedPreferences.getInstance()).containsKey(_key);
-      if (!_anime && !chosen) {
-        await set(anime: true);
+      final kept = await SharedPreferences.getInstance(), chosen = kept.containsKey(_key) || kept.containsKey(_before);
+      if (_cast != Cast.anime && !chosen) {
+        await set(Cast.anime);
       } else {
         notifyListeners();
       }

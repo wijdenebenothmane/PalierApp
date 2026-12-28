@@ -6,6 +6,7 @@ import 'body.dart';
 import 'figure.dart';
 import 'lens.dart';
 import 'move.dart';
+import 'pose.dart';
 import 'stage.dart';
 
 /// Draws the mannequin and its equipment with the graphics chip. Behind an interface so that a browser fetches studio.dart, and the
@@ -19,6 +20,9 @@ abstract interface class Theatre {
 
   /// How much more room than the usual figure this one needs to stay in the picture of a movement.
   double room(Move move);
+
+  /// That of whoever stands on it: figures for [paint] must be made for it, see [Figure].
+  Build get build;
 
   /// Asks to be painted again. When the graphics chip is behind, [paint] shows the picture before, or nothing at all.
   Listenable get again;

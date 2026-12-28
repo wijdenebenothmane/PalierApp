@@ -52,7 +52,13 @@ class Poses:
         d = json.loads(Path(path).read_text())
         self.names, self.moves, self.palm = d["joints"], d["moves"], np.array(d["palm"])
         self.rest = np.stack([read_joint(r) for r in d["rest"]])
+        self.ease = np.stack([read_joint(r) for r in d["ease"]]) if "ease" in d else None
         self.solids = [(np.array(s["points"]).reshape(-1, 3), np.array(s["triangles"]).reshape(-1, 3)) for s in d["solids"]]
+
+
+def poses_of(who=""):
+    """The man and the woman are not built like the others, see Actor.build in the app."""
+    return Poses(WORK / (f"poses_{who}.json" if who in ("man", "woman") else "poses.json"))
 
 
 def mirror(m):

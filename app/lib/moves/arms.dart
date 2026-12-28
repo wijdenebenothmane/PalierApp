@@ -30,7 +30,8 @@ final armMoves = <Move>[
     helps: const [Region.forearms],
     act: (k) {
       final p = _curling(k);
-      p.arms = _curl(k, p, out: 6);
+      p.arms = _curl(k, p, out: 6, upper: 7, from: 18);
+      p.close = true;
       return Shot(p, Gear()..bar(p, k, length: 1.5, inside: 0.46));
     },
     setup: ('Stand tall, hands at shoulder width, palms forward, elbows at your sides.', 'Debout, mains à largeur d\'épaules, paumes vers l\'avant, coudes le long du corps.'),
@@ -132,6 +133,7 @@ final armMoves = <Move>[
     act: (k) {
       final p = _curling(k);
       p.arms = _curl(k, p, out: 2, from: 14);
+      p.close = true;
       final mid = (p.grip(1) + p.grip(-1)) * 0.5;
       return Shot(p, Gear()
         ..rod(mid - const V3(0.27, 0, 0), mid + const V3(0.27, 0, 0), 0.015, Paints.steel)

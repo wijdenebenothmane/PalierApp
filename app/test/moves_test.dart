@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:palier/core/performer.dart';
 import 'package:palier/moves/body.dart';
 import 'package:palier/moves/lens.dart';
 import 'package:palier/moves/move.dart';
@@ -35,14 +36,14 @@ void main() {
   final body = BodyMesh.parse(ByteData.sublistView(File('assets/moves/body.bin').readAsBytesSync()));
   const times = [0.0, 0.25, 0.5, 0.75, 1.0];
 
-  test('every exercise of the catalogue has a movement and a small picture, in anime mode too', () {
+  test('every exercise of the catalogue has a movement and a small picture by everybody who shows it', () {
     final slugs = catalogue();
     expect(slugs.length, greaterThan(60));
     expect(moves.keys.toSet(), slugs.toSet());
     for (final slug in slugs) {
-      for (final anime in [false, true]) {
-        final picture = File(MovePicture.asset(slug, anime: anime));
-        expect(picture.existsSync(), isTrue, reason: '$slug has no picture: run tools/mannequin/make_pictures.py ${anime ? 'anime ' : ''}$slug');
+      for (final cast in Cast.values) {
+        final picture = File(MovePicture.asset(slug, cast));
+        expect(picture.existsSync(), isTrue, reason: '$slug has no picture: run tools/mannequin/make_pictures.py ${cast == Cast.anatomy ? '' : '${cast.name} '}$slug');
         expect(picture.lengthSync(), inInclusiveRange(10 * 1024, 150 * 1024), reason: picture.path);
       }
     }

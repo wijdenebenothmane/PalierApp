@@ -1,12 +1,12 @@
 // Photographs every picture of every movement, drawn by the app itself in Chrome. Called by make_pictures.py.
-// node film.mjs <folder of the built page> <out folder> <slug,slug,...> [anime]
+// node film.mjs <folder of the built page> <out folder> <slug,slug,...> <file for the face> [man|woman|anime]
 import { createReadStream, existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { extname, join } from 'node:path';
 
 const puppeteer = createRequire(new URL('../e2e/', import.meta.url))('puppeteer-core');
-const [root, out, list, look] = process.argv.slice(2), slugs = list.split(','), across = 4, down = 3, tile = 160, count = 22;
+const [root, out, list, face, look] = process.argv.slice(2), who = look ? `${look}:` : '', slugs = list.split(','), across = 4, down = 3, tile = 160, count = 36;
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json' };
 const server = createServer((q, a) => {
   const file = join(root, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html'));
@@ -46,7 +46,7 @@ try {
     page.on('pageerror', (e) => console.error(String(e)));
     await page.setViewport({ width: across * tile, height: down * tile, deviceScaleFactor: 2 });
     await page.evaluateOnNewDocument(waitForGraphics);
-    await page.goto(`http://localhost:${server.address().port}/#${look === 'anime' ? 'anime:' : ''}film:${slugs.slice(first, first + across * down)}`);
+    await page.goto(`http://localhost:${server.address().port}/#${who}film:${slugs.slice(first, first + across * down)}`);
     await page.waitForFunction(() => window.ready, { timeout: 60000 });
     for (let f = 0; f < count; f++) {
       await page.evaluate((n) => { window.frame(n); return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)))); }, f);
@@ -54,6 +54,14 @@ try {
     }
     await page.close();
   }
+  // The face to choose this figure by, 160 pixels wide.
+  const page = await browser.newPage(), side = 264;
+  await page.setViewport({ width: 400, height: 400, deviceScaleFactor: 160 / side });
+  await page.evaluateOnNewDocument(waitForGraphics);
+  await page.goto(`http://localhost:${server.address().port}/#${who}barbell-curl:0:22::4.2:head`);
+  await page.waitForFunction(() => window.ready, { timeout: 60000 });
+  await new Promise((done) => setTimeout(done, 1500));
+  await page.screenshot({ path: face, type: 'webp', quality: 88, clip: { x: 62, y: 8, width: side, height: side } });
 } finally {
   await browser.close();
   server.close();

@@ -147,7 +147,7 @@ void main() {
   });
 
   test('a figure from a file goes on stage, stays on the device, and leaves again', () async {
-    expect(Performer.instance.actor, Actor.usual);
+    expect(Performer.instance.actor, Actor.man);
     var told = 0;
     void count() => told++;
     Performer.instance.addListener(count);
@@ -156,7 +156,7 @@ void main() {
     await Performer.instance.bring(good);
     final own = Performer.instance.own!;
     expect(told, 1);
-    expect(Performer.instance.anime, isTrue);
+    expect(Performer.instance.cast, Cast.anime);
     expect(Performer.instance.actor, own);
     expect((own.name, own.author, own.licence, own.coloured), ('Test fighter', 'Somebody', 'CC-BY-4.0', true));
     expect(mark(kept.kept.values.single), mark(good));
@@ -166,9 +166,9 @@ void main() {
     final again = Performer.instance.actor as OwnFigure;
     expect((again.name, again.author, again.licence), (own.name, own.author, own.licence));
     expect(await again.file('skin.webp'), files['skin.webp']);
-    await Performer.instance.set(anime: false);
+    await Performer.instance.set(Cast.anatomy);
     expect(Performer.instance.actor, Actor.usual);
-    await Performer.instance.set(anime: true);
+    await Performer.instance.set(Cast.anime);
     expect(Performer.instance.actor, again);
 
     await Performer.instance.dismiss();
@@ -196,7 +196,7 @@ void main() {
 
     addTearDown(() => Performer.instance.follow(null));
     await device();
-    expect(Performer.instance.actor, Actor.usual);
+    expect(Performer.instance.actor, Actor.man);
     await Performer.instance.bring(good);
     await Performer.instance.settled;
     expect((mark(server.figure), server.figures, mark(kept.kept.values.single)), (mark(good), 1, mark(good)));
@@ -214,7 +214,7 @@ void main() {
     expect(Performer.instance.actor, isA<OwnFigure>());
 
     final third = await device(choices: {'anime': false});
-    expect((Performer.instance.own!.name, Performer.instance.actor), ('Test fighter', Actor.usual));
+    expect((Performer.instance.own!.name, Performer.instance.actor), ('Test fighter', Actor.man));
     // The same file is not fetched twice.
     final before = Performer.instance.own;
     await third.signIn('sam@example.com', 'secret');
@@ -246,7 +246,7 @@ void main() {
     await auth.signIn('sam@example.com', 'secret');
     server.reachable = false;
     await expectLater(Performer.instance.bring(good), throwsA(isA<ApiException>()));
-    expect((Performer.instance.actor, Performer.instance.own, kept.kept.length), (Actor.usual, null, 0));
+    expect((Performer.instance.actor, Performer.instance.own, kept.kept.length), (Actor.man, null, 0));
 
     server.reachable = true;
     await Performer.instance.bring(good);
@@ -329,7 +329,7 @@ void main() {
     };
     for (final MapEntry(key: what, value: file) in bad.entries) {
       await expectLater(Performer.instance.bring(file), throwsFormatException, reason: what);
-      expect((Performer.instance.actor, Performer.instance.own, kept.kept.length), (Actor.usual, null, 0), reason: what);
+      expect((Performer.instance.actor, Performer.instance.own, kept.kept.length), (Actor.man, null, 0), reason: what);
     }
   });
 
@@ -385,8 +385,7 @@ void main() {
     await settle();
     expect(find.text('Your figure shows the exercises now.'), findsOneWidget);
     expect(find.text('Test fighter, by Somebody, CC-BY-4.0. Adapted for this app. Nobody else sees it.'), findsOneWidget);
-    expect(find.text('Test fighter in the 3D guide, Azren in the small pictures'), findsOneWidget);
-    expect(tester.widget<Switch>(find.byType(Switch).last).value, isTrue);
+    expect(Performer.instance.cast, Cast.anime);
     expect(mark(server.figure), mark(good));
 
     // No connection: it says so, and nothing is lost.

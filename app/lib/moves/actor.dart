@@ -5,25 +5,36 @@ import 'package:flutter/services.dart';
 
 import '../core/device_files.dart';
 import 'figure_mesh.dart';
+import 'pose.dart';
 
 /// Somebody who can show the movements.
 abstract class Actor {
-  const Actor({this.coloured = false, this.room});
+  const Actor({this.coloured = false, this.soft = false, this.room, this.build = usualBuild});
 
-  static const Actor usual = _Ours('assets/figure', room: 1), azren = _Ours('assets/figure/anime', coloured: true, room: 1.07);
+  static const Actor man = _Ours('assets/figure/man', coloured: true, soft: true, room: 1.04, build: (shoulders: shoulderWidth, front: 0.070)), woman = _Ours('assets/figure/woman', coloured: true, soft: true, room: 1.04, build: (shoulders: 0.155, front: 0.040));
+
+  /// The usual figure: a grey one that shows the muscles best.
+  static const Actor usual = _Ours('assets/figure', room: 1);
+  static const Actor azren = _Ours('assets/figure/anime', coloured: true, room: 1.07);
 
   /// Whether the figure brings its own colours. The app paints the others.
   final bool coloured;
 
+  /// Whether it is painted after drawings that have their own shadows: then the light comes from all around more than from the lamp.
+  final bool soft;
+
   /// How much more room it needs in a picture than the usual figure, with its shoulders and its hair. If nobody knows, the studio looks.
   final double? room;
+
+  /// tools/mannequin fits the body to it.
+  final Build build;
 
   /// One of the files it is made of: figure.bin, skin.webp, muscles.webp, colour.webp.
   Future<Uint8List> file(String name);
 }
 
 class _Ours extends Actor {
-  const _Ours(this._folder, {super.coloured, super.room});
+  const _Ours(this._folder, {super.coloured, super.soft, super.room, super.build});
 
   final String _folder;
 

@@ -8,7 +8,7 @@ Palier stores the weight, sets and reps of each exercise. After two weeks at the
 
 Or let it plan the year: a few questions after signing up, and every session is ready with its exercises, sets and weights. All that is left is to tick them off.
 
-Every exercise in the catalogue moves in the lists as a small animated picture, and opens as a 3D guide: an anatomical figure shows good form, then the usual mistakes, from any side, with the working muscles lit up.
+Every exercise in the catalogue moves in the lists as a small animated picture, and opens as a 3D guide: a man, a woman, an anatomical figure or an anime fighter, as you choose, shows good form, then the usual mistakes, from any side, with the working muscles lit up.
 
 *Palier* is French for both a plateau and the next step up.
 
@@ -126,15 +126,15 @@ node tools/e2e/guide.mjs    the small pictures and the 3D guide (needs the demo 
 
 - `figure.dart` turns a pose into the 82 joints of the figure, and `studio.dart` draws it with [flutter_scene](https://pub.dev/packages/flutter_scene): skin, cloth, steel, rubber, leather, shadows. A browser fetches that part only when a guide is opened.
 - Where the graphics chip cannot be used, or is too slow, `stage.dart` draws a simpler mannequin (`assets/moves/body.bin`, sculpted by `tools/mannequin/build_body.py`).
-- `python tools/mannequin/make_pictures.py` films the same scenes into `app/assets/moves/<exercise>.webp`. Run it again after changing a movement: `make_pictures.py squat lunge` does only those.
+- `python tools/mannequin/make_pictures.py` films the same scenes into `app/assets/moves/<exercise>.webp`. Run it again after changing a movement: `make_pictures.py squat lunge` does only those, and `make_pictures.py woman squat` only as the woman shows them.
 
 The first build after a change of packages compiles the engine's shaders, which takes a few minutes.
 
 To check movements by eye, build the page described at the top of `app/tool/studio_page.dart`. It shows any movement, moment, side or mistake.
 
-**Anime mode** (the button on the 3D view, or the profile) lets Azren show the exercises: a very muscular fighter in anime style, drawn for this app, with ink-black swept-back hair and three rising bars as his sign. He has the same joints as the usual figure, so every movement works for both. The choice is kept on the device (`performer.dart`); his files are in `assets/figure/anime` and `assets/moves/anime`, and are loaded when somebody turns him on.
+**Who shows them.** Four faces to choose from (on the 3D view, in the profile and in the first questions): a man in a white T-shirt and navy shorts, a woman in a pale blue cropped hoodie and black joggers, the grey figure of the anatomy, and Azren, a very muscular fighter in anime style with three rising bars as his sign. All have the same 82 joints, so every movement works for each of them. The choice is kept on the device (`performer.dart`). Their files are in `assets/figure/<who>` and `assets/moves/<who>` (the grey figure's in the folders themselves), and only those of the chosen one are loaded.
 
-The figure is made in Blender, from the *Human Base Meshes* of Blender Studio (public domain, CC0). To change it, download [that bundle](https://download.blender.org/demo/asset-bundles/human-base-meshes/), then run in `tools/mannequin`:
+The grey figure is made in Blender, from the *Human Base Meshes* of Blender Studio (public domain, CC0). To change it, download [that bundle](https://download.blender.org/demo/asset-bundles/human-base-meshes/), then run in `tools/mannequin`:
 
 ```
 blender -b human_base_meshes_bundle.blend --factory-startup --disable-autoexec -P model.py -- work
@@ -146,7 +146,18 @@ python export.py && python plates.py                                       app/a
 sh look.sh out.png 3 600 squat:1 bench-press:0:60                          the result, drawn by Blender (BLENDER=<path> if it is not on the path)
 ```
 
-Azren is made from the same skin, after the steps above (his muscles are in `anime_muscles.py`, his colours in `anime_paint.py`):
+The man and the woman are made from the two realistic bodies of the same bundle, after the steps above, and shaped and coloured after two drawings: character sheets with the head from the front, the side and the back, as `work/ref/man.jpg` and `work/ref/woman.jpg` (Git ignores `work`, so keep your own copy):
+
+```
+blender -b human_base_meshes_bundle.blend --factory-startup --disable-autoexec -P people_model.py -- work
+python people_head.py                                                          their faces
+python fit.py man && python people_body.py man && python people_paint.py man   app/assets/figure/man; the same with woman
+python make_pictures.py man woman                                              app/assets/moves/man, .../woman and their round faces
+```
+
+They are not built like the others (`build` in `actor.dart`): her shoulders are narrower, and wide clothes need more room behind a bar that hangs in front of the legs (`close` in the movements that have one). So each has poses of their own: `WHO=woman OUT=../tools/mannequin/work/poses_woman.json flutter test tool/poses.dart`, in `app`; the same with `man`. `people_body.py woman` starts Blender itself (`BLENDER=<path>`), to let her hoodie and joggers fall into folds (`people_cloth.py`). `people_logo.py` draws the signs on the clothes.
+
+Azren is made from the same skin as the grey figure, after the steps above (his muscles are in `anime_muscles.py`, his colours in `anime_paint.py`):
 
 ```
 blender -b human_base_meshes_bundle.blend --factory-startup --disable-autoexec -P anime_cage.py -- work
@@ -157,7 +168,7 @@ python make_pictures.py anime                                                  a
 
 Before the first of these, `OUT=../tools/mannequin/work/poses.json flutter test tool/poses.dart` (in `app`) writes where the joints are. The muscles are in `muscles.py`, as bundles of fibres on the skin.
 
-**A figure of your own.** In anime mode the 3D guide can also show a model you bring. *Profile, Your own figure* takes a `.palier` file of up to 5 MB and keeps it in that person's account (`GET`, `PUT` and `DELETE /api/me/figure`). It then comes along to every device where they sign in, and the server gives it to nobody else. The small pictures keep showing Azren. To make the file from a `.glb` of a figure standing upright with its arms spread (it needs no skeleton), run in `tools/mannequin`, after the steps above:
+**A figure of your own.** The 3D guide can also show a model you bring, in Azren's place. *Profile, Your own figure* takes a `.palier` file of up to 5 MB and keeps it in that person's account (`GET`, `PUT` and `DELETE /api/me/figure`). It then comes along to every device where they sign in, and the server gives it to nobody else. The small pictures keep showing Azren. To make the file from a `.glb` of a figure standing upright with its arms spread (it needs no skeleton), run in `tools/mannequin`, after the steps above:
 
 ```
 python own_figure.py model.glb                                                 model.palier, beside it

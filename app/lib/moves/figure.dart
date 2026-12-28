@@ -25,8 +25,11 @@ class Figure {
   final List<bool> open;
 
   /// How the body was sculpted: standing, arms and legs slightly open. Every joint moves relative to this.
-  static final rest = () {
-    final p = Pose(hip: const V3(0, 0.95, 0));
+  static final rest = standing(usualBuild);
+
+  /// The same with another [build].
+  static Figure standing(Build build) => _standing[build] ??= () {
+    final p = Pose(hip: const V3(0, 0.95, 0), build: build);
     V3 step(V3 from, V3 way, double length) => from + way.unit * length;
     final elbow = step(p.shoulder(1), const V3(0.107, -0.239, -0.005), upperArmLength);
     final wrist = step(elbow, const V3(0.087, -0.216, 0.072), forearmLength);
@@ -37,9 +40,11 @@ class Figure {
     p.legs = Leg(ankle, knee: knee - (p.hipJoint(1) + ankle) * 0.5, toes: const V3(0.2, 0, 1));
     return Figure._place(p, null, 0, const {});
   }();
+  static final _standing = <Build, Figure>{};
 
-  /// [breath] fills the chest, 0 to 1. [effort] is how hard each muscle works right now.
-  factory Figure(Pose p, {double breath = 0, Map<Region, double> effort = const {}}) => Figure._place(p, rest, breath, effort);
+  /// [breath] fills the chest, 0 to 1. [effort] is how hard each muscle works right now. [build]: that of whoever shows it, see [Actor.build].
+  factory Figure(Pose p, {double breath = 0, Map<Region, double> effort = const {}, Build build = usualBuild}) =>
+      Figure._place(build == p.build ? p : p.built(build), standing(build), breath, effort);
 
   /// Part way from one figure to another: how good form turns into a mistake.
   factory Figure.between(Figure a, Figure b, double t) {

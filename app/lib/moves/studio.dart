@@ -14,6 +14,7 @@ import 'figure.dart';
 import 'figure_mesh.dart';
 import 'lens.dart';
 import 'move.dart';
+import 'pose.dart';
 import 'props.dart';
 import 'space.dart';
 import 'stage.dart' show Shot;
@@ -58,7 +59,7 @@ class _Shared {
   static Future<_Shared> load(Actor actor) async {
     if (actor is OwnFigure) await actor.open();
     final (data, paint, _) = await (actor.file('figure.bin'), SkinPaint.load(actor), Scene.initializeStaticResources()).wait;
-    final mesh = FigureMesh.parse(ByteData.sublistView(data));
+    final mesh = FigureMesh.parse(ByteData.sublistView(data), build: actor.build);
     if (actor is OwnFigure) actor.close();
     final body = SkinnedGeometry()
       ..uploadVertexData(mesh.vertices, mesh.points, mesh.triangles, indexType: IndexType.int16)
@@ -107,7 +108,7 @@ class Studio implements Theatre {
         ..frustumCulled = false)
       ..add(_floor)
       ..directionalLight = _lamp
-      ..environmentIntensity = 0.55
+      ..environmentIntensity = _own.actor.soft ? 1.05 : 0.55
       ..exposure = 1;
     // Slow phones get fewer pixels rather than fewer pictures.
     _scene.renderQuality
@@ -121,14 +122,14 @@ class Studio implements Theatre {
   final _scene = Scene();
   final _joints = <Node>[], _things = <_Thing>[];
   final _skin = PhysicallyBasedMaterial(), _floor = Node();
-  final _lamp = DirectionalLight(
-    intensity: 3.3,
+  late final _lamp = DirectionalLight(
+    intensity: _own.actor.soft ? 2.1 : 3.3,
     castsShadow: true,
     shadowCascadeCount: 1,
     shadowMapResolution: 1536,
     shadowSoftness: 0.035,
-    shadowNormalBias: 0.012,
-    shadowDepthBias: 0.01,
+    shadowNormalBias: 0.02,
+    shadowDepthBias: 0.018,
   );
   bool _closed = false;
 
@@ -198,6 +199,9 @@ class Studio implements Theatre {
 
   @override
   double room(Move move) => _own.actor.room ?? (_own.rooms[move.slug] ??= _own.mesh.room(move));
+
+  @override
+  Build get build => _own.actor.build;
 
   @override
   Listenable get again => _again;

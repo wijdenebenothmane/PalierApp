@@ -341,7 +341,7 @@ final legMoves = <Move>[
     works: const [Region.hamstrings, Region.glutes],
     helps: const [Region.lowerBack, Region.lats],
     act: (k) {
-      final p = Pose(hip: V3(0, k.at(0.94, 0.865), k.at(0, -0.225)), lean: k.at(0, 66), round: k.by(Flaw.roundBack, 50 * k.t), neck: k.at(0, -24))..legs = foot(0.12, 0, kneeOut: 0.1);
+      final p = Pose(hip: V3(0, k.at(0.94, 0.865), k.at(0, -0.225)), lean: k.at(0, 66), round: k.by(Flaw.roundBack, 50 * k.t), neck: k.at(0, -24))..legs = foot(0.12, 0, kneeOut: 0.1)..close = true;
       if (k.flaw == Flaw.lock) p.legs = foot(0.12, 0.10, kneeOut: 0.1);
       p.arms = Arm(hang(p, 0.265, k.at(0.115, 0.095) + k.by(Flaw.drift, 0.20 * k.t)), elbow: const V3(0.3, 0, -1), thumb: over);
       return Shot(p, Gear()..bar(p, k));

@@ -220,7 +220,7 @@ final shoulderMoves = <Move>[
     works: const [Region.sideDelt, Region.traps],
     helps: const [Region.biceps, Region.frontDelt],
     act: (k) {
-      final p = standing(k, lean: 2 + k.by(Flaw.swing, 20 * (1 - 1.6 * k.t)))..legs = foot(0.13, 0);
+      final p = standing(k, lean: 2 + k.by(Flaw.swing, 20 * (1 - 1.6 * k.t)))..legs = foot(0.13, 0)..close = true;
       p.arms = Arm(k.move(hang(p, 0.23, 0.12), V3(0.23, 1.255 + k.by(Flaw.elbows, 0.16), 0.145)), elbow: V3(1, k.at(0, 0.30) + k.by(Flaw.elbows, 1.2 * k.t), -0.15), thumb: over);
       return Shot(p, Gear()..bar(p, k));
     },

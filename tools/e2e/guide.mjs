@@ -43,7 +43,10 @@ if (!software) {
     });
   });
 }
-const errors = new Set(), pictures = new Set(), animePictures = new Set();
+// The small pictures asked for, by who is on them.
+const errors = new Set(), pictures = { man: new Set(), woman: new Set(), anatomy: new Set(), anime: new Set() };
+const forget = () => Object.values(pictures).forEach((p) => p.clear());
+const counted = () => Object.entries(pictures).map(([who, p]) => `${p.size} ${who}`).join(', ');
 const asPhone = async (page) => {
   page.on('console', (m) => m.type() === 'error' && errors.add(m.text()));
   page.on('pageerror', (e) => errors.add(e.stack ?? String(e)));
@@ -51,8 +54,10 @@ const asPhone = async (page) => {
   return page;
 };
 await asPhone(page);
-page.on('request', (r) => /moves\/[a-z-]+\.webp$/.test(r.url()) && pictures.add(r.url().split('/').pop()));
-page.on('request', (r) => /moves\/anime\/[a-z-]+\.webp$/.test(r.url()) && animePictures.add(r.url().split('/').pop()));
+page.on('request', (r) => {
+  const [, who, name] = /moves\/(?:(man|woman|anime)\/)?([a-z-]+\.webp)$/.exec(r.url()) ?? [];
+  if (name) pictures[who ?? 'anatomy'].add(name);
+});
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const read = () => page.evaluate(() => {
@@ -93,7 +98,7 @@ async function tap(label) {
   await fail(`No button "${label}"`);
 }
 const picture = async (a) => Buffer.from(await page.screenshot({ clip: { x: a.left, y: a.top, width: a.width, height: a.height } })).toString('base64');
-// How much of a part of the screen has the warm colour of skin: the usual figure is grey, the fighter of the anime mode is not. And how much is
+// How much of a part of the screen has the warm colour of skin: the figure of the anatomy is grey, the others are not. And how much is
 // green, as the figure is that this test brings.
 const looks = async (a) => page.evaluate(async (data) => {
   const image = new Image();
@@ -108,7 +113,7 @@ const looks = async (a) => page.evaluate(async (data) => {
     if (p[i + 1] > p[i] + 50 && p[i + 1] > p[i + 2] + 50) green++;
   }
   return { warm: warm / (p.length / 4), green: green / (p.length / 4) };
-}, await picture(a));
+}, await picture({ ...a, top: a.top + 60, height: a.height - 60 })); // without the faces to choose from
 const shot = (name) => out && page.screenshot({ path: `${out}/guide-${name}.png` });
 let passed = 0;
 const step = async (name, run) => { await run(); passed++; console.log(`  ok    ${name}`); };
@@ -142,7 +147,7 @@ try {
     const seen = new Set();
     for (let i = 0; i < 6; i++) { seen.add(await picture(row)); await wait(230); }
     assert.ok(seen.size >= 3, `the picture shows ${seen.size} different moments`);
-    assert.ok(pictures.size >= 5 && pictures.size < 30, `${pictures.size} pictures loaded: ${[...pictures]}`);
+    assert.ok(pictures.man.size >= 5 && pictures.man.size < 30 && pictures.anatomy.size + pictures.woman.size + pictures.anime.size === 0, `pictures loaded: ${counted()}`);
     await shot('list');
   });
 
@@ -174,32 +179,29 @@ try {
   });
 
   if (!software) {
-    await step('anime mode: another figure takes over, and the usual one comes back', async () => {
-      const becomes = async (yes) => {
-        let share;
+    await step('the woman, the grey figure and the anime fighter take over, and the man comes back', async () => {
+      const becomes = async (who, is) => {
+        let look;
         for (let i = 0; i < 150; i++) {
-          share = (await looks(scene)).warm;
-          if (yes ? share > 0.03 : share < 0.01) return share;
+          if (is(look = await looks(scene))) return look;
           await wait(200);
         }
-        await fail(`Anime ${yes ? 'on' : 'off'}: ${(share * 100).toFixed(1)}% of the scene looks like skin`);
+        await fail(`${who} is not on stage: ${JSON.stringify(look)}`);
       };
-      await becomes(false);
-      let start = Date.now();
-      await tap('Anime mode');
-      const share = await becomes(true);
-      console.log(`        after ${((Date.now() - start) / 1000).toFixed(1)} s the first time, ${(share * 100).toFixed(1)}% of the scene is skin`);
-      await wait(700);
-      await shot('anime');
-      const seen = new Set();
-      for (let i = 0; i < 5; i++) { seen.add(await picture(scene)); await wait(250); }
-      assert.ok(seen.size >= 4, `in anime mode ${seen.size} different pictures`);
-      assert.ok(animePictures.size >= 1, 'the small pictures behind the guide did not change');
-      start = Date.now();
-      await tap('Anime mode');
-      await becomes(false);
-      console.log(`        back after ${((Date.now() - start) / 1000).toFixed(1)} s`);
-      await wait(700);
+      const skin = (l) => l.warm > 0.004, none = (l) => l.warm < 0.001;
+      await becomes('Man', skin);
+      for (const [who, is] of [['Anatomy', none], ['Woman', skin], ['Anatomy', none], ['Anime', (l) => l.warm > 0.03], ['Anatomy', none], ['Man', skin]]) {
+        const start = Date.now();
+        await tap(who);
+        const { warm } = await becomes(who, is);
+        console.log(`        ${who} after ${((Date.now() - start) / 1000).toFixed(1)} s, ${(warm * 100).toFixed(1)}% of the scene is skin`);
+        await wait(700);
+        await shot(who.toLowerCase());
+        const seen = new Set();
+        for (let i = 0; i < 5; i++) { seen.add(await picture(scene)); await wait(250); }
+        assert.ok(seen.size >= 4, `${who}: ${seen.size} different pictures`);
+        assert.ok(pictures[who.toLowerCase()].size >= 1, `the small pictures behind the guide did not change: ${counted()}`);
+      }
     });
   }
 
@@ -255,24 +257,19 @@ try {
     await shot('exercise-page');
   });
 
-  await step('anime mode from the profile is still on after a restart, and can be turned off again', async () => {
-    await open('/profile');
-    await tap('Anime mode');
-    await shot('profile');
-    animePictures.clear();
-    pictures.clear();
-    await open('/exercises');
-    await sees('Yours');
-    await wait(1200);
-    assert.ok(animePictures.size >= 5 && pictures.size === 0, `${animePictures.size} anime and ${pictures.size} usual pictures`);
-    await shot('list-anime');
-    await open('/profile');
-    await tap('Anime mode');
-    animePictures.clear();
-    await open('/exercises');
-    await sees('Yours');
-    await wait(1200);
-    assert.ok(pictures.size >= 5 && animePictures.size === 0, `${animePictures.size} anime and ${pictures.size} usual pictures`);
+  await step('who shows the exercises, chosen in the profile, is still there after a restart', async () => {
+    for (const who of ['Woman', 'Man']) {
+      await open('/profile');
+      await tap(who);
+      await shot(`profile-${who.toLowerCase()}`);
+      forget();
+      await open('/exercises');
+      await sees('Yours');
+      await wait(1200);
+      const others = Object.entries(pictures).filter(([name, p]) => name !== who.toLowerCase() && p.size);
+      assert.ok(pictures[who.toLowerCase()].size >= 5 && !others.length, counted());
+      await shot(`list-${who.toLowerCase()}`);
+    }
   });
 
   if (!software) {
@@ -341,7 +338,7 @@ try {
         }
         await inGuide(azren, 'Removed on the other device, but still on stage here');
         await open('/profile');
-        await tap('Anime mode');
+        await tap('Man');
       } finally {
         rmSync(folder, { recursive: true, force: true });
       }

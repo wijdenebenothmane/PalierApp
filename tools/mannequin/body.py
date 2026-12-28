@@ -14,7 +14,7 @@ ANIME = "anime" in sys.argv[1:]
 
 poses = Poses()
 J = {n: i for i, n in enumerate(poses.names)}
-d = np.load(WORK / "fit.npz")
+d = dict(np.load(WORK / "fit.npz"))
 columns = list(d["columns"])
 start = np.concatenate([[0], np.cumsum(d["total"])[:-1]])
 faces = [d["corner"][s:s + t].tolist() for s, t in zip(start, d["total"])]

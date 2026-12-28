@@ -7,12 +7,13 @@ import 'body.dart';
 import 'figure.dart';
 import 'lens.dart';
 import 'move.dart';
+import 'pose.dart';
 import 'space.dart';
 
 /// The sculpted body, ready for the graphics chip: written by tools/mannequin/export.py for the left half, completed here, or
-/// by own_figure.py as a whole.
+/// by own_figure.py and people_paint.py as a whole.
 class FigureMesh {
-  FigureMesh._(this.points, this.vertices, this.triangles, this._fingers);
+  FigureMesh._(this.points, this.vertices, this.triangles, this._fingers, this.build);
 
   final int points;
 
@@ -23,15 +24,21 @@ class FigureMesh {
   /// Finger joints in the space of the left hand: as sculpted, closed around a bar, open.
   final List<List<Frame>> _fingers;
 
+  /// Of the body it was made for, see [Actor.build].
+  final Build build;
+
   static const stride = 26;
   static final _middle = Middle.values.length, _side = Side.values.length + fingerJoints;
   static final joints = _middle + 2 * _side;
 
-  factory FigureMesh.parse(ByteData data) {
-    final halves = switch (data.getUint32(0)) { 0x504C4631 => 2, 0x504C4632 => 1, _ => throw const FormatException('Not a figure file') };
-    final n = data.getUint16(4, Endian.little), t = data.getUint16(6, Endian.little);
-    if (data.getUint8(8) != _middle || data.getUint8(9) != _side) throw const FormatException('The figure has other joints than figure.dart');
-    var at = 10;
+  factory FigureMesh.parse(ByteData data, {Build build = usualBuild}) {
+    // Whole figures with more than 65535 triangles are PLF3: their number comes last, as four bytes.
+    final kind = data.getUint32(0), many = kind == 0x504C4633;
+    final halves = switch (kind) { 0x504C4631 => 2, 0x504C4632 || 0x504C4633 => 1, _ => throw const FormatException('Not a figure file') };
+    final n = data.getUint16(4, Endian.little), t = many ? data.getUint32(8, Endian.little) : data.getUint16(6, Endian.little);
+    final counts = many ? 6 : 8;
+    if (data.getUint8(counts) != _middle || data.getUint8(counts + 1) != _side) throw const FormatException('The figure has other joints than figure.dart');
+    var at = many ? 12 : 10;
     int i16() => data.getInt16((at += 2) - 2, Endian.little);
     V3 direction() {
       final x = i16() / 32767, y = i16() / 32767, z = 1 - x.abs() - y.abs();
@@ -99,14 +106,14 @@ class FigureMesh {
       for (var s = 0; s < 3; s++) [for (var i = 0; i < fingerJoints; i++) Frame(M3(v3(), v3(), v3()), v3())],
     ];
     if (fingers.any((shape) => shape.any((f) => [f.r.x, f.r.y, f.r.z, f.o].any((d) => !d.length.isFinite)))) throw const FormatException('No fingers');
-    return FigureMesh._(halves * n, v, triangles, fingers);
+    return FigureMesh._(halves * n, v, triangles, fingers, build);
   }
 
   /// Where every joint is, in the order the points know them.
   void place(Figure figure, void Function(int joint, Frame at, V3 scale) put) => _place(figure, null, put);
 
   /// The same for the sculpted body.
-  void rest(void Function(int joint, Frame at, V3 scale) put) => _place(Figure.rest, _fingers[0], put);
+  void rest(void Function(int joint, Frame at, V3 scale) put) => _place(Figure.standing(build), _fingers[0], put);
 
   void _place(Figure figure, List<Frame>? hand, void Function(int joint, Frame at, V3 scale) put) {
     var i = 0;
@@ -172,7 +179,7 @@ class FigureMesh {
   double room(Move move) {
     final all = [
       for (final flaw in [null, for (final w in move.wrong) w.flaw])
-        for (final t in const [0.0, 0.5, 1.0]) ...skin(Figure(move.shot(Take(t, flaw: flaw)).pose), _outline),
+        for (final t in const [0.0, 0.5, 1.0]) ...skin(Figure(move.shot(Take(t, flaw: flaw)).pose, build: build), _outline),
     ];
     const size = Size(390, 330); // like the guide on a phone
     for (var room = 1.0; room < 1.5; room += 0.02) {

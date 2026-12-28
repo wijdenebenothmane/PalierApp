@@ -3,7 +3,7 @@
 //   /#guide:squat                         one guide, playing
 //   /#squat:1,deadlift:0:90,dip:0.5::2    a sheet of stills: slug : how far : yaw : number of a mistake : closer : joint to look at, such as shoulder
 //   /#film:squat,dip                      tiles for make_pictures.py; frame(n) in the page shows picture n of each movement
-// With anime: in front of any of these, the fighter of the anime mode shows them; with own:, the figure in own.palier beside the page.
+// With man:, woman: or anime: in front of any of these, that figure shows them instead of the grey one; with own:, the figure in own.palier beside the page.
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:math';
@@ -22,14 +22,14 @@ import 'package:palier/moves/studio.dart';
 import 'package:palier/moves/theatre.dart';
 import 'package:palier/ui/theme.dart';
 
-final _asked = RegExp(r'^(?:(anime|own):)?(.*)$').firstMatch(Uri.decodeComponent(Uri.base.fragment))!;
+final _asked = RegExp(r'^(?:(man|woman|anime|own):)?(.*)$').firstMatch(Uri.decodeComponent(Uri.base.fragment))!;
 final what = _asked[2]!;
 Actor get actor => Performer.instance.actor;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (_asked[1] == 'own') await Performer.instance.bring(await http.readBytes(Uri.base.resolve('own.palier')));
-  await Performer.instance.set(anime: _asked[1] != null);
+  await Performer.instance.set(Cast.values.asNameMap()[_asked[1] == 'own' ? 'anime' : _asked[1]] ?? Cast.anatomy);
   runApp(MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: buildTheme(Brightness.dark),
@@ -77,7 +77,7 @@ class _StillState extends State<_Still> {
   double get t => double.tryParse(widget.what.elementAtOrNull(1) ?? '') ?? 1;
   late final flaw = switch (int.tryParse(widget.what.elementAtOrNull(3) ?? '')) { final n? => move.wrong[n - 1].flaw, _ => null };
   late final Shot shot = move.shot(Take(t, flaw: flaw));
-  late final Figure figure = Figure(shot.pose, effort: {for (final r in move.works) r: 1});
+  late final Figure figure = Figure(shot.pose, effort: {for (final r in move.works) r: 1}, build: actor.build);
 
   Lens lens(Size size) {
     String? word(int i) => widget.what.elementAtOrNull(i);
@@ -121,7 +121,7 @@ class _StillPainter extends CustomPainter {
   bool shouldRepaint(_StillPainter old) => true;
 }
 
-/// One repetition, in pictures of a twelfth of a second or so. The far end comes first: a squat is easier to recognise at the bottom.
+/// One repetition, in pictures of a twentieth of a second. The far end comes first: a squat is easier to recognise at the bottom.
 class _Film extends StatefulWidget {
   const _Film();
 
@@ -136,13 +136,13 @@ class _FilmState extends State<_Film> {
   final frame = ValueNotifier(0);
 
   static double _at(Move m, int f) {
-    const effort = 9, easy = 13;
+    const effort = 15, easy = 21;
     final first = m.lowerFirst ? easy : effort, second = m.lowerFirst ? effort : easy;
     return f <= second ? 1 - part(f / second, 0, 1) : part((f - second) / first, 0, 1);
   }
 
   Shot shot(Move m) => m.shot(Take(_at(m, frame.value)));
-  Figure figure(Move m, Shot s) => Figure(s.pose, effort: {for (final r in m.works) r: 0.8});
+  Figure figure(Move m, Shot s) => Figure(s.pose, effort: {for (final r in m.works) r: 0.8}, build: actor.build);
 
   @override
   void initState() {

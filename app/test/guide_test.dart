@@ -9,6 +9,7 @@ import 'package:palier/core/performer.dart';
 import 'package:palier/features/form_guide.dart';
 import 'package:palier/moves/body.dart';
 import 'package:palier/moves/moves.dart';
+import 'package:palier/ui/cast_picker.dart';
 import 'package:palier/ui/move_picture.dart';
 import 'package:palier/ui/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -51,20 +52,47 @@ void main() {
     });
   }
 
-  testWidgets('anime mode changes the small pictures at once, and is kept on the device', (tester) async {
-    addTearDown(() => Performer.instance.set(anime: false));
+  testWidgets('another figure changes the small pictures at once, and is kept on the device', (tester) async {
+    addTearDown(() => Performer.instance.set(Cast.man));
     await tester.pumpWidget(const MaterialApp(home: SizedBox.square(dimension: 60, child: MovePicture(slug: 'squat'))));
     String shown() => ((tester.widget<Image>(find.byType(Image)).image) as AssetImage).assetName;
-    expect(shown(), 'assets/moves/squat.webp');
-    await Performer.instance.set(anime: true);
-    await tester.pump();
-    expect(shown(), 'assets/moves/anime/squat.webp');
-    expect((await SharedPreferences.getInstance()).getBool('anime'), isTrue);
-    await Performer.instance.load();
-    expect(Performer.instance.anime, isTrue);
-    await Performer.instance.set(anime: false);
-    await tester.pump();
-    expect(shown(), 'assets/moves/squat.webp');
+    expect(shown(), 'assets/moves/man/squat.webp');
+    for (final (cast, picture) in [(Cast.woman, 'woman/squat'), (Cast.anatomy, 'squat'), (Cast.anime, 'anime/squat')]) {
+      await Performer.instance.set(cast);
+      await tester.pump();
+      expect(shown(), 'assets/moves/$picture.webp');
+      await Performer.instance.load();
+      expect(Performer.instance.cast, cast);
+    }
+  });
+
+  test('whoever had anime mode on keeps it, everybody else starts with the man', () async {
+    addTearDown(() {
+      SharedPreferences.setMockInitialValues({});
+      return Performer.instance.load();
+    });
+    for (final (kept, cast) in [(<String, Object>{}, Cast.man), ({'anime': true}, Cast.anime), ({'anime': false}, Cast.man), ({'anime': true, 'performer': 'woman'}, Cast.woman)]) {
+      SharedPreferences.setMockInitialValues(kept);
+      await Performer.instance.load();
+      expect(Performer.instance.cast, cast, reason: '$kept');
+    }
+  });
+
+  testWidgets('one face for everybody, and touching it chooses them', (tester) async {
+    addTearDown(() => Performer.instance.set(Cast.man));
+    await Performer.instance.set(Cast.man);
+    for (final (lang, name) in [('en', 'Woman'), ('fr', 'Femme')]) {
+      await I18n.instance.set(lang);
+      await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: Scaffold(body: CastPicker(key: ValueKey(lang)))));
+      expect(find.byType(Image), findsNWidgets(Cast.values.length));
+      await tester.tap(find.text(name));
+      await tester.pump();
+      expect(Performer.instance.cast, Cast.woman);
+      await Performer.instance.set(Cast.man);
+    }
+    for (final cast in Cast.values) {
+      expect(File('assets/figure/${cast.folder}face.webp').existsSync(), isTrue, reason: cast.name);
+    }
   });
 
   testWidgets('it plays by itself, pauses, and explains each mistake', (tester) async {

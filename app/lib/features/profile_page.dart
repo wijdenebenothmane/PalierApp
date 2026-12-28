@@ -12,6 +12,7 @@ import '../core/performer.dart';
 import '../core/reminders/reminders.dart';
 import '../core/store.dart';
 import '../moves/actor.dart';
+import '../ui/cast_picker.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 
@@ -181,6 +182,28 @@ class _ProfilePageState extends State<ProfilePage> {
           ]),
         ),
         Section(
+          title: t('Who shows the exercises', 'Qui montre les exercices'),
+          child: Panel(children: [
+            const Padding(padding: EdgeInsets.fromLTRB(10, 10, 10, 6), child: CastPicker()),
+            ListenableBuilder(
+              listenable: Performer.instance,
+              builder: (context, _) => line(
+                t('Your own figure', 'Votre propre personnage'),
+                switch (Performer.instance.own) {
+                  final own? => _credit(own),
+                  _ => t('Takes the place of the anime fighter in the 3D guide on all your devices. Choose a .palier file: nobody else will see it.', "Prend la place du combattant d'anime dans le guide 3D sur tous vos appareils. Choisissez un fichier .palier : personne d'autre ne le verra."),
+                },
+                _fetching
+                    ? const SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2))
+                    : Performer.instance.own == null
+                        ? chevron
+                        : IconButton(tooltip: t('Remove', 'Retirer'), onPressed: _dismiss, icon: const Icon(Icons.delete_outline)),
+                onTap: _fetching ? null : _bring,
+              ),
+            ),
+          ]),
+        ),
+        Section(
           title: t('Reminders', 'Rappels'),
           child: Panel(children: [
             line(
@@ -206,34 +229,6 @@ class _ProfilePageState extends State<ProfilePage> {
               selected: {user.language},
               onSelectionChanged: (s) => _update({'language': s.first}),
             )),
-            ListenableBuilder(
-              listenable: Performer.instance,
-              builder: (context, _) => line(
-                t('Anime mode', 'Mode anime'),
-                switch (Performer.instance.own) {
-                  final own? => t('${own.name} in the 3D guide, Azren in the small pictures', '${own.name} dans le guide 3D, Azren dans les petites images'),
-                  _ => t('Azren, a very muscular anime fighter, shows the exercises', "Azren, un combattant d'anime très musclé, montre les exercices"),
-                },
-                Semantics(label: t('Anime mode', 'Mode anime'), child: Switch(value: Performer.instance.anime, onChanged: (on) => Performer.instance.set(anime: on))),
-                onTap: () => Performer.instance.set(anime: !Performer.instance.anime),
-              ),
-            ),
-            ListenableBuilder(
-              listenable: Performer.instance,
-              builder: (context, _) => line(
-                t('Your own figure', 'Votre propre personnage'),
-                switch (Performer.instance.own) {
-                  final own? => _credit(own),
-                  _ => t("Takes Azren's place in the 3D guide on all your devices. Choose a .palier file: nobody else will see it.", "Prend la place d'Azren dans le guide 3D sur tous vos appareils. Choisissez un fichier .palier : personne d'autre ne le verra."),
-                },
-                _fetching
-                    ? const SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2))
-                    : Performer.instance.own == null
-                        ? chevron
-                        : IconButton(tooltip: t('Remove', 'Retirer'), onPressed: _dismiss, icon: const Icon(Icons.delete_outline)),
-                onTap: _fetching ? null : _bring,
-              ),
-            ),
             line(t('Change password', 'Changer de mot de passe'), null, chevron, onTap: _password),
             line(t('Copy all my data', 'Copier toutes mes données'), t('Every set, as CSV', 'Chaque série, en CSV'), chevron, onTap: _export),
           ]),
