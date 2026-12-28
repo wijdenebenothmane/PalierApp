@@ -30,8 +30,7 @@ final armMoves = <Move>[
     helps: const [Region.forearms],
     act: (k) {
       final p = _curling(k);
-      p.arms = _curl(k, p, out: 6, upper: 7, from: 18);
-      p.close = true;
+      p.arms = _curl(k, p, out: 6, upper: 12, from: 24);
       return Shot(p, Gear()..bar(p, k, length: 1.5, inside: 0.46));
     },
     setup: ('Stand tall, hands at shoulder width, palms forward, elbows at your sides.', 'Debout, mains à largeur d\'épaules, paumes vers l\'avant, coudes le long du corps.'),
@@ -132,8 +131,7 @@ final armMoves = <Move>[
     helps: const [Region.forearms],
     act: (k) {
       final p = _curling(k);
-      p.arms = _curl(k, p, out: 2, from: 14);
-      p.close = true;
+      p.arms = _curl(k, p, out: 2, upper: 12, from: 24);
       final mid = (p.grip(1) + p.grip(-1)) * 0.5;
       return Shot(p, Gear()
         ..rod(mid - const V3(0.27, 0, 0), mid + const V3(0.27, 0, 0), 0.015, Paints.steel)
@@ -153,7 +151,7 @@ final armMoves = <Move>[
     yaw: 94,
     works: const [Region.triceps],
     act: (k) {
-      final p = standing(k, hip: 0.935, z: -0.02, lean: 9 + k.by(Flaw.swing, 24 * k.t), neck: -4)..legs = foot(0.12, 0);
+      final p = standing(k, hip: 0.944, z: -0.02, lean: 9 + k.by(Flaw.swing, 24 * k.t), neck: -4)..legs = foot(0.12, 0);
       final cheat = k.by(Flaw.elbows, 1);
       p.arms = folded(p, swing(6 + 52 * cheat * (1 - k.t), 5), swing(k.at(112, 10), k.at(-6, 4)), thumb: swing(k.at(200, 96), k.at(0, 10)));
       final link = V3(0, (p.grip(1).y + p.grip(-1).y) / 2 + k.at(0.10, 0.18), p.grip(1).z + k.at(0.02, 0.05));
@@ -251,7 +249,7 @@ final armMoves = <Move>[
     helps: const [Region.chest, Region.frontDelt],
     act: (k) {
       final p = seated(k, y: 0.56, lean: 6 + k.by(Flaw.swing, 26 * k.t), shrug: k.at(0.02, -0.02) + k.by(Flaw.shrug, 0.03), feet: 0.20, footZ: 0.42);
-      p.arms = Arm(k.move(const V3(0.285, 0.80, 0.11), V3(0.265, 0.445, 0.10)), elbow: const V3(0.25, 0, -1), thumb: ahead);
+      p.arms = Arm(k.move(const V3(0.285, 0.69, 0.11), V3(0.265, 0.395, 0.10)), elbow: const V3(0.25, 0, -1), thumb: ahead);
       final g = Gear()
         ..stool(p.hip, back: 0.16)
         ..backrest(seated(const Take(0), y: 0.56), from: 0.05, to: 0.50)

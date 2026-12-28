@@ -1,0 +1,79 @@
+@if (result(); as done) {
+  <p-page [title]="records() === 0 ? t('Workout saved', 'Séance enregistrée') : records() === 1 ? t('A new record', 'Un nouveau record') : t(`${records()} new records`, `${records()} nouveaux records`)">
+    @if (star(); as s) {
+      <p-tile>
+        <div class="row">
+          <div class="grow">
+            <h2 class="heading">{{ s.exercise.name }}</h2>
+            <p class="load" style="margin-top: 10px; font-size: 60px">{{ kg(s.next!.currentWeightKg) }}</p>
+            <p class="strong quiet mb12">kg</p>
+            @for (r of s.records; track $index) {<p class="strong lit-green">{{ r.text }}</p>}
+          </div>
+          <p-load-visual class="won" [progression]="s.next!" />
+        </div>
+      </p-tile>
+    }
+    <p-section [title]="t('Next time', 'La prochaine fois')">
+      <div class="panel rows">
+        @for (e of done; track $index) {
+          <div class="row top g14 pad">
+            <p-thumb [exerciseId]="e.exercise.id" [name]="e.exercise.name" [equipment]="e.exercise.equipment" [heavier]="e.next?.readyForMore ?? false" />
+            <div class="grow">
+              <h3 class="strong">{{ e.exercise.name }}</h3>
+              <p class="small ink2">{{ describeSets(e.sets) }}</p>
+              @if (e.next; as n) {<p class="small-strong mt8" [class.heavier]="n.needsAttention">{{ n.headline }}</p><p class="small ink2">{{ n.reason }}</p>}
+              @for (r of e.records; track $index) {<p-remark kind="record">{{ r.text }}</p-remark>}
+              @for (w of e.warnings; track $index) {<p-remark>{{ w }}</p-remark>}
+            </div>
+          </div>
+        }
+      </div>
+    </p-section>
+    <a class="btn mt20" style="width: 100%" routerLink="/">{{ t('Done', 'Terminé') }}</a>
+  </p-page>
+} @else {
+  <header class="app-bar">
+    <button class="icon-btn ink" (click)="leave()" [attr.aria-label]="t('Close', 'Fermer')" [title]="t('Close', 'Fermer')"><p-icon name="close" /></button>
+    <h1 class="heading grow clip">{{ t('Log a workout', 'Noter une séance') }}</h1>
+    <label class="btn text date"><p-icon name="calendar_today" [size]="16" />{{ iso(date()) === iso(now) ? t('Today', "Aujourd'hui") : shortDay(date()) }}
+      <input #day type="date" [value]="iso(date())" [max]="iso(now)" (change)="pickDate(day.value)" (click)="day.showPicker()" [attr.aria-label]="t('Day of the workout', 'Jour de la séance')" /></label>
+  </header>
+  <div class="content">
+    @if (!drafts().length) {
+      <p-empty [title]="t('Say it like you would to a friend', 'Dites-le comme à un ami')" [text]="t(`&quot;Lat pulldown 60 kg, 3 sets of 10. Face pull 10 kg.&quot; Shorthand works too: &quot;bench 60 10 10 8&quot;.`, `« Tirage vertical 60 kg, 3 séries de 10. Face pull 10 kg. » Les raccourcis marchent aussi : « bench 60 10 10 8 ».`)" />
+    }
+    @for (d of drafts(); track d.key) {
+      <div class="panel mb12" style="padding: 12px 12px 12px 16px">
+        <div class="row g12 mb8">
+          <p-thumb [exerciseId]="d.id" [name]="d.name" [equipment]="d.equipment" [size]="52" />
+          <button class="grow" style="padding: 4px 0" (click)="change(d)"><span class="strong" style="display: block">{{ d.name }}</span><span class="tiny" [class]="d.isNew ? 'heavier' : 'ink3'">{{ remark(d) }}</span></button>
+          <button class="icon-btn ink3" (click)="drop(d)" [attr.aria-label]="t(`Remove ${d.name}`, `Retirer ${d.name}`)"><p-icon name="close" /></button>
+        </div>
+        <p-sets [sets]="d.sets" [step]="d.step" (setsChange)="edit(d, $event)" />
+        @for (a of d.assumptions; track $index) {<p-remark kind="assumed">{{ a }}</p-remark>}
+        @for (w of d.warnings; track $index) {<p-remark>{{ w }}</p-remark>}
+        @if (d.suggestedReps) {<button class="btn outline mt6" style="margin-left: 26px" (click)="setReps(d, d.suggestedReps)">{{ t(`Make it ${d.suggestedReps} reps`, `Mettre ${d.suggestedReps} reps`) }}</button>}
+      </div>
+    }
+    @if (planned().length) {
+      <p-section [title]="t('Planned for you', 'Prévu pour vous')" [hint]="t('Tap to add with your next target.', 'Touchez pour ajouter avec votre prochain objectif.')">
+        <div class="wrap">@for (p of planned(); track p.exerciseId) {<button class="chip" [class.wash]="p.needsAttention" (click)="addPlanned(p)">{{ p.name }}@if (p.nextWeightKg) {&nbsp;&nbsp;{{ kg(p.nextWeightKg) }} kg}</button>}</div>
+      </p-section>
+    }
+  </div>
+  <div class="composer">
+    <div class="on-page">
+      @if (error()) {<p-remark role="alert" style="padding: 0 0 10px">{{ error() }}</p-remark>}
+      <form class="row g8 mb10" style="align-items: flex-end" (submit)="$event.preventDefault(); read()">
+        <div class="field grow"><textarea #field rows="1" enterkeyhint="send" [value]="text()" (input)="text.set(field.value)" (keydown.enter)="$event.preventDefault(); read()" [attr.aria-label]="t('What did you do?', 'Qu\'avez-vous fait ?')"
+          [placeholder]="listening() ? t('Listening...', `J'écoute...`) : drafts().length ? t('Next exercise', 'Exercice suivant') : t('Lat pulldown 60kg 3x10', 'Tirage vertical 60kg 3x10')"></textarea></div>
+        <button type="button" class="mic" [class.on]="listening()" (click)="listen()" [attr.aria-label]="listening() ? t('Stop', 'Arrêter') : t('Dictate', 'Dicter')" [title]="listening() ? t('Stop', 'Arrêter') : t('Dictate', 'Dicter')"><p-icon [name]="listening() ? 'stop' : 'mic_none'" /></button>
+      </form>
+      @if (text().trim()) {
+        <button class="btn" [disabled]="reading()" (click)="read()">@if (reading()) {<p-spinner [size]="18" />} @else {<p-icon name="add" [size]="18" />}{{ t('Add', 'Ajouter') }}</button>
+      } @else {
+        <button class="btn" [disabled]="!drafts().length || saving()" (click)="save()">{{ saving() ? t('Saving...', 'Enregistrement...') : drafts().length < 2 ? t('Save workout', 'Enregistrer la séance') : t(`Save ${drafts().length} exercises`, `Enregistrer ${drafts().length} exercices`) }}</button>
+      }
+    </div>
+  </div>
+}

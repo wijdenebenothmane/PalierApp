@@ -1,0 +1,44 @@
+@if (user(); as u) {
+  <p-page [back]="true" [title]="u.displayName" [subtitle]="u.email">
+    <div class="panel"><a class="line tap" routerLink="/profile/claude"><span class="grow"><span class="strong" style="display: block">{{ t('Connect Claude', 'Connecter Claude') }}</span><span class="small ink2">{{ t('Log by voice or text from any chat', 'Notez à la voix ou par écrit depuis une conversation') }}</span></span><p-icon name="chevron_right" class="ink3" /></a></div>
+
+    <p-section title="Progression">
+      <div class="panel rows">
+        <div class="line"><div class="grow"><p class="strong">{{ t('Go heavier after', 'Monter en charge après') }}</p><p class="small ink2">{{ t('Days at the same weight. Can be changed per exercise.', 'Jours au même poids. Modifiable par exercice.') }}</p></div><p-stepper [value]="u.reviewDays" [min]="3" [max]="90" [unit]="t('days', 'jours')" [label]="t('Go heavier after', 'Monter en charge après')" (valueChange)="update({ reviewDays: round($event) })" /></div>
+        <div class="line"><p class="grow strong">{{ t('Sessions per week', 'Séances par semaine') }}</p><p-stepper [value]="u.weeklySessionsGoal" [min]="1" [max]="7" [label]="t('Sessions per week', 'Séances par semaine')" (valueChange)="update({ weeklySessionsGoal: round($event) })" /></div>
+      </div>
+    </p-section>
+
+    <p-section [title]="t('Who shows the exercises', 'Qui montre les exercices')">
+      <div class="panel rows">
+        <p-cast style="padding: 10px 10px 6px" />
+        <div class="line lead">
+          <div class="grow"><button class="strong cover" [disabled]="fetching()" (click)="file.click()">{{ t('Your own figure', 'Votre propre personnage') }}</button><p class="small ink2">{{ credit() }}</p></div>
+          @if (fetching()) {<p-spinner [size]="24" />}
+          @else if (performer.own()) {<button class="icon-btn own" (click)="dismiss()" [attr.aria-label]="t('Remove', 'Retirer')"><p-icon name="delete_outline" /></button>}
+          @else {<p-icon name="chevron_right" class="ink3" />}
+        </div>
+      </div>
+    </p-section>
+
+    <p-section [title]="t('Reminders', 'Rappels')">
+      <div class="panel rows">
+        <label class="line"><span class="grow"><span class="strong" style="display: block">{{ t('Tell me when to go heavier', 'Me dire quand monter en charge') }}</span><span class="small ink2">{{ about() }}</span></span>
+          <input #toggle type="checkbox" role="switch" class="switch" [checked]="state() === 'on'" [disabled]="busy() || state() === null || state() === 'unavailable' || state() === 'needsInstall'" (change)="reminders(toggle)" /></label>
+        <div class="line"><div class="grow"><p class="strong">{{ t('Not before', 'Pas avant') }}</p><p class="small ink2">{{ u.timeZone }}</p></div><p-stepper [value]="u.notifyHour" [max]="23" unit="h" [label]="t('Not before', 'Pas avant')" (valueChange)="update({ notifyHour: round($event) })" /></div>
+      </div>
+    </p-section>
+
+    <p-section [title]="t('Account', 'Compte')">
+      <div class="panel rows">
+        <div class="line"><p class="grow strong">{{ t('Language', 'Langue') }}</p><p-segments [options]="languages" [value]="u.language" (valueChange)="update({ language: $event })" /></div>
+        <button class="line tap" (click)="password()"><span class="grow strong">{{ t('Change password', 'Changer de mot de passe') }}</span><p-icon name="chevron_right" class="ink3" /></button>
+        <button class="line tap" (click)="copyAll()"><span class="grow"><span class="strong" style="display: block">{{ t('Copy all my data', 'Copier toutes mes données') }}</span><span class="small ink2">{{ t('Every set, as CSV', 'Chaque série, en CSV') }}</span></span><p-icon name="chevron_right" class="ink3" /></button>
+      </div>
+    </p-section>
+    <button class="btn outline" style="width: 100%; margin-top: 24px" (click)="auth.signOut()">{{ t('Sign out', 'Se déconnecter') }}</button>
+  </p-page>
+} @else {
+  <p-page [back]="true" [title]="t('Profile', 'Profil')"><p-loading [error]="t('You are offline.', 'Vous êtes hors ligne.')" (retry)="store.refresh()" /></p-page>
+}
+<input #file hidden type="file" (change)="bring(file)" />

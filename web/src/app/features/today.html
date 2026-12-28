@@ -1,0 +1,114 @@
+<p-page [title]="title()" [subtitle]="fullDay(board()?.today ?? now)" [refresh]="refresh" [wide]="wide()">
+  @if (!wide()) {
+    <a actions routerLink="/profile" class="icon-btn" [attr.aria-label]="t('Profile and settings', 'Profil et réglages')" [title]="t('Profile and settings', 'Profil et réglages')"><span class="avatar strong ink">{{ initial() }}</span></a>
+  }
+  @if (store.notice(); as notice) {
+    <div class="panel pad row mb16">
+      <p class="small grow">{{ notice }}</p>
+      <button class="icon-btn" (click)="store.notice.set(null)" [attr.aria-label]="t('Dismiss', 'Masquer')"><p-icon name="close" /></button>
+    </div>
+  }
+  @if (store.waiting() > 0 || (store.error() && board())) {
+    <p class="row g8 small ink2 mb16"><p-icon name="cloud_off" [size]="18" />{{ store.waiting() > 0 ? t(`${store.waiting()} workout waiting for a connection`, `${store.waiting()} séance en attente de connexion`) : t('Offline: showing your last data', 'Hors ligne : dernières données affichées') }}</p>
+  }
+  @if (board(); as b) {
+    @if (!b.exercises.length && !store.plan()) {
+      <p-invitation />
+      <p-tile class="mt14">
+        <h2 class="heading">{{ t('Type or say what you lifted', 'Écrivez ou dites ce que vous avez soulevé') }}</h2>
+        <p class="body yellow-ink" style="margin: 10px 0">{{ t('"Lat pulldown 60kg, 10 reps, 3 sets. Face pull 10kg."', '« Tirage vertical 60kg, 10 reps, 3 séries. Face pull 10kg. »') }}</p>
+        <p class="small quiet">{{ t(`Palier keeps the weight, sets and reps of every exercise. After ${days()} days at the same weight, or as soon as your reps have earned it, it tells you what to load next.`, `Palier retient le poids, les séries et les reps de chaque exercice. Après ${days()} jours au même poids, ou dès que vos reps le méritent, il vous dit quoi charger ensuite.`) }}</p>
+        <a class="btn yellow start" style="margin-top: 18px" routerLink="/log">{{ t('Log a workout', 'Noter une séance') }}</a>
+      </p-tile>
+      <p-section [title]="t('Or just tell Claude', 'Ou dites-le à Claude')">
+        <div class="panel pad">
+          <p class="body ink2 mb12">{{ t('Connect Claude once, then dictate your workout to it on your phone. It lands here by itself.', 'Connectez Claude une fois, puis dictez-lui votre séance sur votre téléphone. Elle arrive ici toute seule.') }}</p>
+          <a class="btn outline" routerLink="/profile/claude">{{ t('Connect Claude', 'Connecter Claude') }}</a>
+        </div>
+      </p-section>
+    } @else {
+      <div [class.columns]="wide()">
+        <div class="stack">
+          @if (!plan() || plan()!.over) {
+            <p-invitation class="mb20" />
+          } @else {
+            @if (session(); as s) {<p-session-tile [day]="s" />}
+            @if (next(); as n) {
+              <a class="panel row g12 tap" [class.mt12]="session()" style="padding: 12px 16px" [routerLink]="['/plan', iso(n.date)]">
+                <p-icon name="event_available" class="blue" />
+                <span class="grow"><span class="strong" style="display: block">{{ t('Next:', 'Prochaine :') }} {{ n.name }}</span><span class="small ink2">{{ fullDay(n.date) }}</span></span>
+                <p-icon name="chevron_right" class="ink3" />
+              </a>
+            }
+            <div style="height: 20px"></div>
+          }
+          @if (due().length) {
+            @let p = due()[at()];
+            <p-tile (touchstart)="from = $event.touches[0].clientX" (touchend)="swipe($event.changedTouches[0].clientX - from)">
+              <p-statement [p]="p" />
+              <div class="row mt20">
+                <a class="btn yellow grow" routerLink="/log" [queryParams]="{ exercise: p.exerciseId }">{{ t('Log it', 'Noter') }}</a>
+                <a class="btn outline" style="margin-left: 10px" [routerLink]="['/exercise', p.exerciseId]">{{ t('History', 'Historique') }}</a>
+                <button class="icon-btn quiet" (click)="snooze(p)" [attr.aria-label]="t('Remind me in a week', 'Me le rappeler dans une semaine')" [title]="t('Remind me in a week', 'Me le rappeler dans une semaine')"><p-icon name="snooze" /></button>
+              </div>
+            </p-tile>
+            @if (due().length > 1) {
+              <div class="box" style="margin-top: 10px">
+                <div class="chips may-wrap">
+                  @for (d of due(); track d.exerciseId) {<button class="chip" [class.on]="$index === at()" [attr.aria-pressed]="$index === at()" (click)="index.set($index)">{{ d.name }}</button>}
+                </div>
+              </div>
+            }
+          }
+          @if (building().length) {
+            <p-section [title]="t('On the way', 'En cours')" [hint]="t('Each notch is a day at the same weight.', 'Chaque cran est un jour au même poids.')">
+              <div class="panel rows">@for (p of building(); track p.exerciseId) {<p-progression [p]="p" [today]="b.today" />}</div>
+            </p-section>
+          }
+          @if (b.resting.length) {
+            <p-section [title]="t('Not trained lately', 'Pas travaillés récemment')">
+              <div class="panel rows">@for (p of b.resting; track p.exerciseId) {<p-progression [p]="p" [today]="b.today" />}</div>
+            </p-section>
+          }
+        </div>
+        <div>
+          @if (store.stats(); as s) {
+            <p-section [title]="t('This week', 'Cette semaine')">
+              <div class="panel pad">
+                <div class="week">
+                  @for (d of week(); track $index) {
+                    <div role="img" [attr.aria-label]="fullDay(d.day) + (d.trained ? t(', trained', ', entraîné') : '')"><span class="tiny" [class]="d.today ? 'ink' : 'ink3'">{{ weekdayLetter(d.day) }}</span><i [class.trained]="d.trained" [class.today]="d.today"></i></div>
+                  }
+                </div>
+                <p class="small-strong mt14">{{ b.sessionsThisWeek >= s.weeklySessionsGoal ? t(`Goal reached: ${b.sessionsThisWeek} of ${s.weeklySessionsGoal} sessions`, `Objectif atteint : ${b.sessionsThisWeek} séances sur ${s.weeklySessionsGoal}`) : t(`${b.sessionsThisWeek} of ${s.weeklySessionsGoal} sessions`, `${b.sessionsThisWeek} séances sur ${s.weeklySessionsGoal}`) }}</p>
+                @if (s.streakWeeks > 1) {<p class="small ink2">{{ t(`${s.streakWeeks} weeks in a row at your goal`, `${s.streakWeeks} semaines de suite à votre objectif`) }}</p>}
+              </div>
+            </p-section>
+            @if (s.climbs.length) {
+              <p-section [title]="t('Steps climbed', 'Paliers franchis')" [hint]="t(`${s.climbsLast30Days} in the last 30 days`, `${s.climbsLast30Days} sur les 30 derniers jours`)">
+                <div class="panel rows">
+                  @for (c of s.climbs.slice(0, 4); track $index) {
+                    <a class="tile tap" [routerLink]="['/exercise', c.exerciseId]"><span class="grow"><span class="strong" style="display: block">{{ c.name }}</span><span class="small ink2">{{ ago(c.date, b.today) }}</span></span><span><span class="small ink2">{{ kg(c.fromKg) }} → </span><span class="strong green">{{ kg(c.toKg) }} kg</span></span></a>
+                  }
+                </div>
+              </p-section>
+            }
+          }
+          @if (b.lastWorkout; as last) {
+            <p-section [title]="t('Last workout', 'Dernière séance')">
+              <a class="panel pad tap" [routerLink]="['/workout', iso(last.date)]">
+                <span class="strong" style="display: block">{{ last.name }}</span>
+                <span class="small ink2">{{ ago(last.date, b.today) }}, {{ t(`${last.setCount} sets`, `${last.setCount} séries`) }}, {{ tonnage(last.volumeKg) }}</span>
+                <span class="small" style="display: block; margin-top: 10px">
+                  @for (e of last.exercises; track $index) {<span class="row top g12" style="padding: 3px 0"><span class="grow">{{ e.name }}</span><span class="grow right ink2">{{ describeSets(e.sets) }}</span></span>}
+                </span>
+              </a>
+            </p-section>
+          }
+        </div>
+      </div>
+    }
+  } @else {
+    <p-loading [error]="store.error()" (retry)="store.refresh()" />
+  }
+</p-page>

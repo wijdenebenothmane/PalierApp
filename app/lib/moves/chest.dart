@@ -35,10 +35,10 @@ Shot benchPress(Take k, {double incline = 0, double width = 0.40, double touch =
 }
 
 /// Seated machine presses, pushing along [way].
-Shot _machinePress(Take k, {double y = 0.88, V3 way = const V3(0, 0.02, 1)}) {
+Shot _machinePress(Take k, {double y = 0.88, V3 way = const V3(0, 0.02, 1), double travel = 0.40}) {
   final p = seated(k, y: 0.53, lean: -10, reach: k.at(-0.02, 0.02), feet: 0.22, footZ: 0.40);
-  final from = V3(0.33, y + k.by(Flaw.flare, 0.09), 0.06);
-  p.arms = Arm(from + way.unit * k.at(0, 0.405) - V3(k.at(0, 0.09), 0, 0), elbow: mix(const V3(0.55, -0.55, -1), const V3(1, 0.55, -0.6), k.by(Flaw.flare, 1)), thumb: over);
+  final from = V3(0.36, y + k.by(Flaw.flare, 0.09), 0.14);
+  p.arms = Arm(from + way.unit * k.at(0, travel) - V3(k.at(0, 0.09), 0, 0), elbow: mix(const V3(0.55, -0.55, -1), const V3(1, 0.55, -0.6), k.by(Flaw.flare, 1)), thumb: over);
   final g = Gear()
     ..stool(p.hip, back: 0.14)
     ..backrest(p, from: 0.03, to: 0.62)
@@ -58,7 +58,7 @@ Shot _machinePress(Take k, {double y = 0.88, V3 way = const V3(0, 0.02, 1)}) {
 }
 
 /// Arms opening and closing around the shoulders. [angle] 0 is straight out to the side, 90 straight in front.
-Arm _hug(Pose p, double angle, {double length = 0.56, double drop = 0, V3 thumb = V3.up, double bend = 1}) {
+Arm _hug(Pose p, double angle, {double length = 0.604, double drop = 0, V3 thumb = V3.up, double bend = 1}) {
   final a = rad(angle), way = V3(cos(a), -drop, sin(a));
   return Arm(p.shoulder(1) + way.unit * length, elbow: V3(sin(a) * 1.0, -0.25 * bend, -cos(a) * 1.0), thumb: thumb);
 }
@@ -136,7 +136,7 @@ final chestMoves = <Move>[
     yaw: 52,
     works: const [Region.chest, Region.frontDelt],
     helps: const [Region.triceps],
-    act: (k) => _machinePress(k, y: 0.94, way: const V3(0, 0.62, 1)),
+    act: (k) => _machinePress(k, y: 0.94, way: const V3(0, 0.62, 1), travel: 0.43),
     setup: ('Handles level with the upper chest, shoulder blades pinched on the pad.', 'Poignées à hauteur du haut de la poitrine, omoplates serrées contre le dossier.'),
     go: ('Push up and forward, along the path of the machine.', 'Poussez vers le haut et l\'avant, en suivant la machine.'),
     back: ('Return under control, without letting the plates touch.', 'Revenez en contrôlant, sans laisser les plaques se toucher.'),
@@ -188,7 +188,7 @@ final chestMoves = <Move>[
         ..rightLeg = foot(0.10, -0.24, out: 16).mirrored;
       final a = rad(k.at(6, 96)), drop = k.at(-0.18, 0.62);
       final straight = k.by(Flaw.elbows, 1);
-      p.arms = Arm(p.shoulder(1) + V3(cos(a), -drop, sin(a)).unit * (straight > 0 ? lerp(0.40, 0.42, k.t) : 0.565), elbow: straight > 0 ? const V3(0.6, -0.4, -1) : V3(sin(a), 0.35, -cos(a) * 0.9), thumb: V3(0, k.at(0.9, 0.5), k.at(0.4, 1)));
+      p.arms = Arm(p.shoulder(1) + V3(cos(a), -drop, sin(a)).unit * (straight > 0 ? lerp(0.40, 0.42, k.t) : 0.604), elbow: straight > 0 ? const V3(0.6, -0.4, -1) : V3(sin(a), 0.35, -cos(a) * 0.9), thumb: V3(0, k.at(0.9, 0.5), k.at(0.4, 1)));
       final g = Gear();
       for (final s in [1.0, -1.0]) {
         final pulley = V3(s * 0.98, 1.92, -0.10), h = p.grip(s.toInt());
@@ -222,7 +222,7 @@ final chestMoves = <Move>[
       final p = lying(k);
       final a = rad(k.at(100, 8 - k.by(Flaw.sag, 30)));
       final way = V3(cos(a), sin(a), 0.10);
-      p.arms = Arm(p.shoulder(1) + way.unit * (k.flaw == Flaw.elbows ? 0.618 : 0.555), elbow: V3(sin(a), -cos(a).abs() - 0.2, 0.2), thumb: const V3(0, 0, -1));
+      p.arms = Arm(p.shoulder(1) + way.unit * (k.flaw == Flaw.elbows ? 0.619 : 0.594), elbow: V3(sin(a), -cos(a).abs() - 0.2, 0.2), thumb: const V3(0, 0, -1));
       return Shot(p, Gear()
         ..bench(0.445, -0.86, 0.20)
         ..dumbbells(p));
@@ -242,7 +242,7 @@ final chestMoves = <Move>[
     works: const [Region.chest, Region.triceps],
     helps: const [Region.frontDelt],
     act: (k) {
-      final p = Pose(hip: V3(0, k.at(1.285, 1.005), k.at(-0.05, -0.15)), lean: k.at(10, 30), neck: k.at(-6, -16), shrug: k.at(-0.015, 0.005) + k.by(Flaw.shrug, 0.075))
+      final p = Pose(hip: V3(0, k.at(1.325, 1.10), k.at(-0.05, -0.15)), lean: k.at(10, 30), neck: k.at(-6, -16), shrug: k.at(-0.015, 0.005) + k.by(Flaw.shrug, 0.075))
         ..legs = const Leg(V3(0, 0, 0));
       p.legs = Leg(p.hip + V3(0.07, k.at(-0.70, -0.66), k.at(-0.38, -0.40)), knee: const V3(0.05, 0, 1), follow: 120);
       final flare = k.by(Flaw.flare, 1);
@@ -274,13 +274,13 @@ final chestMoves = <Move>[
     helps: const [Region.triceps, Region.frontDelt, Region.abs],
     act: (k) {
       final feet = onToes(0.075, -0.905, 72, knee: const V3(0, -1, 0.2)), ankle = feet.ankle;
-      final sag = k.by(Flaw.sag, 1), rise = k.at(0.436, 0.091);
+      final sag = k.by(Flaw.sag, 1), rise = k.at(0.436, 0.12);
       final a = asin(rise / 1.325), way = V3(0, sin(a), cos(a));
       final hip = V3(0, ankle.y, ankle.z) + way * 0.865 + V3(0, -0.13 * sag * k.at(0.9, 0.35), 0);
       final p = Pose(hip: hip, lean: 90 - a * 180 / pi - 12 * sag, round: -30 * sag, neck: -14 + k.by(Flaw.neck, 44))
         ..legs = feet;
       final flare = k.by(Flaw.flare, 1);
-      p.arms = Arm(V3(lerp(0.255, 0.36, flare), 0.035, lerp(0.455, 0.53, flare)), elbow: mix(const V3(0.55, 0.5, -1), const V3(1, 0.3, 0.05), flare), thumb: over, hand: const V3(0, -0.10, 1), open: true);
+      p.arms = Arm(V3(lerp(0.29, 0.39, flare), 0.035, lerp(0.455, 0.53, flare)), elbow: mix(const V3(0.55, 0.5, -1), const V3(1, 0.3, 0.05), flare), thumb: over, hand: const V3(0, -0.10, 1), open: true);
       return Shot(p, Gear()..box(const V3(0, 0.006, -0.18), 0.66, 0.012, 1.75, Paints.pad, round: 0.004));
     },
     setup: ('Hands under the shoulders, body in one straight line from head to heels.', 'Mains sous les épaules, corps en ligne droite de la tête aux talons.'),

@@ -1,0 +1,70 @@
+# The Angular site in web/. Every branch builds it; main also publishes it on Vercel.
+# Repository secrets: PALIER_URL (the server), VERCEL_TOKEN, VERCEL_ORG_ID and VERCEL_PROJECT_ID. Without them nothing is published.
+name: Web
+
+on:
+  push:
+    branches: ['**']
+    paths: ['web/**', '.github/workflows/web.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
+  vercel:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: vercel
+    defaults:
+      run:
+        working-directory: web
+    env:
+      API_URL: ${{ secrets.PALIER_URL }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is everything there to publish?
+        id: check
+        run: |
+          if [ -z "$API_URL" ] || [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_ORG_ID" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
+            echo "::warning::Site not published: add the secrets PALIER_URL, VERCEL_TOKEN, VERCEL_ORG_ID and VERCEL_PROJECT_ID."
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.publish
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Point the site at the server
+        if: steps.check.outputs.publish
+        run: |
+          sed -i "s#https://RENDER-ADDRESS.onrender.com#${API_URL%/}#" vercel.json
+          if grep -q RENDER-ADDRESS vercel.json; then echo "::error::The server address was not filled in."; exit 1; fi
+      - name: Build and publish
+        if: steps.check.outputs.publish
+        run: |
+          npm install --global vercel@69.10.0
+          vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+          vercel build --prod --token="$VERCEL_TOKEN"
+          vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"

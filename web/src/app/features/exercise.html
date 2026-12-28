@@ -1,0 +1,62 @@
+@if (detail(); as d) {
+  @let e = d.exercise;
+  @let p = d.progression;
+  <p-page [back]="true" [title]="e.name" [subtitle]="`${muscleLabel(e.muscle)}, ${equipmentLabel(e.equipment).toLowerCase()}`" [refresh]="load">
+    <div actions class="row">
+      <button class="icon-btn" (click)="settings()" [attr.aria-label]="t('Settings for this exercise', 'Réglages de cet exercice')" [title]="t('Settings for this exercise', 'Réglages de cet exercice')"><p-icon name="tune" /></button>
+      @if (sending()) {<p-spinner style="margin: 12px" [size]="20" />} @else if (menu().length) {<p-menu [label]="t('More', 'Plus')" [items]="menu()" />}
+    </div>
+    @if (p) {
+      <p-tile>
+        <p-statement [p]="p" [showName]="false" />
+        <a class="btn mt16" [class.yellow]="p.needsAttention" [style.background]="p.needsAttention ? null : '#39444b'" [style.color]="p.needsAttention ? null : 'var(--on-rubber)'" routerLink="/log" [queryParams]="{ exercise: e.id }">{{ t('Log it', 'Noter') }}</a>
+      </p-tile>
+    }
+    @if (e.slug && moves.has(e.slug)) {
+      <p-section [title]="t('How to do it', 'Le bon mouvement')"><p-guide [slug]="e.slug" [name]="e.name" [progression]="p" /></p-section>
+    }
+    @if (e.picture) {
+      <div class="mb20" [class.mt20]="p">
+        <div class="photo" role="img" [attr.aria-label]="t(`Photo of ${e.name}`, `Photo : ${e.name}`)"><p-photo class="whole" [exerciseId]="e.id" [version]="e.picture" /></div>
+        @if (d.pictureCredit) {<a class="small ink3" style="display: block; padding: 8px 0" [attr.href]="d.picturePage" target="_blank" rel="noopener">{{ t(`Photo: ${d.pictureCredit} (made smaller)`, `Photo : ${d.pictureCredit} (réduite)`) }}</a>}
+      </div>
+    } @else if (admin() && e.shared) {
+      <button class="btn mb20" [class.mt20]="p" style="width: 100%" [disabled]="sending()" (click)="file.click()"><p-icon name="add_a_photo" [size]="18" />{{ t('Add a photo', 'Ajouter une photo') }}</button>
+    }
+    @if (d.howTo.length || d.animationUrl) {
+      <p-section [title]="t('How to do it', 'Le bon mouvement')">
+        <div class="panel pad">
+          <ol>@for (step of d.howTo; track $index) {<li class="row top mb10"><span class="strong ink3" style="width: 26px">{{ $index + 1 }}</span><span class="grow">{{ step }}</span></li>}</ol>
+          @if (d.animationUrl) {
+            <a class="btn text" [href]="d.animationUrl" target="_blank" rel="noopener"><p-icon name="open_in_new" [size]="18" />{{ t('See the animation on GitHub', `Voir l'animation sur GitHub`) }}</a>
+            <p class="small ink3">© Gym visual</p>
+          }
+        </div>
+      </p-section>
+    }
+    @if (p) {
+      <p-section [title]="max() ? t('Estimated max', 'Max estimé') : t('Your staircase', 'Votre escalier')">
+        @if (e.equipment !== 'bodyweight') {<p-segments trailing [options]="[{ value: false, label: t('Weight', 'Poids') }, { value: true, label: 'Max' }]" [value]="max()" (valueChange)="max.set($event)" />}
+        <div class="panel pad"><p-staircase [detail]="d" [estimatedMax]="max()" /></div>
+      </p-section>
+      @if (d.records.length) {
+        <p-section [title]="t('Records', 'Records')">
+          <div class="panel rows">@for (r of d.records.slice(0, 4); track $index) {<div class="tile single"><p-icon name="military_tech" class="green" /><span class="strong grow">{{ r.text }}</span><span class="small ink2">{{ shortDay(r.date) }}</span></div>}</div>
+        </p-section>
+      }
+      <p-section [title]="t('Sessions', 'Séances')">
+        <div class="panel rows">
+          @for (s of sessions(); track $index) {
+            <a class="row tap" style="padding: 12px 16px" [routerLink]="['/workout', iso(s.date)]"><span class="small ink2" style="width: 64px">{{ shortDay(s.date) }}</span><span class="strong grow">{{ describeSets(s.sets) }}</span>
+              @if (s.assumed) {<span class="heavier" [title]="t('Some numbers were assumed', 'Certains chiffres ont été supposés')"><p-icon name="help_outline" [size]="18" /></span>}</a>
+          }
+        </div>
+      </p-section>
+    } @else {
+      <p-empty [title]="t('Not done yet', 'Pas encore fait')" [text]="t(`Range of ${e.repMin} to ${e.repMax} reps, up ${kg(e.stepKg)} kg at a time.`, `Fourchette de ${e.repMin} à ${e.repMax} reps, par paliers de ${kg(e.stepKg)} kg.`)"><a class="btn" routerLink="/log">{{ t('Log a workout', 'Noter une séance') }}</a></p-empty>
+    }
+  </p-page>
+} @else {
+  <p-page [back]="true" title=""><p-loading [error]="error()" (retry)="load()" /></p-page>
+}
+<input #file hidden type="file" accept="image/*" (change)="addPhoto(file)" />

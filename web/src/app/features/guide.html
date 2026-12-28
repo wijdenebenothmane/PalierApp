@@ -1,0 +1,60 @@
+<div class="guide">
+  <div #scene class="scene" role="img" [attr.aria-label]="t(`${name()} shown in 3D by a mannequin`, `${name()} montré en 3D par un mannequin`)" (pointerdown)="grab($event)" (pointermove)="pull($event)" (pointerup)="held = null" (pointercancel)="held = null">
+    @if (!prepared()) {
+      <div class="waiting" [class.alone]="alone()">
+        <p-move [slug]="slug()" />
+        @if (!alone()) {<div class="loading" role="progressbar" [attr.aria-label]="t('Loading the 3D view', 'Chargement de la vue 3D')"></div>}
+      </div>
+    }
+    <div #live class="live" [hidden]="!prepared()"></div>
+    <canvas #marks class="marks" [hidden]="!prepared()"></canvas>
+    @if (prepared()) {<p-cast class="faces" [labels]="false" [busy]="changing()" (pointerdown)="$event.stopPropagation()" />}
+  </div>
+  @if (!alone()) {
+    <div class="controls">
+      <button type="button" class="icon-btn" (click)="film().playing.set(!film().playing())" [attr.aria-label]="film().playing() ? t('Pause', 'Pause') : t('Play', 'Lecture')" [title]="film().playing() ? t('Pause', 'Pause') : t('Play', 'Lecture')"><p-icon [name]="film().playing() ? 'pause' : 'play_arrow'" /></button>
+      <input #slider type="range" min="0" max="1" step="0.001" [value]="film().mark()" [style.--at]="film().mark() * 100 + '%'" [attr.aria-label]="t('Position in the movement', 'Position dans le mouvement')" [attr.aria-valuetext]="say(film().half() === 0 ? move().firstName : move().secondName)"
+        (pointerdown)="film().scrubbing = true" (pointerup)="film().scrubbing = false" (pointercancel)="film().scrubbing = false" (input)="film().seek(slider.valueAsNumber); stale = true" />
+      <button type="button" class="btn text" [class.on]="film().speed() !== 1" [attr.aria-pressed]="film().speed() !== 1" (click)="film().speed.set(film().speed() === 1 ? 0.4 : 1)">{{ t('Slow', 'Ralenti') }}</button>
+      <button type="button" class="icon-btn" (click)="film().turn()" [attr.aria-label]="t('Turn around', 'Tourner autour')" [title]="t('Turn around', 'Tourner autour')"><p-icon name="threesixty" /></button>
+    </div>
+  }
+  <div class="versions" [class.four]="move().spec.wrong.length > 2">
+    <button type="button" class="small-strong" style="--tint: #4cc98a" [attr.aria-pressed]="film().mistake() === null" (click)="film().show(null, still())"><p-icon name="check" />{{ t('Good form', 'Bon geste') }}</button>
+    @for (m of move().spec.wrong; track m) {
+      <button type="button" class="small-strong" style="--tint: #ff7c78" [attr.aria-pressed]="film().mistake() === m" (click)="film().show(m, still())"><p-icon name="close" />{{ t('Mistake', 'Erreur') }} {{ $index + 1 }}</button>
+    }
+  </div>
+</div>
+
+<div class="mt16">
+  @if (film().mistake(); as m) {
+    <div class="row top g12" style="padding: 10px 12px 10px 14px" aria-live="polite">
+      <p-icon name="error_outline" class="red" />
+      <div class="grow">
+        <h3 class="strong">{{ say(m.title) }}</h3>
+        <p class="body ink2 mt2">{{ say(m.fix) }}</p>
+      </div>
+    </div>
+  } @else {
+    @for (s of steps(); track $index) {
+      <div class="step" [class.now]="s.half === film().half() && !still() && !alone()">
+        <div class="row">
+          <h3 class="strong grow">{{ s.title }}</h3>
+          @if (s.breath) {<span class="breath small ink2"><p-icon name="air" />{{ s.breath }}</span>}
+        </div>
+        <p class="body ink2 mt2">{{ s.text }}</p>
+      </div>
+    }
+  }
+</div>
+
+<div class="mt16">
+  <p class="works small"><i style="background: #2a66f0"></i><span><b class="small-strong">{{ t('Works', 'Travaille') }}</b>&nbsp;&nbsp;<span class="ink2">{{ regions(move().spec.works) }}</span></span></p>
+  @if (move().spec.helps.length) {
+    <p class="works small"><i style="background: #8fb4fa"></i><span><b class="small-strong">{{ t('Helps', 'Aide') }}</b>&nbsp;&nbsp;<span class="ink2">{{ regions(move().spec.helps) }}</span></span></p>
+  }
+</div>
+@if (plates()) {
+  <p class="small ink2" style="margin-top: 10px">{{ t(`The bar is loaded with your next weight, ${kg(progression()!.nextWeightKg)} kg.`, `La barre porte votre prochain poids, ${kg(progression()!.nextWeightKg)} kg.`) }}</p>
+}

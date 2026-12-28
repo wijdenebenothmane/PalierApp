@@ -1,0 +1,33 @@
+@if (store.stats(); as s) {
+  @if (s.totalWorkouts === 0) {
+    <p-page [title]="t('Progress', 'Progrès')">
+      <p-empty [title]="t('Your progress will show here', 'Vos progrès apparaîtront ici')" [text]="t('Weight increases, volume and sets per muscle start with your first workout.', 'Hausses de poids, volume et séries par muscle commencent avec votre première séance.')"><a class="btn" routerLink="/log">{{ t('Log a workout', 'Noter une séance') }}</a></p-empty>
+    </p-page>
+  } @else {
+    @let n = s.climbsLast30Days;
+    <p-page [title]="n === 0 ? t('No weight added in 30 days', 'Aucun poids ajouté en 30 jours') : n === 1 ? t('One step up in 30 days', 'Un palier franchi en 30 jours') : t(`${n} steps up in 30 days`, `${n} paliers franchis en 30 jours`)" [subtitle]="t('Progress', 'Progrès')" [refresh]="refresh">
+      <p-section [title]="t('Weight lifted per week', 'Poids soulevé par semaine')"><div class="panel pad"><p-weekly [weeks]="s.weeks" /></div></p-section>
+      <p-section [title]="t('Sets per muscle this week', 'Séries par muscle cette semaine')" [hint]="t('Helper muscles count for half a set.', 'Les muscles secondaires comptent pour une demi-série.')"><div class="panel pad"><p-muscles [muscles]="s.muscles" /></div></p-section>
+      <p-section [title]="t('Steps climbed', 'Paliers franchis')">
+        <div class="panel rows">
+          @for (c of s.climbs.slice(0, 12); track $index) {
+            <a class="tile tap" [routerLink]="['/exercise', c.exerciseId]"><span class="grow"><span class="strong" style="display: block">{{ c.name }}</span><span class="small ink2">{{ shortDay(c.date) }}</span></span><span><span class="small ink2">{{ kg(c.fromKg) }} → </span><span class="strong green">{{ kg(c.toKg) }} kg</span></span></a>
+          } @empty {
+            <p class="pad body ink2">{{ t('The first time you go heavier on an exercise, it shows here.', 'La première fois que vous monterez en charge, ce sera ici.') }}</p>
+          }
+        </div>
+      </p-section>
+      @if (s.records.length) {
+        <p-section [title]="t('Latest records', 'Derniers records')">
+          <div class="panel rows">
+            @for (r of s.records.slice(0, 8); track $index) {
+              <a class="tile tap" [routerLink]="['/exercise', r.exerciseId]"><p-icon name="military_tech" class="green" /><span class="grow"><span class="strong" style="display: block">{{ r.exerciseName }}</span><span class="small ink2">{{ r.text }}</span></span><span class="small ink2">{{ shortDay(r.date) }}</span></a>
+            }
+          </div>
+        </p-section>
+      }
+    </p-page>
+  }
+} @else {
+  <p-page [title]="t('Progress', 'Progrès')"><p-loading [error]="store.error()" (retry)="store.refresh()" /></p-page>
+}

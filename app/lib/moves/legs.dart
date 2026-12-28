@@ -12,7 +12,7 @@ import 'stage.dart';
 Pose _squat(Take k, {double depth = 0.495, double back = -0.215, double lean = 41, double feet = 0.17, double out = 20, double footZ = 0, double startLean = 3}) {
   final heels = k.by(Flaw.heels, 1) * part(k.t, 0.25, 1), drop = part(k.t, 0, 1) * 0.4 + k.t * 0.6;
   final p = Pose(
-    hip: V3(0, lerp(0.94, depth + 0.02 * heels, k.t), lerp(0, back + 0.13 * heels, drop)),
+    hip: V3(0, lerp(0.945, depth + 0.02 * heels, k.t), lerp(0, back + 0.13 * heels, drop)),
     lean: lerp(startLean, lean + 6 * heels, drop) + k.by(Flaw.swing, 30 * k.t),
     round: k.by(Flaw.roundBack, 40 * k.t),
     neck: lerp(0, -lean * 0.42, drop),
@@ -341,7 +341,7 @@ final legMoves = <Move>[
     works: const [Region.hamstrings, Region.glutes],
     helps: const [Region.lowerBack, Region.lats],
     act: (k) {
-      final p = Pose(hip: V3(0, k.at(0.94, 0.865), k.at(0, -0.225)), lean: k.at(0, 66), round: k.by(Flaw.roundBack, 50 * k.t), neck: k.at(0, -24))..legs = foot(0.12, 0, kneeOut: 0.1)..close = true;
+      final p = Pose(hip: V3(0, k.at(0.945, 0.865), k.at(0, -0.225)), lean: k.at(0, 66), round: k.by(Flaw.roundBack, 50 * k.t), neck: k.at(0, -24))..legs = foot(0.12, 0, kneeOut: 0.1)..close = true;
       if (k.flaw == Flaw.lock) p.legs = foot(0.12, 0.10, kneeOut: 0.1);
       p.arms = Arm(hang(p, 0.265, k.at(0.115, 0.095) + k.by(Flaw.drift, 0.20 * k.t)), elbow: const V3(0.3, 0, -1), thumb: over);
       return Shot(p, Gear()..bar(p, k));
@@ -538,9 +538,9 @@ final legMoves = <Move>[
     act: (k) {
       final stand = part(k.t, 0, 0.75), squat = k.by(Flaw.swing, 1) * (1 - stand);
       final p = Pose(hip: V3(0, lerp(0.80, 0.94, stand) - 0.22 * squat, lerp(-0.25, 0.01, stand) + 0.06 * squat), lean: lerp(62, -2, stand) - 32 * squat, round: k.by(Flaw.roundBack, 50 * (1 - stand)) - k.by(Flaw.arch, 34 * stand), neck: lerp(-22, 0, stand))
-        ..legs = foot(0.21, 0, out: 18, kneeOut: 0.3);
-      final a = k.at(-32 + 26 * squat, k.flaw == Flaw.drift ? 128 : 86);
-      final mid = (p.shoulder(1) + p.shoulder(-1)) * 0.5 + swing(a) * 0.572;
+        ..legs = foot(0.25, 0, out: 22, kneeOut: 0.45);
+      final a = k.at(-26 + 20 * squat, k.flaw == Flaw.drift ? 128 : 86);
+      final mid = (p.shoulder(1) + p.shoulder(-1)) * 0.5 + swing(a) * 0.6;
       p.arms = Arm(mid + const V3(0.042, 0, 0), elbow: const V3(1, -0.3, 0), thumb: over);
       return Shot(p, Gear()..kettlebell(mid, swing(a - lerp(14, -4, k.t))));
     },

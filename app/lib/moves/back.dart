@@ -8,7 +8,7 @@ import 'stage.dart';
 
 /// Hanging from a bar, the body rises to the hands.
 Shot _pullUp(Take k, {bool assisted = false}) {
-  final p = Pose(hip: V3(0, k.at(1.205, 1.60), k.at(-0.01, -0.13)), lean: k.at(-2, -14) - k.by(Flaw.swing, 16 * (1 - k.t)), shrug: k.at(0.035, -0.01) + k.by(Flaw.shrug, 0.05), neck: k.at(-4, -10));
+  final p = Pose(hip: V3(0, k.at(1.158, 1.60), k.at(-0.01, -0.13)), lean: k.at(-2, -14) - k.by(Flaw.swing, 16 * (1 - k.t)), shrug: k.at(0.035, -0.01) + k.by(Flaw.shrug, 0.05), neck: k.at(-4, -10));
   final hip = p.hip, forth = k.by(Flaw.swing, k.at(0.55, 0.1));
   if (assisted) {
     p.legs = through(p.hipJoint(1), hip + V3(0.12, -0.43, 0.09), hip + const V3(0.12, -0.45, -0.34), follow: 150);
@@ -48,8 +48,8 @@ final backMoves = <Move>[
     works: const [Region.lats],
     helps: const [Region.biceps, Region.midBack, Region.rearDelt],
     act: (k) {
-      final p = seated(k, lean: k.at(-6, -14) - k.by(Flaw.swing, 34 * k.t), shrug: k.at(0.035, -0.012), neck: -4);
-      p.arms = Arm(k.move(const V3(0.38, 1.505, 0.10), V3(0.38, 0.985, 0.135 - k.by(Flaw.swing, 0.12))), elbow: V3(0.25, -1, k.at(0, -0.35)), thumb: over);
+      final p = seated(k, lean: k.at(-4, -20) - k.by(Flaw.swing, 28 * k.t), shrug: k.at(0.035, -0.012), neck: -4);
+      p.arms = Arm(k.move(press(p, 0.38, 0.09), V3(0.38, 0.93, 0.03 - k.by(Flaw.swing, 0.12))), elbow: V3(0.25, -1, k.at(0, -0.35)), thumb: over);
       final bar = (p.grip(1) + p.grip(-1)) * 0.5;
       final g = Gear()
         ..stool(p.hip)
@@ -83,7 +83,7 @@ final backMoves = <Move>[
     act: (k) {
       final p = seated(k, y: 0.45, legs: false, lean: k.at(12, -4) + k.by(Flaw.swing, k.at(26, -26)), round: k.at(8, -4), reach: k.at(0.04, -0.02), neck: k.at(-8, 0))
         ..legs = Leg(const V3(0.13, 0.36, 0.77), knee: const V3(0.12, 1, 0.3), toes: const V3(0.1, 1, 0.15), sole: const V3(0, -0.2, 1));
-      p.arms = Arm(k.move(V3(0.055, 0.80, 0.665 + k.by(Flaw.swing, 0.12)), V3(0.055, 0.665, 0.185 - k.by(Flaw.swing, 0.14))), elbow: const V3(0.22, -0.55, -1), thumb: const V3(0, 1, 0.25));
+      p.arms = Arm(k.move(V3(0.055, 0.78, 0.755 + k.by(Flaw.swing, 0.12)), V3(0.055, 0.665, 0.215 - k.by(Flaw.swing, 0.14))), elbow: const V3(0.22, -0.55, -1), thumb: const V3(0, 1, 0.25));
       final mid = (p.grip(1) + p.grip(-1)) * 0.5, link = mid + const V3(0, 0, 0.11);
       final g = Gear()
         ..pad(const V3(0, 0.35, -0.30), const V3(0, 0.35, 0.32), V3.up, width: 0.34)
@@ -197,7 +197,7 @@ final backMoves = <Move>[
       p.leftLeg = through(p.hipJoint(1), const V3(0.10, 0.515, -0.03), const V3(0.10, 0.525, -0.45), follow: 165);
       p.rightLeg = foot(0.24, -0.10, out: 18).mirrored;
       p.leftArm = const Arm(V3(0.17, 0.470, 0.545), elbow: V3(1, 0, -0.4), thumb: over, hand: V3(0, -0.12, 1), open: true);
-      final low = V3(-0.235, 0.405, 0.42), high = V3(-0.235, 0.84, 0.17);
+      final low = V3(-0.235, 0.385, 0.42), high = V3(-0.235, 0.84, 0.17);
       p.rightArm = Arm(k.flaw == Flaw.elbows ? k.move(low, const V3(-0.52, 0.80, 0.42)) : k.move(low, high), elbow: k.flaw == Flaw.elbows ? const V3(-0.8, 1, 0) : const V3(-0.12, 1, -0.55), thumb: ahead);
       return Shot(p, Gear()
         ..bench(0.455, -0.62, 0.66)
@@ -252,7 +252,7 @@ final backMoves = <Move>[
     helps: const [Region.biceps, Region.rearDelt],
     act: (k) {
       final p = seated(k, y: 0.53, lean: 4 - k.by(Flaw.swing, 22 * k.t), reach: k.at(0.04, -0.02), feet: 0.24, footZ: 0.36);
-      p.arms = Arm(k.move(const V3(0.22, 0.86, 0.615), V3(0.24, 0.82, 0.12 - k.by(Flaw.swing, 0.12))), elbow: const V3(0.35, -0.5, -1), thumb: const V3(0, 1, 0.2));
+      p.arms = Arm(k.move(const V3(0.22, 0.86, 0.665), V3(0.24, 0.82, 0.235 - k.by(Flaw.swing, 0.12))), elbow: const V3(0.35, -0.5, -1), thumb: const V3(0, 1, 0.2));
       final g = Gear()
         ..stool(p.hip)
         ..pad(const V3(0, 0.74, 0.165), const V3(0, 1.02, 0.185), const V3(0, 0, -1), width: 0.26)
@@ -284,8 +284,9 @@ final backMoves = <Move>[
     act: (k) {
       final a = part(k.t, 0, 0.62), b = part(k.t, 0.25, 1);
       // A rounded back brings the shoulders down: the plates stay on the floor because the trunk is held higher.
-      final low = 1 - (b * 0.8 + a * 0.2), round = k.by(Flaw.roundBack, low);
-      final p = standing(k, hip: lerp(0.585, 0.945, a * 0.72 + b * 0.28) + 0.07 * round, z: lerp(-0.345, 0, b), lean: 56 * low - 20 * round, neck: lerp(-26, 0, b))..legs = foot(0.12, 0, kneeOut: 0.12, k: k)..close = true;
+      // The legs push first and the back keeps its angle; past the knees, the hips come through.
+      final low = 1 - (b * 0.88 + a * 0.12), round = k.by(Flaw.roundBack, low);
+      final p = standing(k, hip: lerp(0.662, 0.945, a * 0.55 + b * 0.45) + 0.08 * round, z: lerp(-0.315, 0, a * 0.2 + b * 0.8), lean: 65 * low - 22 * round, neck: lerp(-24, 0, b))..legs = foot(0.12, 0, kneeOut: 0.12, k: k)..close = true;
       p.arms = Arm(hang(p, 0.265, lerp(0.085, 0.115, k.t) + k.by(Flaw.drift, 0.20 * (1 - k.t) + 0.06)), elbow: const V3(0.3, 0, -1), thumb: over);
       return Shot(p, Gear()..bar(p, k));
     },

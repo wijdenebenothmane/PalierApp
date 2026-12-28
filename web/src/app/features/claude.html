@@ -1,0 +1,45 @@
+<p-page [back]="true" [title]="t('Connect Claude', 'Connecter Claude')">
+  <p class="body ink2">{{ t('Once connected, tell Claude what you did, by voice or text, and ask it what to lift next.', 'Une fois connecté, dites à Claude ce que vous avez fait, à la voix ou par écrit, et demandez-lui quoi soulever ensuite.') }}</p>
+  <p-section [title]="t('1. Create a key', '1. Créez une clé')">
+    <div class="panel pad">
+      @if (secret()) {
+        <p class="small-strong heavier mb8">{{ t('Copy it now: it will not be shown again.', 'Copiez-la maintenant : elle ne sera plus affichée.') }}</p>
+        <p-copy [text]="secret()!" />
+      } @else {
+        <button class="btn" style="width: 100%" [disabled]="busy()" (click)="create()">{{ t('Create a key', 'Créer une clé') }}</button>
+      }
+    </div>
+  </p-section>
+  <p-section [title]="t('2. Add Palier to Claude', '2. Ajoutez Palier à Claude')" [hint]="t('Do it once on claude.ai: it then works in the phone app too.', `À faire une fois sur claude.ai : ça marche ensuite aussi dans l'app du téléphone.`)">
+    <div class="panel rows">
+      <div class="pad">
+        <p class="body mb8">{{ t('In claude.ai, open Settings, Connectors, Add custom connector. Paste this address:', 'Dans claude.ai, ouvrez Paramètres, Connecteurs, Ajouter un connecteur personnalisé. Collez cette adresse :') }}</p>
+        <p-copy [text]="url" />
+        <p class="body mt14 mb8">{{ t('Under Request headers, add Authorization with this value:', 'Sous Request headers, ajoutez Authorization avec cette valeur :') }}</p>
+        <p-copy [text]="`Bearer ${key()}`" />
+      </div>
+      <div class="pad">
+        <p class="body mb8">{{ t('Or in Claude Code:', 'Ou dans Claude Code :') }}</p>
+        <p-copy [text]="`claude mcp add --transport http palier ${url} --header &quot;Authorization: Bearer ${key()}&quot;`" />
+      </div>
+    </div>
+  </p-section>
+  <p-section [title]="t('3. Say it', '3. Dites-le')">
+    <div class="panel rows">
+      <p class="pad body">{{ t('"Log lat pulldown 60 kilos, 3 sets of 10, and face pulls at 10 kilos"', '« Note tirage vertical 60 kilos, 3 séries de 10, et face pull à 10 kilos »') }}</p>
+      <p class="pad body">{{ t('"What should I go heavier on today?"', `« Sur quoi je monte en charge aujourd'hui ? »`) }}</p>
+      <p class="pad body">{{ t('"The long pull was 10 reps, not 1"', `« Le long pull c'était 10 reps, pas 1 »`) }}</p>
+    </div>
+  </p-section>
+  @if (error()) {<p-remark>{{ error() }}</p-remark>}
+  @if (keys().length) {
+    <p-section [title]="t('Your keys', 'Vos clés')">
+      <div class="panel rows">
+        @for (k of keys(); track k.id) {
+          <div class="tile" style="padding-right: 8px"><div class="grow"><p class="strong">{{ k.name }}&nbsp;&nbsp;{{ k.prefix }}…</p><p class="small ink2">{{ k.lastUsedAt ? t('Last used', 'Dernière utilisation') + ' ' + ago(k.lastUsedAt, now) : t('Never used', 'Jamais utilisée') }}</p></div>
+            <button class="icon-btn" (click)="revoke(k)" [attr.aria-label]="t(`Remove ${k.prefix}`, `Retirer ${k.prefix}`)"><p-icon name="delete_outline" /></button></div>
+        }
+      </div>
+    </p-section>
+  }
+</p-page>

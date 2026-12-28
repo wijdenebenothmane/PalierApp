@@ -1,0 +1,114 @@
+@if (answers(); as a) {
+  <div class="road">
+    <p-stairs class="grow" [count]="steps.length" [at]="at()" />
+    <button class="btn text muted" [disabled]="busy()" (click)="nav.back()">{{ welcome() === undefined ? t('Close', 'Fermer') : t('Later', 'Plus tard') }}</button>
+  </div>
+  <div class="content">
+    <h1 class="title">{{ heading()[0] }}</h1>
+    <p class="body ink2 mt6 mb20">{{ heading()[1] }}</p>
+    @switch (step()) {
+      @case ('routine') {
+        @for (r of routines; track r) {<button class="choice mb10" [attr.aria-pressed]="a.routine === r" (click)="put({ choose: r })"><span class="heading" style="display: block">{{ routineLabel(r) }}</span><span class="small ink2">{{ routineHint(r) }}</span></button>}
+      }
+      @case ('days') {
+        <div class="days" style="margin-bottom: 18px">@for (d of [1, 2, 3, 4, 5, 6, 7]; track d) {<button [attr.aria-pressed]="a.weekdays.has(d)" [attr.aria-label]="weekdayName(d)" (click)="toggleDay(d)"><i class="strong">{{ weekdayName(d)[0] }}</i></button>}</div>
+        @if (a.days.length) {
+          <div class="panel rows">
+            @for (d of a.days; track d.weekday) {
+              <button class="line tap" style="gap: 0" (click)="muscles(d.weekday, d.muscles)"><span class="small ink2" style="width: 88px">{{ weekdayName(d.weekday) }}</span><span class="grow"><span class="strong" style="display: block">{{ focusLabel(d.focus) }}</span><span class="small" [class]="d.muscles.length ? 'ink2' : 'heavier'">{{ d.muscles.length ? musclesLabel(d.muscles) : t('Tap to choose the muscles', 'Touchez pour choisir les muscles') }}</span></span><p-icon name="edit" class="ink3" [size]="20" /></button>
+            }
+          </div>
+        }
+        <p class="small-strong ink2 mt12">{{ t(`${a.weekdays.size} sessions a week`, `${a.weekdays.size} séances par semaine`) }}</p>
+      }
+      @case ('effort') {
+        <div class="panel rows">
+          <div class="line"><div class="grow"><p class="strong">{{ t('Sets', 'Séries') }}</p><p class="small ink2">{{ t('per exercise', 'par exercice') }}</p></div><p-stepper [value]="a.sets" [min]="1" [max]="10" [label]="t('Sets', 'Séries')" (valueChange)="put({ sets: round($event) })" /></div>
+          <div class="line"><div class="grow"><p class="strong">{{ t('Reps', 'Répétitions') }}</p><p class="small ink2">{{ t('per set', 'par série') }}</p></div><p-stepper [value]="a.reps" [min]="1" [max]="50" [label]="t('Reps', 'Répétitions')" (valueChange)="put({ reps: round($event) })" /></div>
+          <div class="line"><p class="grow strong">{{ t('Rest between sets', 'Repos entre les séries') }}</p><p-stepper [value]="a.restSeconds" [step]="15" [max]="600" unit="s" [label]="t('Rest between sets', 'Repos entre les séries')" (valueChange)="put({ restSeconds: round($event) })" /></div>
+          <div class="line"><div class="grow"><p class="strong">{{ t('Rest between reps', 'Repos entre les répétitions') }}</p><p class="small ink2">{{ t('0 to do them in a row', '0 pour les enchaîner') }}</p></div><p-stepper [value]="a.repPauseSeconds" [max]="30" unit="s" [label]="t('Rest between reps', 'Repos entre les répétitions')" (valueChange)="put({ repPauseSeconds: round($event) })" /></div>
+        </div>
+        <h2 class="heading mt22 mb10">{{ t('Weight from one set to the next', `Le poids d'une série à l'autre`) }}</h2>
+        <div class="row top g10">
+          @for (ramp of [true, false]; track ramp) {
+            <button class="choice grow" [attr.aria-pressed]="a.ramp === ramp" (click)="put({ ramp })">
+              <span class="set-bars mb10">@for (h of bars(a.sets, ramp); track $index) {<i [style.height.px]="h"></i>}</span>
+              <span class="strong" style="display: block">{{ ramp ? t('Heavier each set', 'De plus en plus lourd') : t('Same weight', 'Même poids') }}</span><span class="small ink2">{{ ramp ? '8 · 10 · 12 kg' : '12 · 12 · 12 kg' }}</span>
+            </button>
+          }
+        </div>
+      }
+      @case ('gym') {
+        @for (g of gym(); track g.muscle) {
+          <section style="margin-bottom: 26px">
+            <div class="row mb10"><h2 class="heading grow">{{ muscleLabel(g.muscle) }}</h2><span class="small-strong" [class]="g.chosen ? 'ink2' : 'heavier'">{{ g.chosen ? t(`${g.chosen} chosen`, `${g.chosen} choisi${g.chosen > 1 ? 's' : ''}`) : t('none', 'aucun') }}</span></div>
+            <div class="gym">
+              @for (e of g.list; track e.id) {
+                <button role="checkbox" [attr.aria-checked]="a.exerciseIds.has(e.id)" [attr.aria-label]="e.name" (click)="toggleExercise(e.id)">
+                  <span class="picture">@if (e.slug && moves.has(e.slug)) {<p-move [slug]="e.slug" />} @else {<p-glyph [equipment]="e.equipment" [size]="44" />}</span>
+                  @if (a.exerciseIds.has(e.id)) {<span class="check"><p-icon name="check" /></span>}
+                  <span class="name tiny"><span class="clip2">{{ e.name }}</span></span>
+                </button>
+              }
+            </div>
+            <button class="btn text" (click)="addMachine(g.muscle)"><p-icon name="add" [size]="18" />{{ t(`Add a machine: ${muscleLabel(g.muscle).toLowerCase()}`, `Ajouter une machine : ${muscleLabel(g.muscle).toLowerCase()}`) }}</button>
+          </section>
+        }
+      }
+      @case ('you') {
+        <div class="panel pad row" style="display: flex"><span class="strong grow">{{ t('Body weight', 'Poids du corps') }}</span><p-stepper [value]="a.bodyWeightKg" [min]="30" [max]="300" unit="kg" [label]="t('Body weight', 'Poids du corps')" (valueChange)="put({ bodyWeightKg: $event })" /></div>
+        <h2 class="heading mt22 mb8">{{ t('Who shows you the exercises?', 'Qui vous montre les exercices ?') }}</h2>
+        <p-cast />
+        <h2 class="heading mt22 mb10">{{ t('Your level', 'Votre niveau') }}</h2>
+        @for (l of levels; track l) {<button class="choice mb10" [attr.aria-pressed]="a.level === l" (click)="put({ level: l })"><span class="strong" style="display: block">{{ levelLabel(l) }}</span><span class="small ink2">{{ l === 'beginner' ? t('Less than a year of training', `Moins d'un an d'entraînement`) : l === 'intermediate' ? t('One to three years', 'Un à trois ans') : t('More than three years', 'Plus de trois ans') }}</span></button>}
+      }
+      @case ('pace') {
+        <p-tile><p-climb class="mb16" [steps]="climb()" /><h2 class="heading">{{ t(`${climb()} steps in ${length(a.weeks)}`, `${climb()} paliers en ${length(a.weeks)}`) }}</h2><p class="small quiet">{{ t(`For example 8 · 10 · 12 kg, then 10 · 12 · 14 kg after ${a.stepWeeks} weeks.`, `Par exemple 8 · 10 · 12 kg, puis 10 · 12 · 14 kg après ${a.stepWeeks} semaines.`) }}</p></p-tile>
+        <h2 class="heading mt22 mb10">{{ t('More weight every', 'Plus lourd toutes les') }}</h2>
+        <div class="wrap">@for (w of among([2, 3, 4, 6], a.stepWeeks); track w) {<button class="chip answer" [class.on]="a.stepWeeks === w" [attr.aria-pressed]="a.stepWeeks === w" (click)="put({ stepWeeks: w })">{{ w === 4 ? t('4 weeks (advised)', '4 semaines (conseillé)') : t(`${w} weeks`, `${w} semaines`) }}</button>}</div>
+        <h2 class="heading mt22 mb10">{{ t('Length of the plan', 'Durée du planning') }}</h2>
+        <div class="wrap">@for (w of among([12, 26, 52], a.weeks); track w) {<button class="chip answer" [class.on]="a.weeks === w" [attr.aria-pressed]="a.weeks === w" (click)="put({ weeks: w })">{{ length(w) }}</button>}</div>
+        <p class="small ink2" style="margin-top: 18px">{{ t('A step is earned by completing the exercise at least every other time during the period. Otherwise the weight stays, and you try again. Weights never go past twice where they began.', `Un palier se gagne en validant l'exercice au moins une fois sur deux pendant la période. Sinon le poids reste, et on recommence. Les poids ne dépassent jamais le double du départ.`) }}</p>
+      }
+      @case ('weights') {
+        @for (d of weighed(); track d.day.weekday) {
+          @if (d.list.length) {<h2 class="heading mb10">{{ weekdayName(d.day.weekday) }}, {{ d.day.name }}</h2>}
+          @for (e of d.list; track e.exerciseId) {
+            <div class="panel mb10" style="padding: 12px 10px 12px 14px">
+              <div class="row g12"><p-thumb [exerciseId]="e.exerciseId" [name]="e.name" [equipment]="e.equipment" [size]="56" />
+                <div class="grow"><p class="strong">{{ e.name }}</p><p class="small-strong blue">{{ describeWeights(e.weights, e.reps) }}</p><p class="tiny ink3">{{ e.stepLabel }}</p></div>
+                <button class="icon-btn" (click)="spec(e)" [attr.aria-label]="t(`Set by set: ${e.name}`, `Série par série : ${e.name}`)"><p-icon name="tune" /></button></div>
+              @if (!e.bodyweight) {<div class="row mt8"><span class="small ink2 grow">{{ t('Last set', 'Dernière série') }}</span><p-stepper [value]="e.weights.at(-1)!" [step]="abs(e.step) || 2.5" unit="kg" [label]="t(`Last set of ${e.name}`, `Dernière série : ${e.name}`)" (valueChange)="own(e.shifted($event - e.weights.at(-1)!))" /></div>}
+            </div>
+          }
+          <div style="height: 12px"></div>
+        }
+      }
+      @case ('ready') {
+        @if (draft(); as d) {
+          <p-tile>
+            <p class="load yellow-ink" style="font-size: min(64px, 17vw)">{{ d.sessions }} <span class="load quiet" style="font-size: 20px">{{ t('sessions', 'séances') }}</span></p>
+            <p class="strong mt8">{{ t(`over ${length(a.weeks)}, ${a.weekdays.size} a week`, `sur ${length(a.weeks)}, ${a.weekdays.size} par semaine`) }}</p>
+            <p class="small quiet">{{ t(`About ${thousands(d.kcalPerWeek)} kcal burned each week`, `Environ ${thousands(d.kcalPerWeek)} kcal brûlées chaque semaine`) }}</p>
+          </p-tile>
+          <h2 class="heading mb10" style="margin-top: 18px">{{ t('Start', 'Début') }}</h2>
+          <div class="wrap" style="margin-bottom: 18px">@for (monday of [false, true]; track monday) {<button class="chip answer" [class.on]="a.startNextMonday === monday" [attr.aria-pressed]="a.startNextMonday === monday" (click)="put({ startNextMonday: monday })">{{ monday ? t('Next Monday', 'Lundi prochain') : t('Today', `Aujourd'hui`) }}</button>}</div>
+          @for (day of d.days; track day.weekday) {
+            <div class="panel pad mb10">
+              <h3 class="strong">{{ weekdayName(day.weekday) }}, {{ day.name }}</h3>
+              <p-facts class="ink2" style="margin: 3px 0 8px" [facts]="facts(day)" />
+              @for (e of exercises().get(day.weekday); track e.exerciseId) {<p class="row top small g10" style="padding: 2px 0"><span class="grow">{{ e.name }}</span><span class="ink2">{{ describeWeights(e.weights, e.reps) }}</span></p>}
+            </div>
+          }
+          @if (store.plan()) {<p-remark kind="assumed">{{ t('This plan takes the place of the one you have. Workouts already done stay in the journal.', 'Ce planning remplace celui que vous avez. Les séances déjà faites restent dans le journal.') }}</p-remark>}
+        }
+      }
+    }
+  </div>
+  <div class="bottom"><div>
+    @if (at() > 0) {<button class="btn outline" [disabled]="busy()" (click)="go(-1)">{{ t('Back', 'Retour') }}</button>}
+    <button class="btn grow" [disabled]="busy() || missing()" (click)="next()">{{ busy() ? t('One moment...', 'Un instant...') : (missing() ?? (step() === 'ready' ? t('Start my plan', 'Lancer mon planning') : t('Continue', 'Continuer'))) }}</button>
+  </div></div>
+} @else {
+  <p-page [back]="true" [title]="t('Your plan', 'Votre planning')"><p-loading [error]="store.error()" (retry)="store.refresh()" /></p-page>
+}

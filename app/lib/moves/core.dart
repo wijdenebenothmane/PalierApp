@@ -88,7 +88,7 @@ final coreMoves = <Move>[
     act: (k) {
       final sway = k.by(Flaw.swing, 1);
       final tuck = part(k.t, 0.35, 1);
-      final p = Pose(hip: V3(0, k.at(1.205, 1.235), lerp(0, 0.10, tuck) - 0.20 * sway * k.t + 0.16 * sway * (1 - k.t)), lean: lerp(0, -34, tuck) - sway * 16 * (1 - 2 * k.t), round: lerp(0, 38, tuck), neck: 4, shrug: 0.035 + k.by(Flaw.shrug, 0.03));
+      final p = Pose(hip: V3(0, k.at(1.143, 1.173), lerp(0, 0.10, tuck) - 0.20 * sway * k.t + 0.16 * sway * (1 - k.t)), lean: lerp(0, -34, tuck) - sway * 16 * (1 - 2 * k.t), round: lerp(0, 38, tuck), neck: 4, shrug: 0.035 + k.by(Flaw.shrug, 0.03));
       final a = k.at(sway > 0 ? -30 : -4, k.flaw == Flaw.half ? 90 : 96);
       final knee = p.hipJoint(1) + swing(a + 6) * thighLength;
       p.legs = through(p.hipJoint(1), knee, knee + swing(a - 10) * shinLength, follow: 122);
@@ -120,7 +120,7 @@ final coreMoves = <Move>[
     helps: const [Region.lats, Region.obliques],
     act: (k) {
       final sag = k.by(Flaw.arch, 1) * k.t;
-      final p = _kneeling(k.at(-4, 56) + 9 * sag, lean: k.at(60, 88) + 8 * sag, round: k.at(26, 8) - 40 * sag, neck: k.at(-8, -14));
+      final p = _kneeling(k.at(-4, 60) + 6 * sag, lean: k.at(60, 70) + 14 * sag, round: k.at(26, 10) - 40 * sag, neck: k.at(-8, -14));
       const height = 0.10;
       final s = p.shoulder(1), reach = 0.60;
       final z = s.z + sqrt(max(0.0, reach * reach - (s.y - height) * (s.y - height) - 0.01));

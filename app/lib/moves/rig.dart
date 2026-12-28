@@ -34,14 +34,14 @@ Leg through(V3 hip, V3 knee, V3 ankle, {double? follow, V3 toes = V3.forward, V3
 }
 
 /// Straight arms hanging to [x], [z].
-V3 hang(Pose p, double x, double z, {double slack = 0.012, int side = 1}) {
+V3 hang(Pose p, double x, double z, {double slack = 0.004, int side = 1}) {
   final s = p.shoulder(side), l = upperArmLength + forearmLength + gripLength - slack;
   final dx = x - s.x, dz = z - s.z;
   return V3(x, s.y - sqrt(max(0.04, l * l - dx * dx - dz * dz)), z);
 }
 
 /// Straight arms pushing up over [x], [z].
-V3 press(Pose p, double x, double z, {double slack = 0.012}) {
+V3 press(Pose p, double x, double z, {double slack = 0.004}) {
   final s = p.shoulder(1), l = upperArmLength + forearmLength + gripLength - slack;
   final dx = x - s.x, dz = z - s.z;
   return V3(x, s.y + sqrt(max(0.04, l * l - dx * dx - dz * dz)), z);
@@ -55,14 +55,14 @@ Arm folded(Pose p, V3 upper, V3 fore, {V3 thumb = over, V3? hand, int side = 1})
 }
 
 /// The arm as a whole points to [way], slightly bent towards [elbow].
-Arm stretched(Pose p, V3 way, {double length = 0.585, V3 elbow = const V3(0, 0, -1), V3 thumb = ahead, int side = 1}) =>
+Arm stretched(Pose p, V3 way, {double length = 0.614, V3 elbow = const V3(0, 0, -1), V3 thumb = ahead, int side = 1}) =>
     Arm(p.shoulder(side) + way.unit * length, elbow: elbow, thumb: thumb);
 
 /// Arms folded on the chest.
 Arm onChest(Pose p) => Arm(p.chest(const V3(-0.09, 0.17, 0.155)), elbow: p.chest.r(const V3(0.5, -1, 0.35)), thumb: p.chest.r(const V3(0, 1, 0)), hand: p.chest.r(const V3(-1, 0.25, -0.25)), open: true);
 
 /// Standing. The legs go straight down from the hips unless [z] moves them.
-Pose standing(Take k, {double hip = 0.94, double z = 0, double lean = 0, double round = 0, double neck = 0, double shrug = 0, double reach = 0, double turn = 0, double tilt = 0}) => Pose(
+Pose standing(Take k, {double hip = 0.945, double z = 0, double lean = 0, double round = 0, double neck = 0, double shrug = 0, double reach = 0, double turn = 0, double tilt = 0}) => Pose(
       hip: V3(0, hip, z),
       lean: lean,
       turn: turn,

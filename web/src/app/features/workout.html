@@ -1,0 +1,42 @@
+@if (workout(); as w) {
+  <p-page [back]="true" [title]="w.name" [subtitle]="fullDay(w.date)">
+    <div actions class="row">
+      @if (!editing()) {<button class="icon-btn" (click)="edit()" [attr.aria-label]="t('Edit', 'Modifier')" [title]="t('Edit', 'Modifier')"><p-icon name="edit" /></button>}
+      <button class="icon-btn" [disabled]="saving()" (click)="remove()" [attr.aria-label]="t('Delete', 'Supprimer')" [title]="t('Delete', 'Supprimer')"><p-icon name="delete_outline" /></button>
+    </div>
+    @if (editing(); as list) {
+      <label class="field on-page mb16"><input #title maxlength="80" [value]="name()" [placeholder]="w.name" (input)="name.set(title.value)" /><span>{{ t('Title', 'Titre') }}</span></label>
+      <label class="field mb16"><textarea #notesField maxlength="1000" rows="1" style="field-sizing: content; max-height: 7em" placeholder=" " [value]="notes()" (input)="notes.set(notesField.value)"></textarea><span>Notes</span></label>
+      @for (e of list; track e) {
+        <div class="panel pad mb12">
+          <div class="row"><h2 class="strong grow">{{ e.name }}</h2><button class="icon-btn ink3" (click)="editing.set(list.toSpliced($index, 1))" [attr.aria-label]="t(`Remove ${e.name}`, `Retirer ${e.name}`)"><p-icon name="close" /></button></div>
+          <p-sets [sets]="e.sets" [step]="step(e.exerciseId)" (setsChange)="sets($index, $event)" />
+        </div>
+      }
+      <button class="btn outline" style="width: 100%" (click)="add()"><p-icon name="add" [size]="18" />{{ t('Add an exercise', 'Ajouter un exercice') }}</button>
+    } @else {
+      <p class="small ink2">{{ summary(w) }}</p>
+      @if (w.notes) {<p class="body mt8" style="white-space: pre-line">{{ w.notes }}</p>}
+      <div class="panel rows mt16">
+        @for (e of w.exercises; track $index) {
+          <div class="row top g14 pad lead">
+            <p-thumb class="own" [exerciseId]="e.exerciseId" [name]="e.name" [equipment]="e.equipment" />
+            <div class="grow">
+              <a class="strong cover" [routerLink]="['/exercise', e.exerciseId]">{{ e.name }}</a>
+              <p class="body ink2">{{ describeSets(e.sets) }}</p>
+              @if (warmups(e); as n) {<p class="small ink3">{{ t(`plus ${n} warm-up`, `plus ${n} d'échauffement`) }}</p>}
+              @if (e.note) {<p class="small ink3">{{ e.note }}</p>}
+              @if (unsure(e)) {<p-remark kind="assumed">{{ t('Sets or reps were not said, so they were filled in. Edit to correct or confirm.', 'Séries ou reps non précisées, complétées automatiquement. Modifiez pour corriger ou confirmer.') }}</p-remark>}
+            </div>
+          </div>
+        }
+      </div>
+    }
+  </p-page>
+  @if (editing(); as list) {
+    <!-- Always in reach, however long the workout. -->
+    <div class="bottom"><div><button class="btn outline grow" (click)="editing.set(null)">{{ t('Cancel', 'Annuler') }}</button><button class="btn grow" [disabled]="saving() || !list.length" (click)="save(list)">{{ t('Save', 'Enregistrer') }}</button></div></div>
+  }
+} @else {
+  <p-page [back]="true" [title]="fullDay(at())"><p-loading [error]="error()" (retry)="load()" /></p-page>
+}

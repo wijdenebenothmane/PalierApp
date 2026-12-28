@@ -1,0 +1,65 @@
+@if (plan(); as p) {
+  <p-page [title]="routineLabel(p.routine)" [subtitle]="p.week === 0 ? t(`Starts on ${fullDay(p.startsOn)}`, `Commence le ${fullDay(p.startsOn).toLowerCase()}`) : p.over ? t('Finished', 'Terminé') : t(`Week ${p.week} of ${p.weeks}`, `Semaine ${p.week} sur ${p.weeks}`)" [refresh]="refresh">
+    <p-menu actions [label]="t('Plan options', 'Options du planning')" [items]="options()" />
+    <p-tile>
+      <div class="row top">
+        @for (f of figures(); track $index) {<div class="grow"><p class="load" style="font-size: 26px">{{ f[0] }}</p><p class="tiny quiet" style="margin-top: 4px">{{ f[1] }}</p></div>}
+      </div>
+      @if (p.nextStepOn; as next) {<p class="row g8 strong yellow-ink mt14"><p-icon name="stairs" [size]="20" />{{ t(`Next step up on ${shortDay(next)}`, `Prochain palier le ${shortDay(next)}`) }}</p>}
+    </p-tile>
+    @if (p.over) {<a class="btn mt14" style="width: 100%" routerLink="/plan/new">{{ t('Plan what comes next', 'Préparer la suite') }}</a>}
+    <p-segments class="full" style="margin: 18px 0 14px" [options]="[{ value: false, label: t('By week', 'Par semaine') }, { value: true, label: t('The whole plan', 'Tout le planning') }]" [value]="whole()" (valueChange)="whole.set($event)" />
+
+    @if (whole()) {
+      <div class="wrap tiny ink2 mb12" style="gap: 6px 14px">@for (s of legend; track s) {<span class="row" style="gap: 5px"><p-dot [status]="s" [size]="12" aria-hidden="true" />{{ statusLabel(s) }}</span>}</div>
+      <div class="panel rows">
+        @for (s of periods(); track $index) {
+          <button class="row tap period" [class.now]="s.now" (click)="show(s.from)">
+            <span class="when"><span class="small-strong" style="display: block">{{ t('Step', 'Palier') }} {{ $index + 1 }}</span><span class="tiny ink3">{{ shortDay(s.from) }} – {{ shortDay(s.to) }}</span></span>
+            <span class="wrap grow" style="gap: 4px">@for (one of s.sessions; track $index) {<p-dot [status]="one.status" [size]="11" />}</span>
+          </button>
+        }
+      </div>
+      <p-section [title]="t('Your weights, today and at the end', 'Vos poids, maintenant et à la fin')" [hint]="t('If every step is earned. A period mostly missed is done again at the same weight.', 'Si chaque palier est validé. Une période surtout manquée est refaite au même poids.')">
+        <div class="panel rows">
+          @for (e of exercises(); track e.exerciseId) {
+            <div class="row g12" style="padding: 10px 14px"><p-thumb [exerciseId]="e.exerciseId" [name]="e.name" [equipment]="e.equipment" [size]="48" />
+              <div class="grow"><p class="strong">{{ e.name }}</p><p class="small ink2">{{ describeWeights(e.weights, e.reps) }}</p><p class="small-strong green">→ {{ describeWeights(e.finalWeights, e.finalReps) }}</p></div></div>
+          }
+        </div>
+      </p-section>
+    } @else {
+      <div class="row mb8">
+        <button class="icon-btn" [disabled]="monday() <= p.firstMonday" (click)="show(plusDays(monday(), -7))" [attr.aria-label]="t('Previous week', 'Semaine précédente')"><p-icon name="chevron_left" /></button>
+        <button class="grow center" (click)="show(clamp(mondayOf(p.today)))"><span class="strong" style="display: block">{{ t('Week', 'Semaine') }} {{ week() }}</span><span class="small ink2">{{ shortDay(monday()) }} – {{ shortDay(plusDays(monday(), 6)) }}</span></button>
+        <button class="icon-btn" [disabled]="plusDays(monday(), 6) >= p.endsOn" (click)="show(plusDays(monday(), 7))" [attr.aria-label]="t('Next week', 'Semaine suivante')"><p-icon name="chevron_right" /></button>
+      </div>
+      @if (!known() && !shown().length) {
+        <p-loading [error]="error()" (retry)="error.set(null)" />
+      } @else {
+        @for (d of days(); track iso(d.date)) {
+          @if (d.day; as day) {
+            <a class="panel row top pad tap mb8" [class.now]="d.today" [routerLink]="['/plan', iso(d.date)]">
+              <span class="day-number"><b class="load">{{ d.date.getDate() }}</b><span class="tiny ink3">{{ weekdayLetter(d.date) }}</span></span>
+              <span class="grow">
+                <span class="strong" style="display: block">{{ day.name }}</span>
+                <p-facts class="ink2" style="margin: 3px 0 8px" [facts]="factsOf(day)" />
+                @for (e of day.exercises; track e.exerciseId) {
+                  <span class="row top small" style="padding: 2px 0"><span class="grow" [class.ink3]="e.done">{{ e.name }}</span>@if (e.raised) {<p-icon name="arrow_upward" class="heavier" [size]="14" style="margin: 2px 0 0 10px" />}<span class="ink2" [style.margin-left.px]="e.raised ? 0 : 10">{{ weights(e) }}</span></span>
+                }
+              </span>
+              <p-dot style="margin-left: 10px" [status]="day.status" [size]="24" />
+            </a>
+          } @else {
+            <p class="row small ink3 mb8" style="padding: 8px 16px"><span class="small-strong" style="width: 46px">{{ weekdayLetter(d.date) }} {{ d.date.getDate() }}</span>{{ t('Rest', 'Repos') }}</p>
+          }
+        }
+        <p class="small-strong ink2" style="padding-top: 6px">{{ energy() }}</p>
+      }
+    }
+  </p-page>
+} @else {
+  <p-page [title]="t('Plan', 'Planning')">
+    @if (store.board()) {<p-invitation />} @else {<p-loading [error]="store.error()" (retry)="store.refresh()" />}
+  </p-page>
+}

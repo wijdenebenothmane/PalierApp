@@ -98,6 +98,7 @@ src/Palier.Infrastructure   PostgreSQL, tokens, Web Push
 src/Palier.Api              REST, MCP tools, scheduled reminders
 app                         Flutter app for web, Android and iOS
 app/lib/moves               the 3D guide: figure, equipment, movements and their instructions
+web                         the same web app in Angular, for Vercel (see web/README.md)
 tools                       local database, start script, end-to-end checks, icons, the 3D figure and the small pictures
 ```
 

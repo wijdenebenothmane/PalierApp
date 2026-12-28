@@ -9,7 +9,7 @@ import 'space.dart';
 import 'stage.dart';
 
 /// Arms raised in a circle around the shoulders; [ahead] degrees in front of the body.
-Arm _raise(Pose p, double angle, {double ahead = 22, double length = 0.575, V3? thumb, int side = 1}) {
+Arm _raise(Pose p, double angle, {double ahead = 22, double length = 0.612, V3? thumb, int side = 1}) {
   final way = swing(angle, 0), a = rad(ahead);
   // Turn the plane of the raise from the front to the side of the body.
   V3 turned(V3 v) => V3(side * v.z * cos(a), v.y, v.z * sin(a));
@@ -18,7 +18,7 @@ Arm _raise(Pose p, double angle, {double ahead = 22, double length = 0.575, V3? 
 
 Shot _pressSeated(Take k, {required bool machine}) {
   final p = seated(k, y: 0.53, lean: -8, shrug: k.at(0, 0.03), feet: 0.22, footZ: 0.38);
-  final low = p.fromShoulders(machine ? 0.36 : 0.395, 0.115, machine ? 0.07 : 0.03), high = press(p, machine ? 0.27 : 0.18, p.shoulder(1).z + 0.03);
+  final low = p.fromShoulders(machine ? 0.42 : 0.45, 0.225, machine ? 0.07 : 0.05), high = press(p, machine ? 0.27 : 0.18, p.shoulder(1).z + 0.03);
   final drift = k.by(Flaw.drift, 1);
   p.arms = Arm(k.move(low, high) + V3(0, 0, 0.24 * drift * (1 - k.t * 0.4)), elbow: V3(0.3, -1, 0.10 + 0.3 * drift), thumb: over);
   final g = Gear()
@@ -106,7 +106,7 @@ final shoulderMoves = <Move>[
     works: const [Region.sideDelt],
     helps: const [Region.traps],
     act: (k) {
-      final p = standing(k, hip: 0.935, lean: 6 + k.by(Flaw.swing, 18 * (1 - 2 * k.t)))..legs = foot(0.13, 0);
+      final p = standing(k, hip: 0.945, lean: 6 + k.by(Flaw.swing, 18 * (1 - 2 * k.t)))..legs = foot(0.13, 0);
       p.arms = _raise(p, k.at(9, k.flaw == Flaw.shrug ? 112 : 86), thumb: V3(0.15, k.at(0, 0.12), 1));
       return Shot(p, Gear()..dumbbells(p, size: 0.85));
     },
@@ -126,7 +126,7 @@ final shoulderMoves = <Move>[
     helps: const [Region.traps],
     act: (k) {
       final p = standing(k, tilt: 4 - k.by(Flaw.swing, 22 * k.t))..legs = foot(0.12, 0);
-      final low = V3(-0.02, 0.80, 0.15), a = _raise(p, k.flaw == Flaw.shrug ? 112 : 88).grip;
+      final low = V3(0.04, 0.86, 0.30), a = _raise(p, k.flaw == Flaw.shrug ? 112 : 88).grip;
       p.leftArm = Arm(mix(low, a, k.t) + V3(0.10, -0.10, 0.08) * (4 * k.t * (1 - k.t)), elbow: V3(0.2, k.at(0, -0.6), -1), thumb: V3(k.at(-0.4, 0.2), 0.1, 1));
       p.rightArm = const Arm(V3(-0.60, 1.05, 0.02), elbow: V3(0, -1, -0.5), thumb: V3.up);
       final h = p.grip(1);
@@ -186,7 +186,7 @@ final shoulderMoves = <Move>[
       final p = seated(k, y: 0.53, lean: 4 - k.by(Flaw.swing, 24 * k.t), feet: 0.24, footZ: 0.34);
       final a = rad(k.at(94, -4));
       final bent = k.by(Flaw.elbows, 1);
-      p.arms = Arm(p.shoulder(1) + V3(cos(a), -0.02, sin(a)) * lerp(0.565, lerp(0.565, 0.40, k.t), bent), elbow: V3(sin(a) + 0.2, -0.2, -cos(a) - 0.1), thumb: V3.up);
+      p.arms = Arm(p.shoulder(1) + V3(cos(a), -0.02, sin(a)) * lerp(0.61, lerp(0.61, 0.40, k.t), bent), elbow: V3(sin(a) + 0.2, -0.2, -cos(a) - 0.1), thumb: V3.up);
       final g = Gear()
         ..stool(p.hip)
         ..pad(const V3(0, 0.74, 0.165), const V3(0, 1.06, 0.190), const V3(0, 0, -1), width: 0.26)
