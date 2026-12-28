@@ -50,6 +50,8 @@ public sealed class TrainingContext
 
     public IReadOnlyList<HistoryRow> Rows(Guid exerciseId) => _rows.GetValueOrDefault(exerciseId) ?? [];
 
+    public bool HasTrained(DateOnly date) => _sessions.Values.Any(s => s.Any(x => x.Date == date));
+
     /// <summary>Working sets of an exercise on one day.</summary>
     public int SetsDone(Guid exerciseId, DateOnly date) => Sessions(exerciseId).FirstOrDefault(s => s.Date == date)?.Sets.Count ?? 0;
 

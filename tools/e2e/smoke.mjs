@@ -307,6 +307,25 @@ await check('a training plan is drafted, started, ticked off, changed and replac
   assert.deepEqual(changed.days[1].exercises.map((e) => e.weightsKg), [[9, 11, 13]]);
   assert.equal((await http('PUT', '/api/plan/days/monday', { exercises: [] }, as)).status, 400);
 
+  // Pull on a push day: the two change places this week, and Claude is told to see to it. Sunday has no day left to change with.
+  const split = days.map((weekday, i) => i % 2 ? { weekday, focus: 'pull', muscles: ['back'], exercises: [{ ...curl, exerciseId: id('lat-pulldown') }] }
+    : { weekday, focus: 'push', muscles: ['chest'], exercises: [{ ...curl, exerciseId: id('bench-press') }] });
+  await must('POST', '/api/plan', { ...request, days: split }, as);
+  const now = (await dates(today))[0], [did, other] = now.focus === 'push' ? ['lat pulldown', 'Pull'] : ['bench press', 'Push'];
+  const said = await tool(planKey, 'log_workout', { exercises: [{ name: did, sets: [{ weightKg: 60, reps: 10, count: 3 }] }] });
+  assert.equal(said.planMismatch.looksLike, other);
+  const moved = await tool(planKey, 'adjust_plan');
+  assert.deepEqual([moved.changed, moved.week.find((s) => s.date === today).session], [true, other]);
+  assert.equal((await tool(planKey, 'get_plan_day')).session.status, 'Done');
+  assert.equal((await tool(planKey, 'adjust_plan')).changed, false);
+  // The same date twice over: rest, then back by what was logged.
+  assert.equal((await tool(planKey, 'adjust_plan', { rest: true })).week.some((s) => s.date === today), false);
+  assert.equal((await tool(planKey, 'adjust_plan')).week.find((s) => s.date === today).session, other);
+  assert.equal((await tool(planKey, 'log_workout', { exercises: [{ name: did, sets: [{ weightKg: 60, reps: 10, count: 3 }] }] })).planMismatch, undefined);
+  const swapped = await tool(planKey, 'change_plan_exercises', { planDay: 'Tuesday', put: [{ name: 'barbell row', weightsKg: [50, 50] }], remove: ['lat pulldown'] });
+  assert.deepEqual(swapped.exercises.map((e) => [e.name, e.sets]), [['Barbell row', '2 x 10 @ 50 kg']]);
+  assert.match((await tool(planKey, 'change_plan_exercises', { planDay: 'Tuesday', remove: ['barbell row'] })).error, /at least one exercise/);
+
   const second = await must('POST', '/api/plan', { ...request, days: request.days.slice(0, 2), weeks: 12 }, as);
   assert.equal(second.days.length, 2);
   assert.equal((await http('DELETE', '/api/plan', undefined, as)).status, 204);

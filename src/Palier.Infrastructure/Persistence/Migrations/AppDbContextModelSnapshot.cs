@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227212410_TrainingPlans";
+    public override string LastMigrationId => "20261228141314_PlanMoves";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -446,6 +446,45 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("ix_plan_exercises_plan_day_id");
 
                 b.ToTable("plan_exercises", "palier");
+            });
+
+        modelBuilder.Entity("Palier.Domain.Entities.PlanMove", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<DateOnly>("Date")
+                    .HasColumnType("date")
+                    .HasColumnName("date");
+
+                b.Property<Guid?>("PlanDayId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("plan_day_id");
+
+                b.Property<Guid>("PlanId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("plan_id");
+
+                b.Property<DateTime?>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.HasKey("Id")
+                    .HasName("pk_plan_moves");
+
+                b.HasIndex("PlanDayId")
+                    .HasDatabaseName("ix_plan_moves_plan_day_id");
+
+                b.HasIndex("PlanId", "Date")
+                    .IsUnique()
+                    .HasDatabaseName("ix_plan_moves_plan_id_date");
+
+                b.ToTable("plan_moves", "palier");
             });
 
         modelBuilder.Entity("Palier.Domain.Entities.PushSubscription", b =>
@@ -940,6 +979,26 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("PlanDay");
             });
 
+        modelBuilder.Entity("Palier.Domain.Entities.PlanMove", b =>
+            {
+                b.HasOne("Palier.Domain.Entities.PlanDay", "PlanDay")
+                    .WithMany()
+                    .HasForeignKey("PlanDayId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .HasConstraintName("fk_plan_moves_plan_days_plan_day_id");
+
+                b.HasOne("Palier.Domain.Entities.Plan", "Plan")
+                    .WithMany("Moves")
+                    .HasForeignKey("PlanId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_plan_moves_plans_plan_id");
+
+                b.Navigation("Plan");
+
+                b.Navigation("PlanDay");
+            });
+
         modelBuilder.Entity("Palier.Domain.Entities.PushSubscription", b =>
             {
                 b.HasOne("Palier.Domain.Entities.User", "User")
@@ -1033,6 +1092,8 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Palier.Domain.Entities.Plan", b =>
             {
                 b.Navigation("Days");
+
+                b.Navigation("Moves");
             });
 
         modelBuilder.Entity("Palier.Domain.Entities.PlanDay", b =>

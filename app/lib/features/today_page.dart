@@ -105,7 +105,7 @@ class TodayPage extends StatelessWidget {
     ];
   }
 
-  static String _nameOn(Plan plan, PlanSession s) => plan.on(s.date.weekday)?.name ?? s.focus.label;
+  static String _nameOn(Plan plan, PlanSession s) => plan.on(s.planDay)?.name ?? s.focus.label;
 
   List<Widget> _main(BuildContext context, TrainingStore store, Board board) => [
         ..._planned(context, store),

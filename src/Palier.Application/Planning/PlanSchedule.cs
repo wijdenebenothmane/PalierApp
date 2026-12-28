@@ -17,6 +17,7 @@ public sealed class PlanSchedule(Plan plan, DateOnly today, Func<Guid, IReadOnly
     /// <summary>Bodyweight exercises gain this many reps at most.</summary>
     private const int MaxExtraReps = 10;
     private readonly Dictionary<Guid, int[]> _levels = [];
+    private readonly Dictionary<DateOnly, Guid?> _moves = plan.Moves.ToDictionary(m => m.Date, m => m.PlanDayId);
 
     public Plan Plan => plan;
     public DateOnly Today => today;
@@ -32,7 +33,22 @@ public sealed class PlanSchedule(Plan plan, DateOnly today, Func<Guid, IReadOnly
     public DateOnly PeriodStart(int period) => FirstMonday.AddDays(period * plan.StepWeeks * 7);
 
     public PlanDay? DayOn(DateOnly date) =>
-        date < plan.StartsOn || date > EndsOn ? null : plan.Days.FirstOrDefault(d => d.Weekday == date.DayOfWeek);
+        date < plan.StartsOn || date > EndsOn ? null
+        : _moves.TryGetValue(date, out var moved) ? plan.Days.FirstOrDefault(d => d.Id == moved)
+        : UsualDay(date);
+
+    /// <summary>What the fixed week has on that weekday.</summary>
+    public PlanDay? UsualDay(DateOnly date) => plan.Days.FirstOrDefault(d => d.Weekday == date.DayOfWeek);
+
+    /// <summary>Puts a session, or rest, on one date only.</summary>
+    public void Place(DateOnly date, PlanDay? day)
+    {
+        plan.Moves.RemoveAll(m => m.Date == date);
+        _moves.Remove(date);
+        if (day == UsualDay(date)) return;
+        plan.Moves.Add(new() { PlanId = plan.Id, Plan = plan, Date = date, PlanDayId = day?.Id, PlanDay = day });
+        _moves[date] = day?.Id;
+    }
 
     public static List<PlanExercise> Exercises(PlanDay day, DateOnly date) =>
         [.. day.Exercises.Where(e => e.IsActive(date)).OrderBy(e => e.Position)];

@@ -28,6 +28,19 @@ public class Plan : BaseEntity
     /// <summary>What the calories are worked out from.</summary>
     public decimal BodyWeightKg { get; set; }
     public List<PlanDay> Days { get; set; } = [];
+    /// <summary>Dates that differ from the fixed week.</summary>
+    public List<PlanMove> Moves { get; set; } = [];
+}
+
+/// <summary>On this one date the session of another day is done, or none at all.</summary>
+public class PlanMove : BaseEntity
+{
+    public Guid PlanId { get; set; }
+    public Plan? Plan { get; set; }
+    public DateOnly Date { get; set; }
+    /// <summary>Null for a rest day.</summary>
+    public Guid? PlanDayId { get; set; }
+    public PlanDay? PlanDay { get; set; }
 }
 
 public class PlanDay : BaseEntity

@@ -104,7 +104,7 @@ class _SessionPageState extends State<SessionPage> {
         title: day.name,
         actions: [
           if (day.focus != null)
-            IconButton(tooltip: t('Change the exercises', 'Modifier les exercices'), onPressed: () => context.push('/plan/day/${day.date.weekday}'), icon: const Icon(Icons.edit_outlined)),
+            IconButton(tooltip: t('Change the exercises', 'Modifier les exercices'), onPressed: () => context.push('/plan/day/${day.planDay}'), icon: const Icon(Icons.edit_outlined)),
         ],
         children: [
           Facts(facts: factsOf(day)),

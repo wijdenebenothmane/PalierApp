@@ -110,7 +110,7 @@ public sealed class PlanRepository(AppDbContext db) : IPlanRepository
     public void Remove(Plan plan) => db.Plans.Remove(plan);
 
     public Task<Plan?> GetAsync(Guid userId, CancellationToken ct) =>
-        db.Plans.Include(p => p.Days).ThenInclude(d => d.Exercises).ThenInclude(e => e.Exercise)
+        db.Plans.Include(p => p.Days).ThenInclude(d => d.Exercises).ThenInclude(e => e.Exercise).Include(p => p.Moves)
             .AsSplitQuery().FirstOrDefaultAsync(p => p.UserId == userId, ct);
 }
 

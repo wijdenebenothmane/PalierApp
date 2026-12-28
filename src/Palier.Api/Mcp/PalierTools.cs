@@ -29,6 +29,8 @@ public static class McpSetup
 
         "What should I lift today?": call get_plan_day. If the user has a training plan it answers with the session, and what they log that day ticks it off. Without a plan, or for "is it time to go heavier?", call whats_next.
 
+        Keeping the plan true. When an answer to log_workout holds `planMismatch`, the user did another session than the one planned, say pull on a push day. Call adjust_plan with that date straight away: it makes that day a pull day and moves push to where pull was. Then say in one sentence what moved. If it answers with `leftOver`, ask whether to put that session on one of `freeDays` or to skip it. To undo, call adjust_plan again with the session that was there. adjust_plan changes single dates only. When the user wants other exercises in a session from now on, use change_plan_exercises; do not do that just because they did something different once.
+
         Weights are in kg. For dumbbells, the weight of one dumbbell. Bodyweight is 0. Dates are yyyy-MM-dd; leave the date out for today.
         """;
 
@@ -45,6 +47,11 @@ public static class McpSetup
         return services;
     }
 }
+
+public sealed record PlanExerciseChange(
+    [property: Description("Exercise name in the user's words, or its id.")] string Name,
+    [property: Description("One weight per set, in kg, e.g. [40, 40, 40]. Omit if not said: kept, or proposed from what they lift.")] decimal[]? WeightsKg = null,
+    [property: Description("Reps of every set. Omit if not said.")] int? Reps = null);
 
 public sealed record SetInput(
     [property: Description("Weight in kg. Omit if not said. 0 for bodyweight. For dumbbells, one dumbbell.")] decimal? WeightKg = null,
@@ -76,9 +83,9 @@ public sealed class PalierTools(
         [Description("Name of the session if the user gave one, e.g. \"Pull day\".")] string? title = null,
         [Description("General remark about the session.")] string? notes = null,
         CancellationToken ct = default) =>
-        Run(async () => Present(await workouts.LogAsync(user.RequireId(), await Valid(new LogWorkoutRequest(date, null,
+        Run(async () => await Logged(await workouts.LogAsync(user.RequireId(), await Valid(new LogWorkoutRequest(date, null,
             [.. exercises.Select(e => new LogItem(e.Name, null, [.. (e.Sets ?? []).Select(s => new LogSet(s.WeightKg, s.Reps, s.Count, s.Rpe, s.Warmup))], e.Note))],
-            title, notes), ct), WorkoutSource.Claude, save: true, ct)));
+            title, notes), ct), WorkoutSource.Claude, save: true, ct), ct));
 
     [McpServerTool(Name = "log_workout_text", Title = "Log a workout from raw text")]
     [Description("Same as log_workout, but the server reads the raw text itself, e.g. \"Lat pull down 60kg 10rep b 3 series, face pull b 10kg\". " +
@@ -87,7 +94,7 @@ public sealed class PalierTools(
         [Description("The message exactly as written or transcribed.")] string text,
         [Description("yyyy-MM-dd. Omit for today.")] DateOnly? date = null,
         CancellationToken ct = default) =>
-        Run(async () => Present(await workouts.LogAsync(user.RequireId(), await Valid(new LogWorkoutRequest(date, text), ct), WorkoutSource.Claude, save: true, ct)));
+        Run(async () => await Logged(await workouts.LogAsync(user.RequireId(), await Valid(new LogWorkoutRequest(date, text), ct), WorkoutSource.Claude, save: true, ct), ct));
 
     [McpServerTool(Name = "fix_sets", Title = "Correct an exercise", Idempotent = true)]
     [Description("Replaces every set of one exercise on one day, to correct a mistake or confirm assumed numbers. An empty list removes the exercise from that day.")]
@@ -155,7 +162,7 @@ public sealed class PalierTools(
                 hasPlan = true, date = day, plan.Week, plan.Weeks,
                 session = found is null ? null : (object)new
                 {
-                    found.Focus, found.Status, restBetweenSetsSeconds = plan.RestSeconds, pauseBetweenRepsSeconds = plan.RepPauseSeconds,
+                    found.Focus, planDay = found.PlanDay, found.Status, restBetweenSetsSeconds = plan.RestSeconds, pauseBetweenRepsSeconds = plan.RepPauseSeconds,
                     kcalPlanned = Math.Round(found.Exercises.Where(e => e.Planned).Sum(e => e.KcalPerSet * e.Sets.Count)),
                     kcalBurned = Math.Round(found.Exercises.Sum(e => e.KcalPerSet * e.Sets.Count(s => s.Done))),
                     exercises = found.Exercises.Select(e => new
@@ -167,6 +174,46 @@ public sealed class PalierTools(
                 },
                 nextSession = plan.Sessions.FirstOrDefault(s => s.Date > day)
             };
+        });
+
+    [McpServerTool(Name = "adjust_plan", Title = "Fit the plan to what was done", Destructive = false, Idempotent = true)]
+    [Description("Changes which session of the training plan falls on one date. Without a session, it takes the one that the workout logged on that date looks like: " +
+                 "log pull on a push day, and that day becomes pull. The session that was there takes the free place in the same week. Only that week changes; the logged sets are never touched. " +
+                 "Also for plans ahead: \"legs tomorrow instead\", \"no training on Friday\".")]
+    public Task<object> AdjustPlan(
+        [Description("yyyy-MM-dd. Omit for today.")] DateOnly? date = null,
+        [Description("The session to do that day. Omit to go by what was logged.")] PlanFocus? session = null,
+        [Description("Only when the plan has several sessions of that name: the weekday it normally falls on.")] DayOfWeek? planDay = null,
+        [Description("True to make it a rest day.")] bool rest = false,
+        CancellationToken ct = default) =>
+        Run(async () =>
+        {
+            var r = await plans.AdjustAsync(user.RequireId(), date, session, planDay, rest, ct);
+            return new
+            {
+                r.Changed, r.Message, r.Date, r.LeftOver, r.LeftOverPlanDay, freeDays = r.FreeDays.Count > 0 ? r.FreeDays : null,
+                week = r.Week.Select(s => new { s.Date, weekday = s.Date.DayOfWeek, session = s.Focus, s.Status })
+            };
+        });
+
+    [McpServerTool(Name = "change_plan_exercises", Title = "Change the exercises of a plan day", Destructive = true, Idempotent = true)]
+    [Description("Adds, changes or takes out exercises of one day of the training plan, for every week from its next session on. Exercises not named stay as they are, and past sessions keep what they had. " +
+                 "New weights also apply on the other days that have the exercise. Only when the user wants it to last.")]
+    public Task<object> ChangePlanExercises(
+        [Description("The weekday of the session in the plan: `planDay` of get_plan_day.")] DayOfWeek planDay,
+        [Description("Exercises to add, or whose weights or reps change.")] PlanExerciseChange[]? put = null,
+        [Description("Exercises to take out, in the user's words.")] string[]? remove = null,
+        CancellationToken ct = default) =>
+        Run(async () =>
+        {
+            if (put is not { Length: > 0 } && remove is not { Length: > 0 }) throw new McpException("Say what to put in or take out.");
+            var gone = new List<Guid>();
+            foreach (var name in remove ?? []) gone.Add((await exercises.FindAsync(user.RequireId(), name, ct)).Id);
+            var changes = new List<PlanChange>();
+            foreach (var c in put ?? []) changes.Add(new((await exercises.FindAsync(user.RequireId(), c.Name, ct)).Id, c.WeightsKg, c.Reps));
+            var plan = await plans.ChangeDayAsync(user.RequireId(), planDay, gone, changes, async r => await Valid(r, ct), ct);
+            var day = plan.Days.Single(d => d.Weekday == planDay);
+            return new { planDay, day.Focus, day.Minutes, exercises = day.Exercises.Select(e => new { e.Name, sets = Describe([.. e.WeightsKg.Select(w => new SetDto(w, e.Reps))]) }) };
         });
 
     [McpServerTool(Name = "get_exercise", Title = "Exercise history", ReadOnly = true)]
@@ -363,9 +410,12 @@ public sealed class PalierTools(
 
     // ── Compact shapes: what Claude needs to answer, nothing more ──────────
 
-    private static object Present(LogResultDto r) => new
+    private async Task<object> Logged(LogResultDto r, CancellationToken ct) => Present(r, await plans.CompareAsync(user.RequireId(), r.Date, ct));
+
+    private static object Present(LogResultDto r, PlanMismatchDto? mismatch) => new
     {
         date = r.Date,
+        planMismatch = mismatch is null ? null : new { planned = mismatch.Planned?.ToString() ?? "Rest", looksLike = mismatch.LooksLike, planDay = mismatch.PlanDay, next = "Call adjust_plan with this date." },
         exercises = r.Exercises.Select(e => new
         {
             said = e.Said,

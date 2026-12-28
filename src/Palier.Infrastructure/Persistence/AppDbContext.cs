@@ -25,6 +25,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Plan> Plans => Set<Plan>();
     public DbSet<PlanDay> PlanDays => Set<PlanDay>();
     public DbSet<PlanExercise> PlanExercises => Set<PlanExercise>();
+    public DbSet<PlanMove> PlanMoves => Set<PlanMove>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configuration)
     {
@@ -164,6 +165,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             b.ToTable("plan_exercises");
             b.HasOne(x => x.PlanDay).WithMany(d => d.Exercises).HasForeignKey(x => x.PlanDayId).OnDelete(DeleteBehavior.Cascade);
             b.HasOne(x => x.Exercise).WithMany().HasForeignKey(x => x.ExerciseId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        model.Entity<PlanMove>(b =>
+        {
+            b.ToTable("plan_moves");
+            b.HasIndex(x => new { x.PlanId, x.Date }).IsUnique();
+            b.HasOne(x => x.Plan).WithMany(p => p.Moves).HasForeignKey(x => x.PlanId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne(x => x.PlanDay).WithMany().HasForeignKey(x => x.PlanDayId).OnDelete(DeleteBehavior.Cascade);
         });
 
         // Ids are generated in code. Without this, EF takes a new child with an id for an existing row.

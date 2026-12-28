@@ -255,6 +255,134 @@ public class PlanTests
         Assert.False(new PlanRequestValidator().Validate(Request(On(DayOfWeek.Monday, Ask(Curl, 2)))).IsValid);
     }
 
+    // ── Another session than planned ───────────────────────────────────────
+
+    private static readonly Guid Row = ExerciseCatalog.IdFor("barbell-row"), Press = ExerciseCatalog.IdFor("overhead-press"), Pulldown = ExerciseCatalog.IdFor("lat-pulldown");
+
+    /// <summary>Push on Monday, pull on Wednesday, legs on Friday.</summary>
+    private Task<PlanDto> Ppl() => _plans.CreateAsync(_db.Sam.Id, Request(
+        new(DayOfWeek.Monday, PlanFocus.Push, [Muscle.Chest, Muscle.Shoulders, Muscle.Triceps], [Ask(Bench, 2.5m, 40, 40)]),
+        new(DayOfWeek.Wednesday, PlanFocus.Pull, [Muscle.Back, Muscle.Biceps], [Ask(PullUp, 0, 0, 0), Ask(Curl, 2, 8, 8)]),
+        new(DayOfWeek.Friday, PlanFocus.Legs, [Muscle.Quads, Muscle.Hamstrings], [Ask(Squat, 5, 60, 60)])), Ct);
+
+    private Task<PlanMoveDto> Adjust(DateOnly? date = null, PlanFocus? focus = null, bool rest = false) => _plans.AdjustAsync(_db.Sam.Id, date, focus, null, rest, Ct);
+    private async Task<string> Week(int week = 0) => string.Join(" ", (await _plans.GetAsync(_db.Sam.Id, Ct))!.Sessions
+        .Where(s => s.Date >= Start.AddDays(7 * week) && s.Date < Start.AddDays(7 * week + 7)).Select(s => $"{s.Date.DayOfWeek.ToString()[..3]}:{s.Focus}:{s.Status}"));
+
+    [Fact]
+    public async Task Pull_done_on_a_push_day_swaps_the_two_this_week_only()
+    {
+        await Ppl();
+        _db.Log(Start, (PullUp, [(0, 10), (0, 10)]), (Curl, [(8, 10), (8, 10)]));
+        var seen = await _plans.CompareAsync(_db.Sam.Id, Start, Ct);
+        Assert.Equal((PlanFocus.Push, PlanFocus.Pull, DayOfWeek.Wednesday), (seen!.Planned!.Value, seen.LooksLike, seen.PlanDay));
+
+        var r = await Adjust();
+        Assert.True(r.Changed);
+        Assert.Null(r.LeftOver);
+        Assert.Equal("Monday is Pull now. Push moves to Wednesday.", r.Message);
+        Assert.Equal("Mon:Pull:Done Wed:Push:Upcoming Fri:Legs:Upcoming", await Week());
+        Assert.Equal("Mon:Push:Upcoming Wed:Pull:Upcoming Fri:Legs:Upcoming", await Week(1));
+        Assert.Equal("Bench press", (await Day(Start.AddDays(2))).Exercises.Single().Name);
+        Assert.Equal(DayOfWeek.Monday, (await Day(Start.AddDays(2))).PlanDay);
+
+        Assert.Null(await _plans.CompareAsync(_db.Sam.Id, Start, Ct));
+        Assert.False((await Adjust()).Changed);
+        // And back, without a trace.
+        Lang.Use("fr");
+        Assert.Equal("Lundi devient Push. Pull passe à mercredi.", (await Adjust(focus: PlanFocus.Push)).Message);
+        Lang.Use("en");
+        Assert.Equal("Mon:Push:Today Wed:Pull:Upcoming Fri:Legs:Upcoming", await Week());
+        Assert.Empty(_db.Plan!.Moves);
+    }
+
+    [Fact]
+    public async Task Exercises_outside_the_plan_are_recognised_by_their_muscles()
+    {
+        await Ppl();
+        _db.Log(Start, (Row, [(40, 10)]), (Pulldown, [(50, 10)]));
+        Assert.Equal(PlanFocus.Pull, (await _plans.CompareAsync(_db.Sam.Id, Start, Ct))!.LooksLike);
+        await Adjust();
+        var day = await Day(Start);
+        Assert.Equal((PlanFocus.Pull, 4), (day.Focus!.Value, day.Exercises.Count));
+    }
+
+    [Fact]
+    public async Task The_planned_session_and_a_mixed_one_change_nothing()
+    {
+        await Ppl();
+        _db.Log(Start, (Press, [(30, 10)]));
+        Assert.Null(await _plans.CompareAsync(_db.Sam.Id, Start, Ct));
+        Assert.False((await Adjust()).Changed);
+        _db.Workouts.Clear();
+        _db.Log(Start, (Bench, [(40, 10)]), (Curl, [(8, 10)]));
+        Assert.False((await Adjust()).Changed);
+        _db.Workouts.Clear();
+        await Assert.ThrowsAsync<ValidationException>(() => Adjust());
+        Assert.Empty(_db.Plan!.Moves);
+    }
+
+    [Fact]
+    public async Task On_a_rest_day_the_session_comes_forward_and_its_day_is_free()
+    {
+        await Ppl();
+        _db.Today = Start.AddDays(1);
+        _db.Log(_db.Today, (Squat, [(60, 10), (60, 10)]));
+        Assert.Equal("Tuesday is Legs now.", (await Adjust()).Message);
+        Assert.Equal("Mon:Push:Missed Tue:Legs:Done Wed:Pull:Upcoming", await Week());
+    }
+
+    [Fact]
+    public async Task A_missed_session_caught_up_leaves_one_over_that_can_go_on_a_free_day()
+    {
+        await Ppl();
+        _db.Today = Start.AddDays(2);
+        _db.Log(_db.Today, (Bench, [(40, 10), (40, 10)]));
+        var r = await Adjust();
+        Assert.Equal((PlanFocus.Pull, DayOfWeek.Wednesday), (r.LeftOver!.Value, r.LeftOverPlanDay!.Value));
+        Assert.Equal([Start.AddDays(3), Start.AddDays(5), Start.AddDays(6)], r.FreeDays);
+        Assert.Equal("Wed:Push:Done Fri:Legs:Upcoming", await Week());
+        await Adjust(Start.AddDays(5), PlanFocus.Pull);
+        Assert.Equal("Wed:Push:Done Fri:Legs:Upcoming Sat:Pull:Upcoming", await Week());
+    }
+
+    [Fact]
+    public async Task Rest_dates_out_of_reach_and_unknown_sessions()
+    {
+        await Ppl();
+        Assert.Equal(PlanFocus.Legs, (await Adjust(Start.AddDays(4), rest: true)).LeftOver);
+        Assert.Equal("Mon:Push:Today Wed:Pull:Upcoming", await Week());
+        await Assert.ThrowsAsync<NotFoundException>(() => Adjust(focus: PlanFocus.Arms));
+        await Assert.ThrowsAsync<ValidationException>(() => Adjust(Start.AddDays(-1), PlanFocus.Pull));
+        _db.Today = Start.AddDays(21);
+        await Assert.ThrowsAsync<ValidationException>(() => Adjust(Start.AddDays(11), PlanFocus.Push));
+    }
+
+    [Fact]
+    public async Task Sessions_that_were_moved_still_earn_their_step()
+    {
+        await Ppl();
+        for (var week = 0; week < 4; week++)
+        {
+            _db.Today = Start.AddDays(7 * week);
+            _db.Log(_db.Today, (PullUp, [(0, 10), (0, 10)]), (Curl, [(8, 10), (8, 10)]));
+            await Adjust();
+            await Complete(_db.Today.AddDays(2));
+        }
+        _db.Today = Start.AddDays(28);
+        Assert.Equal([42.5m, 42.5m], await Weights(_db.Today));
+        Assert.Equal([10, 10], await Weights(_db.Today.AddDays(2), 1));
+    }
+
+    [Fact]
+    public async Task One_exercise_of_a_day_can_change_and_the_others_stay()
+    {
+        await Ppl();
+        var plan = await _plans.ChangeDayAsync(_db.Sam.Id, DayOfWeek.Wednesday, [PullUp], [new(Row, [50, 50, 50], null), new(Curl, null, 12)], _ => Task.CompletedTask, Ct);
+        Assert.Equal([("Dumbbell curl", 12, 8m), ("Barbell row", 10, 50m)], plan.Days[1].Exercises.Select(e => (e.Name, e.Reps, e.WeightsKg[0])));
+        await Assert.ThrowsAsync<NotFoundException>(() => _plans.ChangeDayAsync(_db.Sam.Id, DayOfWeek.Wednesday, [Squat], [], _ => Task.CompletedTask, Ct));
+    }
+
     private sealed class PlanDb(DateOnly today) : TimeProvider, IUserRepository, IExerciseRepository, IWorkoutRepository, IPlanRepository, IUnitOfWork
     {
         public DateOnly Today { get; set; } = today;

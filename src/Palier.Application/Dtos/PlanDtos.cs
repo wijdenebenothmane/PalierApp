@@ -19,6 +19,9 @@ public sealed record PlanExerciseInput(Guid ExerciseId, IReadOnlyList<decimal> W
 /// <summary>The exercises of one weekday from now on. Weights are those of today.</summary>
 public sealed record SavePlanDayRequest(IReadOnlyList<PlanExerciseInput> Exercises);
 
+/// <summary>One exercise to add to a weekday or change on it. Null keeps what it has, or proposes something for a new one.</summary>
+public sealed record PlanChange(Guid ExerciseId, IReadOnlyList<decimal>? WeightsKg, int? Reps);
+
 // ── Reading it ─────────────────────────────────────────────────────────────
 
 public sealed record PlanExerciseDto(
@@ -37,7 +40,8 @@ public sealed record PlanDraftDto(IReadOnlyList<PlanWeekdayDto> Days, int Sessio
 
 public enum SessionStatus { Upcoming, Today, Done, Partial, Missed }
 
-public sealed record PlanSessionDto(DateOnly Date, PlanFocus Focus, SessionStatus Status);
+/// <param name="PlanDay">The day of the fixed week this session belongs to. Not that of the date when it was moved.</param>
+public sealed record PlanSessionDto(DateOnly Date, PlanFocus Focus, SessionStatus Status, DayOfWeek PlanDay);
 
 public sealed record PlanDto(
     PlanRoutine Routine, DateOnly StartsOn, DateOnly EndsOn, int Weeks, int StepWeeks,
@@ -65,7 +69,20 @@ public sealed record PlannedExerciseDto(
 
 /// <summary>One date: what the plan asks for and what was done. Focus is null on a rest day with a workout.</summary>
 public sealed record PlanDateDto(
-    DateOnly Date, PlanFocus? Focus, IReadOnlyList<Muscle> Muscles, int Week, SessionStatus Status, IReadOnlyList<PlannedExerciseDto> Exercises);
+    DateOnly Date, PlanFocus? Focus, IReadOnlyList<Muscle> Muscles, int Week, SessionStatus Status, IReadOnlyList<PlannedExerciseDto> Exercises,
+    /// <summary>The day of the fixed week this session belongs to, null without one.</summary>
+    DayOfWeek? PlanDay);
+
+// ── Moving sessions ────────────────────────────────────────────────────────
+
+/// <summary>What a date asks for now, and what became of the sessions around it.</summary>
+/// <param name="LeftOver">A session that found no other place this week, to be put on one of <paramref name="FreeDays"/> or skipped.</param>
+/// <param name="Week">Every session of that week, as it stands.</param>
+public sealed record PlanMoveDto(
+    bool Changed, string Message, DateOnly Date, PlanFocus? LeftOver, DayOfWeek? LeftOverPlanDay, IReadOnlyList<DateOnly> FreeDays, IReadOnlyList<PlanSessionDto> Week);
+
+/// <summary>What was logged fits another session of the plan better than the one of that date.</summary>
+public sealed record PlanMismatchDto(DateOnly Date, PlanFocus? Planned, PlanFocus LooksLike, DayOfWeek PlanDay);
 
 // ── Ticking it off ─────────────────────────────────────────────────────────
 

@@ -189,7 +189,10 @@ class PlanDraft {
 
 enum SessionStatus { upcoming, today, done, partial, missed }
 
-typedef PlanSession = ({DateTime date, PlanFocus focus, SessionStatus status});
+/// [planDay] is the day of the fixed week it belongs to: another one than its date when it was moved.
+typedef PlanSession = ({DateTime date, PlanFocus focus, SessionStatus status, int planDay});
+
+int _planDay(Json j) => j['planDay'] == null ? _date(j['date']).weekday : weekdayFrom(j['planDay']);
 
 class Plan {
   Plan.fromJson(Json j)
@@ -211,7 +214,7 @@ class Plan {
         kcalBurned = j['kcalBurned'],
         nextStepOn = j['nextStepOn'] == null ? null : _date(j['nextStepOn']),
         days = [for (final d in j['days'] as List) PlanWeekday.fromJson(d)],
-        sessions = [for (final s in j['sessions'] as List) (date: _date(s['date']), focus: _enum(PlanFocus.values, s['focus']), status: _enum(SessionStatus.values, s['status']))];
+        sessions = [for (final s in j['sessions'] as List) (date: _date(s['date']), focus: _enum(PlanFocus.values, s['focus']), status: _enum(SessionStatus.values, s['status']), planDay: _planDay(s))];
 
   final Routine routine;
   final DateTime startsOn, endsOn, today;
@@ -279,10 +282,11 @@ class PlannedExercise {
 
 /// One date: what the plan asks for, and what was done.
 class PlanDate {
-  PlanDate._(this.date, this.focus, this.muscles, this.week, this._status, this.exercises);
+  PlanDate._(this.date, this.planDay, this.focus, this.muscles, this.week, this._status, this.exercises);
 
   PlanDate.fromJson(Json j)
       : date = _date(j['date']),
+        planDay = _planDay(j),
         focus = j['focus'] == null ? null : _enum(PlanFocus.values, j['focus']),
         muscles = [for (final m in j['muscles'] as List) _enum(Muscle.values, m)],
         week = j['week'],
@@ -290,6 +294,9 @@ class PlanDate {
         exercises = [for (final e in j['exercises'] as List) PlannedExercise.fromJson(e)];
 
   final DateTime date;
+
+  /// The day of the fixed week this session belongs to.
+  final int planDay;
 
   /// Null on a rest day somebody trained on anyway.
   final PlanFocus? focus;
@@ -319,7 +326,7 @@ class PlanDate {
               : setsDone > 0 ? SessionStatus.partial : SessionStatus.missed;
 
   PlanDate withSets(String exerciseId, List<PlannedSet> sets) =>
-      PlanDate._(date, focus, muscles, week, _status, [for (final e in exercises) e.exerciseId == exerciseId ? e.withSets(sets) : e]);
+      PlanDate._(date, planDay, focus, muscles, week, _status, [for (final e in exercises) e.exerciseId == exerciseId ? e.withSets(sets) : e]);
 }
 
 /// What somebody answers in the onboarding, starting from what most people would say.

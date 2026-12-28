@@ -32,6 +32,11 @@ final Json _plan = {
 };
 
 void main() {
+  test('a moved session keeps the day of the week it belongs to', () {
+    expect(PlanDate.fromJson({..._curls(), 'date': '2026-03-02', 'planDay': 'wednesday'}).planDay, DateTime.wednesday);
+    expect(PlanDate.fromJson({..._curls(), 'date': '2026-03-02'}).planDay, DateTime.monday);
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
   late FakeServer server;
   final key = isoDate(today());
