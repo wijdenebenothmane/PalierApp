@@ -6,6 +6,7 @@ import { Drawing, Shape, line } from './drawing';
 import { IconName, icons } from './icons';
 import { Nav } from './nav';
 import { Overlays } from './overlays';
+import { Snow } from './snow';
 import { View, measured } from './view';
 
 @Component({ selector: 'p-icon', template: `<svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="path()" /></svg>`, host: { '[style.width.px]': 'size()', '[style.height.px]': 'size()' } })
@@ -151,9 +152,10 @@ export class Loading extends View {
   readonly retry = output();
 }
 
-/** Recycled-rubber gym tile: near-black with coloured flecks. */
-@Component({ selector: 'p-tile', imports: [Drawing], template: `<p-drawing [shapes]="flecks()" [width]="size().width" [height]="size().height" /><div class="in"><ng-content /></div>` })
+/** Recycled-rubber gym tile: near-black with coloured flecks, or with snow falling. */
+@Component({ selector: 'p-tile', imports: [Drawing, Snow], template: `@if (snow()) {<p-snow />} @else {<p-drawing [shapes]="flecks()" [width]="size().width" [height]="size().height" />}<div class="in"><ng-content /></div>` })
 export class Tile {
+  readonly snow = input(false);
   private readonly inner = measured();
   protected readonly size = computed(() => ({ width: Math.max(1, this.inner().width + 40), height: Math.max(1, this.inner().height + 40) }));
   protected readonly flecks = computed<Shape[]>(() => {

@@ -8,12 +8,12 @@ import { Overlay, Overlays } from './overlays';
 import { Facts, Icon, Stepper, Tile, factsOf } from './parts';
 import { View } from './view';
 
-/** The session of a day on a rubber tile, with the way in. */
+/** The session of a day on a snowy tile, with the way in. */
 @Component({
   selector: 'p-session-tile',
   imports: [Facts, Icon, RouterLink, Thumb, Tile],
   template: `
-    <p-tile>
+    <p-tile [snow]="true">
       <h2 class="title mb8">{{ day().name }}</h2>
       <p-facts class="quiet" [facts]="facts()" />
       <div class="chips mt16 mb16">

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/i18n.dart';
 import '../core/models.dart';
+import 'snow.dart';
 import 'theme.dart';
 
 const _steel = Color(0xFFCAD3D8), _steelMid = Color(0xFF8B979E), _steelDark = Color(0xFF3A444A), _shadow = Color(0xFF0E1113);
@@ -374,13 +375,14 @@ class _GlyphPainter extends CustomPainter {
   bool shouldRepaint(_GlyphPainter old) => old.equipment != equipment || old.heavier != heavier || old.c != c;
 }
 
-/// Recycled-rubber gym tile: near-black with coloured flecks.
+/// Recycled-rubber gym tile: near-black with coloured flecks, or with snow falling.
 class RubberTile extends StatelessWidget {
-  const RubberTile({super.key, required this.child, this.radius = 18, this.padding = const EdgeInsets.all(20)});
+  const RubberTile({super.key, required this.child, this.radius = 18, this.padding = const EdgeInsets.all(20), this.snow = false});
 
   final Widget child;
   final double radius;
   final EdgeInsets padding;
+  final bool snow;
 
   @override
   Widget build(BuildContext context) => ClipRRect(
@@ -388,7 +390,7 @@ class RubberTile extends StatelessWidget {
         child: ColoredBox(
           color: Palette.rubber,
           child: Stack(children: [
-            const Positioned.fill(child: RepaintBoundary(child: CustomPaint(painter: _FleckPainter()))),
+            Positioned.fill(child: RepaintBoundary(child: snow ? const Snow() : const CustomPaint(painter: _FleckPainter()))),
             Padding(padding: padding, child: DefaultTextStyle.merge(style: const TextStyle(color: Palette.onRubber), child: child)),
           ]),
         ),
