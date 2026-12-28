@@ -82,7 +82,7 @@ One Docker image holds the API, the Claude connection and the web app.
    Tables are created on the first start. The pool size stays small because Supabase's free plan allows 15 session connections, shared with every other app on the same database.
 3. **Admins:** set `Admin__Emails` to the emails of the accounts that may add exercises for everybody, separated by commas. Palier does not check that an email belongs to whoever registers it, so list one only once its owner has their account.
 4. **Reminders on a free host:** the server falls asleep and cannot send anything. In the GitHub repo, add the secrets `PALIER_URL` and `JOB_KEY` (the value of `Jobs__Key`) and the variable `REMINDERS` set to `on`. A workflow then wakes the server every hour.
-5. **Android app:** every push to `main` that changes the app builds it and puts `Palier.apk` under **Releases** on GitHub, always at the same address. It needs the secrets `PALIER_URL`, `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`. To build it without a change, use **Actions, CI, Run workflow**.
+5. **Android app:** not built on a push for now. To publish it, open **Actions**, **CI**, **Run workflow** on `main`: it builds the app and puts `Palier.apk` under **Releases** on GitHub, always at the same address. It needs the secrets `PALIER_URL`, `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`.
 6. **iPhone app:** `codemagic.yaml` builds an unsigned one. The web app, added to the Home Screen, is simpler.
 
 Give people only the Android app that GitHub builds. One built on your computer is signed with another key, unless you have the shared one, and Android would refuse to install it as an update. If the shared key is lost, everybody has to uninstall the app once.
@@ -109,7 +109,7 @@ dotnet test --project tests/Palier.Tests/Palier.Tests.csproj
 cd app && flutter test
 ```
 
-Pushing to `main` puts the change online: Render builds and restarts the server, and GitHub builds the Android app.
+Pushing to `main` puts the change online: Render builds and restarts the server. The Android app is published by hand, see above.
 
 Pushing to any other branch only runs the checks, including the website build that Render will do. When all of them pass, the tag `checked` moves to that commit and the branch can be merged.
 

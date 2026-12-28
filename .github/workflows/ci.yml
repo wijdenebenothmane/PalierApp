@@ -1,6 +1,6 @@
 name: CI
 
-# On main this publishes. On any other branch it only checks.
+# A push only checks. The Android app is published by hand: Actions, CI, "Run workflow" on main.
 on:
   push:
     branches: ['**']
@@ -78,11 +78,13 @@ jobs:
       - run: git push --force origin HEAD:refs/tags/checked
 
   # Publishes the Android app under Releases, always at the same address, once the tests have passed.
+  # Only when started by hand, while the app is not being delivered yet. To publish on every push again, take the workflow_dispatch line out.
   # Repository secrets: PALIER_URL, ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD. Without them it does nothing.
   android:
     needs: [known, api, app]
     # The tests either passed just now, or were skipped because this very commit had passed before.
     if: >-
+      github.event_name == 'workflow_dispatch' &&
       !cancelled() && github.ref == 'refs/heads/main' && needs.known.result == 'success' &&
       (needs.known.outputs.passed == 'true' || (needs.api.result == 'success' && needs.app.result == 'success'))
     runs-on: ubuntu-latest
