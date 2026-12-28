@@ -4,6 +4,7 @@ using Palier.Application.Exceptions;
 using Palier.Application.Interfaces;
 using Palier.Application.Localization;
 using Palier.Application.Planning;
+using Palier.Application.Progression;
 using Palier.Application.Services;
 using Palier.Application.Validators;
 using Palier.Domain.Entities;
@@ -253,6 +254,68 @@ public class PlanTests
         Assert.False(new PlanRequestValidator().Validate(Request(day, day)).IsValid);
         Assert.False(new PlanRequestValidator().Validate(Request(On(DayOfWeek.Monday, Ask(Curl, 2, 8), Ask(Curl, 2, 8)))).IsValid);
         Assert.False(new PlanRequestValidator().Validate(Request(On(DayOfWeek.Monday, Ask(Curl, 2)))).IsValid);
+    }
+
+    // ── Starting from what was really lifted ──────────────────────────────
+
+    private async Task<ProgressionDto> Next(Guid id) => (await _progress.GetBoardAsync(_db.Sam.Id, Ct)).Exercises.Single(p => p.ExerciseId == id);
+
+    [Fact]
+    public async Task An_estimate_that_was_too_heavy_gives_way_to_what_was_lifted()
+    {
+        await _plans.CreateAsync(_db.Sam.Id, Request(On(DayOfWeek.Monday, Ask(Hammer, 2, 14, 14, 14))), Ct);
+        // Nothing done in the first week: the estimate still stands.
+        _db.Today = Start.AddDays(7);
+        Assert.Equal([14, 14, 14], await Weights(_db.Today));
+        _db.Log(_db.Today, (Hammer, [(6, 10), (6, 10), (6, 10)]));
+
+        var next = await Next(Hammer);
+        Assert.Equal((ProgressionStatus.Building, 6m), (next.Status, next.NextWeightKg));
+        Assert.StartsWith("Your plan now starts from what you lifted, 6 kg.", next.Reason);
+        Assert.Equal([14, 14, 14], await Weights(Start));
+        Assert.Equal([6, 6, 6], await Weights(Start.AddDays(14)));
+        Assert.Equal([8, 8, 8], await Weights(Start.AddDays(28)));
+        Assert.False((await Day(_db.Today)).Exercises[0].Raised);
+
+        await Complete(Start.AddDays(14));
+        _db.Today = Start.AddDays(28);
+        var day = await Day(_db.Today);
+        Assert.Equal([8, 8, 8], day.Exercises[0].Sets.Select(s => s.WeightKg));
+        Assert.True(day.Exercises[0].Raised);
+    }
+
+    [Fact]
+    public async Task A_session_under_way_is_not_taken_for_a_lighter_one()
+    {
+        await Curls();
+        Task Tick(params decimal[] done) => _plans.TickAsync(_db.Sam.Id, Start, new([new(Curl, [.. done.Select(kg => new PlannedSetDto(kg, 10, true))])]), Ct);
+        await Tick(8);
+        Assert.Equal([8, 10, 12], await Weights(Start));
+        await Tick(8, 10);
+        Assert.Equal([8, 10, 12], await Weights(Start));
+        // The first set done with less: the next ones follow.
+        _db.Workouts.Clear();
+        await Tick(6);
+        Assert.Equal([6, 8, 10], await Weights(Start));
+    }
+
+    [Fact]
+    public async Task Only_the_first_session_decides_and_more_than_planned_changes_nothing()
+    {
+        await Curls();
+        _db.Log(Start, (Curl, [(8, 10), (10, 10), (14, 10)]));
+        _db.Log(Start.AddDays(7), (Curl, [(4, 10), (4, 10), (4, 10)]));
+        _db.Today = Start.AddDays(8);
+        Assert.Equal([8, 10, 12], await Weights(Start.AddDays(14)));
+    }
+
+    [Fact]
+    public async Task More_help_from_the_machine_is_less_lifted()
+    {
+        await _plans.CreateAsync(_db.Sam.Id, Request(On(DayOfWeek.Monday, Ask(Assisted, -5, 30, 30))), Ct);
+        _db.Log(Start, (Assisted, [(45, 10), (45, 10)]));
+        Assert.Equal([45, 45], await Weights(Start.AddDays(7)));
+        Assert.Equal([40, 40], await Weights(Start.AddDays(28)));
     }
 
     // ── Another session than planned ───────────────────────────────────────

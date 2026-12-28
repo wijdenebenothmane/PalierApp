@@ -55,6 +55,7 @@ If you leave out the sets or reps, Palier fills them in from last time and marks
 A new account starts with a few questions: the weekly routine (push pull legs, one muscle group a day, upper lower, full body or your own), the days, the sets, reps and rest, the machines and exercises the gym has, and the weights to start from. The answers make a fixed week, repeated for the length of the plan, a year by default.
 
 - **Steps:** the plan is cut into periods of 4 weeks. An exercise completed at least every other time during a period goes up one step on every set, so 8, 10, 12 kg becomes 10, 12, 14 kg. Otherwise the weight stays for another period. Weights shown for later periods assume every step is earned.
+- **Starting point:** the first weights are an estimate, so the first session decides. Lift less than planned and the plan goes on from what you lifted.
 - **Limits:** a weight never goes past twice where it began. Exercises without weight gain one rep per period instead, 10 at most.
 - **Ticking off:** a set ticked in the plan is an ordinary set in the journal, so records, charts and Claude see it too.
 - **Another session than planned:** log pull on a push day and Claude makes that day pull, and moves push to where pull was that week. The other weeks stay as they are. "Legs tomorrow instead" and "no training on Friday" work too.

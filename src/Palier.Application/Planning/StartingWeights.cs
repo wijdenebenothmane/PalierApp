@@ -29,7 +29,7 @@ public static class StartingWeights
         ["standing-calf-raise"] = .6m, ["seated-calf-raise"] = .35m, ["cable-crunch"] = .3m
     };
 
-    private const decimal Bar = 20;
+    public const decimal Bar = 20;
 
     /// <summary>The assisted machine takes weight off the body: progress is less of it.</summary>
     private const string Assisted = "assisted-pull-up";

@@ -16,4 +16,6 @@ jobs:
         env:
           URL: ${{ secrets.PALIER_URL }}
           KEY: ${{ secrets.JOB_KEY }}
-        run: curl --fail-with-body --silent --show-error --retry 4 --retry-all-errors --max-time 120 -X POST -H "X-Job-Key: $KEY" "$URL/api/jobs/reminders"
+        # In a block: the ": " of the header would otherwise make this file invalid.
+        run: |
+          curl --fail-with-body --silent --show-error --retry 4 --retry-all-errors --max-time 120 -X POST -H "X-Job-Key: $KEY" "$URL/api/jobs/reminders"

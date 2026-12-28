@@ -14,7 +14,8 @@ public sealed record PlanProgress(ProgressionResult Now, ProgressionResult WhenD
 
         var period = schedule.Period(today);
         var last = period + 1 >= schedule.Periods;
-        var since = schedule.PeriodStart(period) is var start && start > e.From ? start : e.From;
+        var begin = schedule.Start(e);
+        var since = schedule.PeriodStart(period) is var start && start > begin.On ? start : begin.On;
         var dueOn = last ? schedule.EndsOn.AddDays(1) : schedule.PeriodStart(period + 1);
         var (now, next) = (schedule.TargetIn(e, period), schedule.TargetIn(e, period + 1));
 
@@ -36,6 +37,8 @@ public sealed record PlanProgress(ProgressionResult Now, ProgressionResult WhenD
             : last || now.Reps == next.Reps && now.WeightsKg.SequenceEqual(next.WeightsKg)
                 ? T($"Your plan stays at {Sets(now)}.", $"Votre planning reste à {Sets(now)}.")
                 : T($"Complete it at least every other time and your plan goes to {Sets(next)}.", $"Validez-le au moins une fois sur deux et votre planning passe à {Sets(next)}.");
+        if (begin.FromLog && schedule.Period(begin.On) == period)
+            reason = T($"Your plan now starts from what you lifted, {Sets(new(begin.WeightsKg, e.Reps))}. ", $"Votre planning part maintenant de ce que vous avez soulevé, {Sets(new(begin.WeightsKg, e.Reps))}. ") + reason;
         return new(first, then, reason, e.StepKg);
     }
 
