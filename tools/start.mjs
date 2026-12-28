@@ -1,4 +1,5 @@
-// Runs Palier on this computer: database, API and web app. `node tools/start.mjs`, then Ctrl+C to stop.
+// Runs Palier on this computer: database, API and site. `node tools/start.mjs`, then Ctrl+C to stop.
+// --build builds again after a change. --app serves the phone app (Flutter) in the browser in place of the site.
 import { execSync, spawn } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
@@ -27,8 +28,14 @@ if (!existsSync(local)) {
   writeFileSync(local, JSON.stringify({ Push: { PublicKey: k.pushPublic, PrivateKey: k.pushPrivate, Subject: 'https://localhost' }, Jobs: { Key: 'local-job-key' } }, null, 2));
 }
 if (!existsSync(at('tools/devdb/node_modules'))) run('npm install --no-audit --no-fund', at('tools/devdb'));
-if (!existsSync(at('app/build/web/main.dart.js')) || process.argv.includes('--build')) {
-  run('flutter build web --release --no-wasm-dry-run --no-web-resources-cdn', at('app'));
+const phoneApp = process.argv.includes('--app');
+const site = phoneApp ? at('app/build/web') : at('web/dist/palier-web/browser');
+if (!existsSync(join(site, 'index.html')) || process.argv.includes('--build')) {
+  if (phoneApp) run('flutter build web --release --no-wasm-dry-run --no-web-resources-cdn', at('app'));
+  else {
+    if (!existsSync(at('web/node_modules'))) run('npm ci', at('web'));
+    run('npm run build', at('web'));
+  }
 }
 
 if (!(await open(5433))) {
@@ -37,7 +44,7 @@ if (!(await open(5433))) {
 }
 const api = spawn('dotnet', ['run', '--no-launch-profile', '--project', at('src/Palier.Api')], {
   cwd: root, stdio: 'inherit',
-  env: { ...process.env, ASPNETCORE_ENVIRONMENT: 'Development', ASPNETCORE_URLS: URL_, ASPNETCORE_WEBROOT: at('app/build/web') },
+  env: { ...process.env, ASPNETCORE_ENVIRONMENT: 'Development', ASPNETCORE_URLS: URL_, ASPNETCORE_WEBROOT: site },
 });
 api.on('exit', stop);
 children.push(api);

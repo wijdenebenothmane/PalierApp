@@ -460,9 +460,10 @@ public sealed class PalierTools(
 
     // ── Plumbing ───────────────────────────────────────────────────────────
 
-    /// <summary>The exercise in the web app, which answers at the same address as these tools.</summary>
+    /// <summary>The exercise on the site: at Site:Url, or else at the same address as these tools.</summary>
     private string? PageOf(Guid id) =>
-        services.GetRequiredService<IHttpContextAccessor>().HttpContext?.Request is { } r ? $"{r.Scheme}://{r.Host}/exercise/{id}" : null;
+        services.GetRequiredService<IConfiguration>()["Site:Url"] is { Length: > 0 } site ? $"{site.TrimEnd('/')}/exercise/{id}"
+        : services.GetRequiredService<IHttpContextAccessor>().HttpContext?.Request is { } r ? $"{r.Scheme}://{r.Host}/exercise/{id}" : null;
 
     private async Task<T> Valid<T>(T request, CancellationToken ct) where T : class
     {

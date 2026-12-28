@@ -4,7 +4,7 @@ The same app as the Flutter one in `../app`, screen for screen, 3D guide include
 
 ## Run it
 
-Start the server at the root of the repo (`node tools/start.mjs`), then here:
+`node tools/start.mjs` at the root of the repo serves the built site on http://localhost:5180. To work on it, leave that running, then here:
 
 ```
 npm install

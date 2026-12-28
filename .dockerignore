@@ -6,9 +6,8 @@
 **/appsettings.Local.json
 .env*
 **/appsettings.Development.json
-app/build
-app/.dart_tool
-app/android
-app/ios
+app
+3D_Models
+web
 tests
 tools

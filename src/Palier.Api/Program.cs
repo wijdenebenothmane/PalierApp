@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.HttpOverrides;
-using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.EntityFrameworkCore;
 using Palier.Api.Endpoints;
 using Palier.Api.Extensions;
@@ -49,16 +48,12 @@ app.UseStatusCodePages();
 app.UseSwagger();
 app.UseSwaggerUI(o => o.SwaggerEndpoint("/swagger/v1/swagger.json", "Palier API v1"));
 
-// When the web app has been built into wwwroot, one process serves everything.
+// Online the site is on Vercel. On a computer, tools/start.mjs gives its folder and one process serves everything.
 var servesApp = File.Exists(Path.Combine(app.Environment.WebRootPath ?? "wwwroot", "index.html"));
-// Flutter ships files ASP.NET has no type for (.frag shaders), and that folder holds nothing but the app.
+// The site ships files ASP.NET has no type for (the figures of the 3D guide), and that folder holds nothing but the site.
 // "no-cache" means "ask first": after a deployment nobody is left on the old version.
-// The shaders of the 3D guide are text for the most part: under that name, Render's network sends them compressed, 0.6 MB instead of 3.4.
-var fileTypes = new FileExtensionContentTypeProvider();
-fileTypes.Mappings[".shaderbundle"] = "text/plain";
 var appFiles = new StaticFileOptions
 {
-    ContentTypeProvider = fileTypes,
     ServeUnknownFileTypes = true,
     DefaultContentType = "application/octet-stream",
     OnPrepareResponse = file => file.Context.Response.Headers.CacheControl = "no-cache",
@@ -77,6 +72,13 @@ app.MapTrainingEndpoints();
 app.MapPushEndpoints();
 app.MapMcp(PalierAuth.McpRoute).RequireAuthorization();
 if (servesApp) app.MapFallbackToFile("{*path:nonfile:regex(^(?!api/|assets/|mcp|swagger|health).*$)}", "index.html", appFiles);
+else if (app.Configuration["Site:Url"] is { Length: > 0 } site)
+{
+    // Old bookmarks and reminders still lead here.
+    IResult ToSite(HttpRequest r) => Results.Redirect($"{site.TrimEnd('/')}{r.Path}{r.QueryString}");
+    app.MapGet("/", ToSite).ExcludeFromDescription();
+    app.MapFallback("{*path:nonfile:regex(^(?!api/|assets/|mcp|swagger|health).*$)}", ToSite).ExcludeFromDescription();
+}
 else app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
 
 if (app.Configuration.GetValue("Database:MigrateOnStartup", app.Environment.IsDevelopment()))

@@ -14,13 +14,13 @@ Every exercise in the catalogue moves in the lists as a small animated picture, 
 
 ## Run it on your computer
 
-You need .NET 11, Flutter 3.50 and Node 22. There is no database to install.
+You need .NET 11 and Node 22, and Flutter 3.50 for the phone app. There is no database to install.
 
 ```
 node tools/start.mjs
 ```
 
-Open http://localhost:5180 and create an account. The first start takes a few minutes, because it downloads a local PostgreSQL and builds the web app. After changing the app's code, add `--build`.
+Open http://localhost:5180 and create an account. The first start takes a few minutes, because it downloads a local PostgreSQL and builds the site. After changing the site's code, add `--build`.
 
 To look around with ten weeks of history, run `node tools/e2e/demo.mjs en`, then sign in as `demo-en@example.com` with the password `demo-palier-1`.
 
@@ -72,7 +72,7 @@ Exercises due together share one notification. None is sent at night, and an exe
 
 ## Put it online
 
-One Docker image holds the API, the Claude connection and the web app.
+The server (API and Claude connection) is a Docker image, on Render. The site is on Vercel: see `web/README.md`.
 
 1. **Database:** any PostgreSQL, such as Supabase. Everything goes in its own `palier` schema, so it can share a database with another project. On Supabase, use the **Session pooler** (port 5432): Render cannot reach the direct connection, which is IPv6 only, and the transaction pooler does not support prepared statements.
 2. **Server:** on Render or similar, create a Docker service from this repo. Run `node tools/keys.mjs` and paste what it prints into the environment variables. Set `Push__Subject` to the address of your site, then add:
@@ -80,6 +80,7 @@ One Docker image holds the API, the Claude connection and the web app.
    ConnectionStrings__Default=Host=...;Port=5432;Database=postgres;Username=...;Password=...;SSL Mode=Require;Maximum Pool Size=5
    ```
    Tables are created on the first start. The pool size stays small because Supabase's free plan allows 15 session connections, shared with every other app on the same database.
+   Set `Site__Url` to the address of the site on Vercel: whoever opens a page at the server's address is sent there, and so are the links Claude gives.
 3. **Admins:** set `Admin__Emails` to the emails of the accounts that may add exercises for everybody, separated by commas. Palier does not check that an email belongs to whoever registers it, so list one only once its owner has their account.
 4. **Reminders on a free host:** the server falls asleep and cannot send anything. In the GitHub repo, add the secrets `PALIER_URL` and `JOB_KEY` (the value of `Jobs__Key`) and the variable `REMINDERS` set to `on`. A workflow then wakes the server every hour.
 5. **Android app:** not built on a push for now. To publish it, open **Actions**, **CI**, **Run workflow** on `main`: it builds the app and puts `Palier.apk` under **Releases** on GitHub, always at the same address. It needs the secrets `PALIER_URL`, `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`.
@@ -96,9 +97,9 @@ src/Palier.Domain           entities
 src/Palier.Application      parser, exercise matching, progression rules, use cases
 src/Palier.Infrastructure   PostgreSQL, tokens, Web Push
 src/Palier.Api              REST, MCP tools, scheduled reminders
-app                         Flutter app for web, Android and iOS
+app                         Flutter app for Android and iOS
 app/lib/moves               the 3D guide: figure, equipment, movements and their instructions
-web                         the same web app in Angular, for Vercel (see web/README.md)
+web                         the site, in Angular (see web/README.md)
 tools                       local database, start script, end-to-end checks, icons, the 3D figure and the small pictures
 ```
 
@@ -109,18 +110,20 @@ dotnet test --project tests/Palier.Tests/Palier.Tests.csproj
 cd app && flutter test
 ```
 
-Pushing to `main` puts the change online: Render builds and restarts the server. The Android app is published by hand, see above.
+Pushing to `main` puts the change online: Render builds and restarts the server, and Vercel gets the site when `web` changed. The Android app is published by hand, see above.
 
-Pushing to any other branch only runs the checks, including the website build that Render will do. When all of them pass, the tag `checked` moves to that commit and the branch can be merged.
+Pushing to any other branch only runs the checks, including the image that Render will build. When all of them pass, the tag `checked` moves to that commit and the branch can be merged.
 
 With Palier running (and `npm install` done once in `tools/e2e`):
 
 ```
 node tools/e2e/smoke.mjs    the API and the Claude tools
-node tools/e2e/ui.mjs       the web app in Chrome, from sign-up to sign-out
+node tools/e2e/ui.mjs       the phone app in Chrome, from sign-up to sign-out
 node tools/e2e/push.mjs     a real notification, through Google's push service
-node tools/e2e/guide.mjs    the small pictures and the 3D guide (needs the demo account above)
+node tools/e2e/guide.mjs    the small pictures and the 3D guide of the phone app (needs the demo account above)
 ```
+
+`ui.mjs` and `guide.mjs` drive the Flutter app: start Palier with `node tools/start.mjs --app` for them.
 
 ### The figure and the exercises
 

@@ -57,18 +57,18 @@ jobs:
       - run: flutter analyze
       - run: flutter test
 
-  # The website the way Render builds it, to know before merging that it will.
-  site:
+  # The server the way Render builds it, to know before merging that it will. The site has its own workflow, web.yml.
+  image:
     if: github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: docker build --target web .
+      - run: docker build .
 
   # Moves the tag "checked" to a commit that passed, so that git alone can tell whether a branch may be merged.
   checked:
-    needs: [api, app, site]
+    needs: [api, app, image]
     if: github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
