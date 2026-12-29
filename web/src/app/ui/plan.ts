@@ -1,7 +1,9 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { machineName } from '../core/cardio';
 import { t } from '../core/i18n';
 import { PlanDate, PlanExercise } from '../core/plan';
+import { MachinePicture } from './cardio';
 import { Thumb } from './exercise';
 import { plateMath } from './load';
 import { Overlay, Overlays } from './overlays';
@@ -11,18 +13,21 @@ import { View } from './view';
 /** The session of a day on a snowy tile, with the way in. */
 @Component({
   selector: 'p-session-tile',
-  imports: [Facts, Icon, RouterLink, Thumb, Tile],
+  imports: [Facts, Icon, MachinePicture, RouterLink, Thumb, Tile],
   template: `
     <p-tile [snow]="true">
       <h2 class="title mb8">{{ day().name }}</h2>
       <p-facts class="quiet" [facts]="facts()" />
       <div class="chips mt16 mb16">
-        @for (e of day().exercises; track e.exerciseId) {
+        @for (i of day().items; track $index) {
+          @if (i.cardio; as c) {<a class="one" [routerLink]="['/cardio', c.machine]" [attr.aria-label]="name(c.machine)"><p-machine [class.past]="c.entryId" [slug]="c.machine" [size]="64" />@if (c.entryId) {<p-icon name="check_circle" class="lit-green" [size]="28" />}</a>}
+          @else if (i.exercise; as e) {
           <span class="one"><p-thumb [class.past]="e.done" [exerciseId]="e.exerciseId" [name]="e.name" [equipment]="e.equipment" [size]="64" [heavier]="e.raised && !e.done" />@if (e.done) {<p-icon name="check_circle" class="lit-green" [size]="28" />}</span>
+          }
         }
       </div>
-      <div class="bar" role="progressbar" [attr.aria-label]="t('Sets done', 'Séries faites')" [attr.aria-valuenow]="day().setsDone" [attr.aria-valuemax]="day().sets"><i [style.width.%]="day().sets ? (day().setsDone / day().sets) * 100 : 0"></i></div>
-      <a class="btn yellow mt16" [routerLink]="['/plan', iso(day().date)]">{{ day().status === 'done' ? t('See the session', 'Voir la séance') : day().setsDone > 0 ? t('Carry on', 'Continuer la séance') : t('Start the session', 'Commencer la séance') }}</a>
+      <div class="bar" role="progressbar" [attr.aria-label]="t('Done so far', 'Déjà fait')" [attr.aria-valuenow]="day().tasksDone" [attr.aria-valuemax]="day().tasks"><i [style.width.%]="day().tasks ? (day().tasksDone / day().tasks) * 100 : 0"></i></div>
+      <a class="btn yellow mt16" [routerLink]="['/plan', iso(day().date)]">{{ day().status === 'done' ? t('See the session', 'Voir la séance') : day().tasksDone > 0 ? t('Carry on', 'Continuer la séance') : t('Start the session', 'Commencer la séance') }}</a>
     </p-tile>
   `,
   styles: `
@@ -36,6 +41,7 @@ import { View } from './view';
 export class SessionTile extends View {
   readonly day = input.required<PlanDate>();
   protected readonly facts = computed(() => factsOf(this.day()));
+  protected readonly name = machineName;
 }
 
 /** No plan yet: what it is, and the way to one. */

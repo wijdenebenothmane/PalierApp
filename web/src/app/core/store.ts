@@ -1,6 +1,7 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Api, ApiError } from './api';
 import { Auth } from './auth';
+import { CardioEntry, PlanCardio, cardioJson, readCardio } from './cardio';
 import { isoDate, kept, mondayOf, parseDate, plusDays, t, today } from './i18n';
 import { Board, Equipment, Exercise, Json, Muscle, Stats, Workout, WorkoutExercise, readDetail, readExercise, readLogged, readStats, setJson } from './models';
 import { Plan, PlanDate, PlanDraft, PlanExercise, PlannedSet, weekdayKey } from './plan';
@@ -21,6 +22,12 @@ export class Store {
   readonly board = signal<Board | null>(null);
   readonly stats = signal<Stats | null>(null);
   readonly exercises = signal<readonly Exercise[] | null>(null);
+
+  /** Everything done on the cardio machines, newest first. */
+  readonly cardio = signal<readonly CardioEntry[]>([]);
+  /** What calories are worked out from; `weightKnown` is false when it is only a usual one. */
+  readonly bodyWeight = signal(70);
+  readonly weightKnown = signal(false);
 
   /** Null without a training plan. */
   readonly plan = signal<Plan | null>(null);
@@ -64,6 +71,7 @@ export class Store {
       if (cached) {
         const data = JSON.parse(cached);
         this.apply(data);
+        this.applyCardio(data['cardio']);
         this.applyPlan(data);
       }
     } catch {
@@ -75,6 +83,30 @@ export class Store {
     this.board.set(new Board(data['board']));
     this.stats.set(readStats(data['stats']));
     this.exercises.set(data['exercises'].map(readExercise));
+  }
+
+  private applyCardio(data: Json | null | undefined) {
+    if (!data) return;
+    this.bodyWeight.set(data['bodyWeightKg']);
+    this.weightKnown.set(data['weightKnown']);
+    this.cardio.set(data['entries'].map(readCardio));
+    // What the server has not seen yet.
+    for (const e of this.outbox()) if (e['cardio']) this.place(e['cardio'], e['entry'] ? readCardio({ ...e['entry'], id: e['cardio'] }) : null, false);
+  }
+
+  /** Puts an entry on every screen, or takes it off. */
+  private place(id: string, entry: CardioEntry | null, onDates = true) {
+    this.cardio.update((all) => {
+      const others = all.filter((e) => e.id !== id);
+      if (!entry) return others;
+      const at = others.findIndex((e) => e.date <= entry.date);
+      return others.toSpliced(at < 0 ? others.length : at, 0, entry);
+    });
+    if (onDates) this.dates.update((all) => new Map([...all].map(([date, day]) => [date, this.placeOn(day, id, entry)])));
+  }
+  private placeOn(day: PlanDate, id: string, entry: CardioEntry | null) {
+    if (entry && isoDate(entry.date) === isoDate(day.date)) return day.withCardio(entry, this.bodyWeight());
+    return day.cardio.some((c) => c.entryId === id) ? day.withoutCardio(id, this.bodyWeight()) : day;
   }
 
   /** Weeks looked at earlier stay on screen until they are loaded again. */
@@ -100,6 +132,7 @@ export class Store {
     for (const e of this.outbox()) {
       const day = dates.get(e['tick']);
       if (day) dates.set(e['tick'], day.withSets(e['exerciseId'], e['sets']));
+      if (e['cardio']) for (const [date, day] of dates) dates.set(date, this.placeOn(day, e['cardio'], e['entry'] ? readCardio({ ...e['entry'], id: e['cardio'] }) : null));
     }
     this.dates.set(dates);
     this.datesLoaded.set(known);
@@ -108,6 +141,7 @@ export class Store {
   private async forget() {
     this.owner = null;
     for (const s of [this.board, this.stats, this.exercises, this.error, this.plan]) s.set(null);
+    this.cardio.set([]);
     this.dates.set(new Map());
     this.datesLoaded.set(new Set());
     clearTimeout(this.soon);
@@ -132,16 +166,20 @@ export class Store {
       await this.auth.retry();
       await this.flushOutbox();
       const { ticks } = this, monday = mondayOf(today()), from = isoDate(plusDays(monday, -7)), to = isoDate(plusDays(monday, 13));
-      const [board, stats, exercises, plan, list] = await Promise.all(
-        ['/api/board', '/api/stats?weeks=12', '/api/exercises', '/api/plan', `/api/plan/dates?from=${from}&to=${to}`].map(this.api.get),
-      );
+      const [board, stats, exercises, plan, list, cardio] = await Promise.all([
+        ...['/api/board', '/api/stats?weeks=12', '/api/exercises', '/api/plan', `/api/plan/dates?from=${from}&to=${to}`].map(this.api.get),
+        // The site can be a few minutes ahead of the server.
+        this.api.get('/api/cardio').catch((e) => (e instanceof ApiError && e.status === 404 ? null : Promise.reject(e))),
+      ]);
       // Somebody signed out meanwhile: this is not theirs to see.
       if (this.owner !== owner || !owner) return;
-      const data = { board, stats, exercises, plan, dates: { from, to, list } };
+      const data = { board, stats, exercises, plan, cardio, dates: { from, to, list } };
       this.apply(data);
       // An answer from before a tick would undo it on screen.
-      if (ticks === this.ticks) this.applyPlan(data);
-      else this.again = true;
+      if (ticks === this.ticks) {
+        this.applyCardio(cardio);
+        this.applyPlan(data);
+      }      else this.again = true;
       this.error.set(null);
       kept.write(cacheKey, JSON.stringify(data));
     } catch (e) {
@@ -188,14 +226,17 @@ export class Store {
     while (this.outbox().length) {
       const first = this.outbox()[0], date = first['tick'];
       try {
-        if (date) await this.api.put(`/api/plan/dates/${date}`, { exercises: [{ exerciseId: first['exerciseId'], sets: first['sets'] }] });
+        if (first['cardio']) await (first['entry'] ? this.api.put(`/api/cardio/${first['cardio']}`, first['entry']) : this.api.delete(`/api/cardio/${first['cardio']}`));
+        else if (date) await this.api.put(`/api/plan/dates/${date}`, { exercises: [{ exerciseId: first['exerciseId'], sets: first['sets'] }] });
         else await this.api.post('/api/workouts/log', first);
       } catch (e) {
         // Refused for good: keeping it would block everything behind it, but never drop it silently.
         if (!(e instanceof ApiError)) throw e;
-        if (date && [400, 404, 409].includes(e.status)) {
+        if (first['cardio'] && [400, 404, 409].includes(e.status)) {
+          this.notice.set(t(`Your cardio (${first['name']}) was refused: ${e.message}`, `Votre cardio (${first['name']}) a été refusé : ${e.message}`));
+        } else if (date && [400, 404, 409].includes(e.status)) {
           this.notice.set(t(`A change to your session of ${date} was refused (${first['name']}): ${e.message}`, `Une modification de votre séance du ${date} a été refusée (${first['name']}) : ${e.message}`));
-        } else if (!date && e.status === 400) {
+        } else if (!date && !first['cardio'] && e.status === 400) {
           const names = first['items'].map((i: Json) => i['name']).join(', ');
           this.notice.set(t(`A workout saved offline on ${first['date']} was refused (${names}): ${e.message}`, `Une séance gardée hors ligne le ${first['date']} a été refusée (${names}) : ${e.message}`));
         } else throw e;
@@ -223,6 +264,26 @@ export class Store {
     // Only the last state counts. The first in line may be on its way already.
     const from = this.flushing ? 1 : 0;
     this.setOutbox([...this.outbox().filter((e, i) => i < from || e['tick'] !== date || e['exerciseId'] !== exerciseId), entry]);
+    await this.sendSoon();
+  }
+
+  /** Adds or replaces what was done on a machine: on screen at once, on the server now or when the connection is back. */
+  saveCardio(entry: CardioEntry, name: string) {
+    this.place(entry.id, entry);
+    return this.sendCardio({ cardio: entry.id, name, entry: cardioJson(entry) });
+  }
+  deleteCardio(id: string, name: string) {
+    this.place(id, null);
+    return this.sendCardio({ cardio: id, name });
+  }
+  private sendCardio(entry: Json) {
+    this.ticks++;
+    const from = this.flushing ? 1 : 0;
+    this.setOutbox([...this.outbox().filter((e, i) => i < from || e['cardio'] !== entry['cardio']), entry]);
+    return this.sendSoon();
+  }
+
+  private async sendSoon() {
     try {
       await this.flushOutbox();
     } catch (e) {
@@ -252,8 +313,8 @@ export class Store {
   async createPlan(answers: Json) {
     await this.planChanged(await this.api.post('/api/plan', answers));
   }
-  async savePlanDay(day: number, exercises: readonly PlanExercise[]) {
-    await this.planChanged(await this.api.put(`/api/plan/days/${weekdayKey(day)}`, { exercises }));
+  async savePlanDay(day: number, exercises: readonly PlanExercise[], cardio: readonly PlanCardio[]) {
+    await this.planChanged(await this.api.put(`/api/plan/days/${weekdayKey(day)}`, { exercises, cardio: cardio.map(({ machine, effort, at }) => ({ machine, effort, at })) }));
   }
   async deletePlan() {
     await this.api.delete('/api/plan');

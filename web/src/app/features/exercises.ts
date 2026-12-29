@@ -2,11 +2,11 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Auth } from '../core/auth';
-import { CARDIO } from '../core/cardio';
-import { t, today } from '../core/i18n';
+import { CARDIO, cardioRecords, machineName } from '../core/cardio';
+import { today } from '../core/i18n';
 import { Exercise, MUSCLES, Muscle } from '../core/models';
-import { Performer, castFolder } from '../core/performer';
 import { Store } from '../core/store';
+import { MachinePicture } from '../ui/cardio';
 import { Thumb } from '../ui/exercise';
 import { Empty, Icon, Loading, Page, Section } from '../ui/parts';
 import { View } from '../ui/view';
@@ -14,7 +14,7 @@ import { filterExercises, matches } from './picker';
 
 @Component({
   selector: 'p-exercises',
-  imports: [Empty, Icon, Loading, NgTemplateOutlet, Page, RouterLink, Section, Thumb],
+  imports: [Empty, Icon, Loading, MachinePicture, NgTemplateOutlet, Page, RouterLink, Section, Thumb],
   template: `
     <p-page [title]="t('Exercises', 'Exercices')" [refresh]="refresh">
       <div class="field mb12"><p-icon name="search" /><input type="search" [placeholder]="t('Search by name or muscle', 'Rechercher par nom ou muscle')" [attr.aria-label]="t('Search by name or muscle', 'Rechercher par nom ou muscle')" (input)="query.set($any($event.target).value)" /></div>
@@ -27,7 +27,7 @@ import { filterExercises, matches } from './picker';
       @if (cardio().length) {
         <p-section [title]="t('Cardio', 'Cardio')">
           <div class="cardio">
-            @for (c of cardio(); track c.slug) {<figure class="panel"><img loading="lazy" decoding="async" width="320" height="320" [src]="c.picture" alt="" /><figcaption class="strong">{{ c.name }}</figcaption></figure>}
+            @for (c of cardio(); track c.slug) {<a class="panel tap" [routerLink]="['/cardio', c.slug]"><p-machine [slug]="c.slug" /><span class="strong name">{{ c.name }}</span><span class="small ink2 best">{{ c.longest ? t('Record: ', 'Record : ') + c.longest : t('No record yet', 'Pas encore de record') }}</span></a>}
           </div>
         </p-section>
       }
@@ -50,9 +50,9 @@ import { filterExercises, matches } from './picker';
   `,
   styles: `
     .cardio { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
-    figure { margin: 0; }
-    figure img { display: block; width: 100%; height: auto; aspect-ratio: 1; background: var(--rubber); }
-    figcaption { padding: 10px 14px 12px; }
+    .cardio p-machine { aspect-ratio: 1; border-radius: 0; }
+    .name { display: block; padding: 10px 14px 0; }
+    .best { display: block; padding: 2px 14px 12px; }
   `,
 })
 export class ExercisesPage extends View {
@@ -65,12 +65,10 @@ export class ExercisesPage extends View {
   protected readonly query = signal('');
   protected readonly muscle = signal<Muscle | null>(null);
   protected readonly found = computed(() => filterExercises(this.store.exercises() ?? [], this.query(), this.muscle()));
-  private readonly performer = inject(Performer);
-  /** Pictures only, shown by whoever the user chose. */
   protected readonly cardio = computed(() => {
     const muscle = this.muscle();
     if (muscle && muscle !== 'cardio') return [];
-    return CARDIO.filter((c) => matches(`${c.name.join(' ')} cardio`, this.query())).map((c) => ({ slug: c.slug, name: t(...c.name), picture: `assets/cardio/${castFolder[this.performer.cast()]}${c.slug}.webp` }));
+    return CARDIO.filter((c) => matches(`${c.name.join(' ')} cardio`, this.query())).map(({ slug }) => ({ slug, name: machineName(slug), longest: cardioRecords(slug, this.store.cardio(), this.store.bodyWeight())[0]?.value }));
   });
   // What someone added is theirs before they have tried it.
   private readonly isMine = (e: Exercise) => e.timesDone > 0 || e.custom;

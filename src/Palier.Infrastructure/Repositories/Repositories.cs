@@ -110,8 +110,17 @@ public sealed class PlanRepository(AppDbContext db) : IPlanRepository
     public void Remove(Plan plan) => db.Plans.Remove(plan);
 
     public Task<Plan?> GetAsync(Guid userId, CancellationToken ct) =>
-        db.Plans.Include(p => p.Days).ThenInclude(d => d.Exercises).ThenInclude(e => e.Exercise).Include(p => p.Moves)
+        db.Plans.Include(p => p.Days).ThenInclude(d => d.Exercises).ThenInclude(e => e.Exercise)
+            .Include(p => p.Days).ThenInclude(d => d.Cardio).Include(p => p.Moves)
             .AsSplitQuery().FirstOrDefaultAsync(p => p.UserId == userId, ct);
+}
+
+public sealed class CardioRepository(AppDbContext db) : ICardioRepository
+{
+    public void Add(CardioEntry entry) => db.CardioEntries.Add(entry);
+    public void Remove(CardioEntry entry) => db.CardioEntries.Remove(entry);
+    public Task<CardioEntry?> GetAsync(Guid id, CancellationToken ct) => db.CardioEntries.FirstOrDefaultAsync(e => e.Id == id, ct);
+    public Task<List<CardioEntry>> ListAsync(Guid userId, CancellationToken ct) => db.CardioEntries.AsNoTracking().Where(e => e.UserId == userId).ToListAsync(ct);
 }
 
 public sealed class FigureRepository(AppDbContext db) : IFigureRepository

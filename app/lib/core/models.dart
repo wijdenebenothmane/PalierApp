@@ -192,9 +192,13 @@ class Exercise {
         shared = j['shared'] ?? false,
         picture = j['picture'],
         timesDone = j['timesDone'],
+        met = j['met'] == null ? null : _d(j['met']),
         lastDate = _dateOrNull(j['lastDate']);
 
   final String id, name;
+
+  /// How much it costs, see [setKcal].
+  final double? met;
 
   /// Known name in the catalogue; it finds the picture and the guide.
   final String? slug;

@@ -15,6 +15,7 @@ public static class DependencyInjection
         services.AddScoped<TrainingContextLoader>();
         services.AddScoped<ExerciseService>();
         services.AddScoped<WorkoutService>();
+        services.AddScoped<CardioService>();
         services.AddScoped<ProgressService>();
         services.AddScoped<ReminderService>();
         services.AddScoped<PlanService>();

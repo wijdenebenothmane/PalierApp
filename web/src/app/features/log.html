@@ -43,7 +43,7 @@
       <p-empty [title]="t('Say it like you would to a friend', 'Dites-le comme à un ami')" [text]="t(`&quot;Lat pulldown 60 kg, 3 sets of 10. Face pull 10 kg.&quot; Shorthand works too: &quot;bench 60 10 10 8&quot;.`, `« Tirage vertical 60 kg, 3 séries de 10. Face pull 10 kg. » Les raccourcis marchent aussi : « bench 60 10 10 8 ».`)" />
     }
     @for (d of drafts(); track d.key) {
-      <div class="panel mb12" style="padding: 12px 12px 12px 16px">
+      <p-swipe class="panel mb12" [left]="swipes.remove()" (swipedLeft)="drop(d)"><div style="padding: 12px 12px 12px 16px">
         <div class="row g12 mb8">
           <p-thumb [exerciseId]="d.id" [name]="d.name" [equipment]="d.equipment" [size]="52" />
           <button class="grow" style="padding: 4px 0" (click)="change(d)"><span class="strong" style="display: block">{{ d.name }}</span><span class="tiny" [class]="d.isNew ? 'heavier' : 'ink3'">{{ remark(d) }}</span></button>
@@ -53,8 +53,9 @@
         @for (a of d.assumptions; track $index) {<p-remark kind="assumed">{{ a }}</p-remark>}
         @for (w of d.warnings; track $index) {<p-remark>{{ w }}</p-remark>}
         @if (d.suggestedReps) {<button class="btn outline mt6" style="margin-left: 26px" (click)="setReps(d, d.suggestedReps)">{{ t(`Make it ${d.suggestedReps} reps`, `Mettre ${d.suggestedReps} reps`) }}</button>}
-      </div>
+      </div></p-swipe>
     }
+    <p-section [title]="t('Cardio', 'Cardio')" [hint]="t('Saved at once, with its own settings and calories.', 'Enregistré tout de suite, avec ses réglages et ses calories.')"><p-cardio-day [date]="date()" /></p-section>
     @if (planned().length) {
       <p-section [title]="t('Planned for you', 'Prévu pour vous')" [hint]="t('Tap to add with your next target.', 'Touchez pour ajouter avec votre prochain objectif.')">
         <div class="wrap">@for (p of planned(); track p.exerciseId) {<button class="chip" [class.wash]="p.needsAttention" (click)="addPlanned(p)">{{ p.name }}@if (p.nextWeightKg) {&nbsp;&nbsp;{{ kg(p.nextWeightKg) }} kg}</button>}</div>

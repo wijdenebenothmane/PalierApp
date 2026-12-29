@@ -48,7 +48,7 @@ void main() {
     expect(find.text('Hack squat'), findsNothing);
     expect(find.text('Rowing machine'), findsNothing);
 
-    // The cardio machines are only pictures, whatever the server knows.
+    // The cardio machines are here whatever the server knows.
     await tester.enterText(find.byType(TextField), '');
     await tester.tap(find.text('Cardio').first);
     await tester.pump();
@@ -62,7 +62,7 @@ void main() {
   });
 
   test('every cardio machine has its picture, by everybody', () {
-    for (final m in cardio) {
+    for (final m in cardioMachines) {
       for (final who in ['', 'man/', 'woman/']) {
         final file = File('assets/cardio/$who${m.slug}.webp');
         expect(file.existsSync(), isTrue, reason: file.path);

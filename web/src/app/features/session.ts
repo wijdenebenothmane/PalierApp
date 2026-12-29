@@ -1,13 +1,16 @@
 import { Component, computed, effect, inject, input, linkedSignal, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { messageOf } from '../core/api';
+import { PlannedCardio, describeEffort, machineName } from '../core/cardio';
 import { isoDate, parseDate, t, today } from '../core/i18n';
 import { PlannedExercise, PlannedSet } from '../core/plan';
 import { Store } from '../core/store';
+import { CardioDay, CardioLog, MachinePicture, swipes } from '../ui/cardio';
 import { Thumb } from '../ui/exercise';
 import { plateMath } from '../ui/load';
 import { Overlay, Overlays } from '../ui/overlays';
 import { Empty, Facts, Icon, Loading, Page, Stepper, Tile, factsOf } from '../ui/parts';
+import { SwipeAction, SwipeRow } from '../ui/swipe';
 import { View } from '../ui/view';
 
 let sound: AudioContext | null = null;
@@ -54,19 +57,25 @@ class SetSheet extends Overlay<PlannedSet> {
 }
 
 /** One session of the plan: every set to tick off, with the rest counted down in between. */
-@Component({ selector: 'p-session', imports: [Empty, Facts, Icon, Loading, Page, RouterLink, Thumb, Tile], templateUrl: './session.html' })
+@Component({ selector: 'p-session', imports: [CardioDay, Empty, Facts, Icon, Loading, MachinePicture, Page, RouterLink, SwipeRow, Thumb, Tile], templateUrl: './session.html' })
 export class SessionPage extends View {
   readonly date = input.required<string>();
   private readonly store = inject(Store);
   private readonly overlays = inject(Overlays);
   protected readonly router = inject(Router);
+  protected readonly log = inject(CardioLog);
+  protected readonly swipes = swipes;
+  protected readonly machineName = machineName;
+  protected readonly describeEffort = describeEffort;
   protected readonly factsOf = factsOf;
+  protected readonly now = today();
   protected readonly plan = this.store.plan;
   protected readonly at = computed(() => parseDate(this.date()));
   protected readonly day = computed(() => this.store.dates().get(this.date()) ?? null);
   protected readonly known = computed(() => this.store.datesKnown(this.at(), this.at()));
   protected readonly error = signal<string | null>(null);
   protected readonly open = computed(() => this.day()?.exercises.filter((e) => e.planned && !e.done) ?? []);
+  protected readonly openCardio = computed(() => this.day()?.cardio.filter((c) => c.planCardioId && !c.entryId) ?? []);
   protected readonly subtitle = computed(() => {
     const day = this.day()!, plan = this.plan();
     return this.fullDay(day.date) + (day.focus && plan ? t(`, week ${day.week} of ${plan.weeks}`, `, semaine ${day.week} sur ${plan.weeks}`) : '');
@@ -111,13 +120,35 @@ export class SessionPage extends View {
     }
   }
 
+  /** To the right: all of it done. To the left: none of it. */
+  protected finish(e: PlannedExercise): SwipeAction | null {
+    return this.day()!.canTick && e.planned && !e.done ? { icon: 'done_all', label: t('All done', 'Tout valider'), tone: 'green' } : null;
+  }
+  protected reset(e: PlannedExercise): SwipeAction | null {
+    return this.day()!.canTick && e.planned && e.setsDone > 0 ? { icon: 'close', label: t('Untick', 'Décocher'), tone: 'red' } : null;
+  }
+  protected did(c: PlannedCardio): SwipeAction | null {
+    return !this.day()!.canTick ? null : c.entryId ? swipes.edit() : { icon: 'check', label: t('Done', 'Fait'), tone: 'green' };
+  }
+  protected undo(c: PlannedCardio): SwipeAction | null {
+    return !c.entryId ? null : c.planCardioId ? { icon: 'close', label: t('Untick', 'Décocher'), tone: 'red' } : swipes.delete();
+  }
+  protected cardioSwiped(c: PlannedCardio) {
+    if (c.entryId) void this.log.adjust(this.day()!, c);
+    else this.log.tick(this.day()!, c);
+  }
+  protected whole() {
+    this.all(this.open(), true);
+    for (const c of this.openCardio()) this.log.tick(this.day()!, c, true);
+  }
+
   protected energy(e: PlannedExercise) {
     const all = Math.round(e.kcalPerSet * e.sets.length);
     return e.setsDone > 0 && !e.done ? `${Math.round(e.kcalPerSet * e.setsDone)} / ${all} kcal` : `${all} kcal`;
   }
 
   protected put(e: PlannedExercise, i: number, set: PlannedSet) {
-    const day = this.day()!, last = day.setsDone + 1 >= day.sets, rest = this.plan()?.restSeconds ?? 0, wasDone = e.sets[i].done;
+    const day = this.day()!, last = day.tasksDone + 1 >= day.tasks, rest = this.plan()?.restSeconds ?? 0, wasDone = e.sets[i].done;
     void this.store.tick(day, e.exerciseId, e.sets.with(i, set));
     if (!set.done || wasDone) return;
     navigator.vibrate?.(30);

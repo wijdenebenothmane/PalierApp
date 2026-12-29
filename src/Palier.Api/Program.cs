@@ -69,6 +69,7 @@ app.UseAuthorization();
 app.MapHealthChecks("/health");
 app.MapAccountEndpoints();
 app.MapTrainingEndpoints();
+app.MapCardioEndpoints();
 app.MapPushEndpoints();
 app.MapMcp(PalierAuth.McpRoute).RequireAuthorization();
 if (servesApp) app.MapFallbackToFile("{*path:nonfile:regex(^(?!api/|assets/|mcp|swagger|health).*$)}", "index.html", appFiles);

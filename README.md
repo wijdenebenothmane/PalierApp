@@ -64,6 +64,15 @@ A new account starts with a few questions: the weekly routine (push pull legs, o
 
 While an exercise is in the plan, the plan decides its next weight, in place of the table above. Claude can read any day of it: "what is my session today?".
 
+## Cardio
+
+Ten machines, each with its own settings: speed and incline for a treadmill, resistance and cadence for a bike, damper, strokes and distance for a rower. Distance, power, floors, heart rate and the calories the machine shows can be added.
+
+- **Logging:** from a machine's page, the log, a session or a day of the journal. "15 minutes of treadmill at 5 km/h, incline 4.5" works with Claude too. Without a connection it is kept and sent later.
+- **In the plan:** cardio takes its place among the exercises of a weekday and is ticked off like them.
+- **Records:** the longest time on each machine first, then distance, speed, incline, level, power and calories.
+- **Calories:** worked out from body weight and the settings, with the ACSM equations for walking, running and cycling, those of Concept2 for rowing, and estimates for the rest. The calories typed from the machine win. The formula is in `CardioEnergy.cs`, `core/cardio.ts` and `core/cardio.dart`, so that the apps show it while one types: change the three together.
+
 ## Reminders
 
 - **Web app:** sent by the server, so they include what Claude logged a minute ago. On iPhone, add Palier to the Home Screen first.
@@ -132,7 +141,7 @@ node tools/e2e/guide.mjs    the small pictures and the 3D guide of the phone app
 
 - `figure.dart` turns a pose into the 82 joints of the figure, and `studio.dart` draws it with [flutter_scene](https://pub.dev/packages/flutter_scene): skin, cloth, steel, rubber, leather, shadows. A browser fetches that part only when a guide is opened.
 - Where the graphics chip cannot be used, or is too slow, `stage.dart` draws a simpler mannequin (`assets/moves/body.bin`, sculpted by `tools/mannequin/build_body.py`).
-- `python tools/mannequin/make_pictures.py` films the same scenes into `app/assets/moves/<exercise>.webp`. Run it again after changing a movement: `make_pictures.py squat lunge` does only those, and `make_pictures.py woman squat` only as the woman shows them. `make_pictures.py cardio` makes the stills of the cardio machines (`app/assets/cardio`), whose scenes are in `app/tool/cardio.dart`; the apps list them in `core/cardio` and log nothing about them.
+- `python tools/mannequin/make_pictures.py` films the same scenes into `app/assets/moves/<exercise>.webp`. Run it again after changing a movement: `make_pictures.py squat lunge` does only those, and `make_pictures.py woman squat` only as the woman shows them. `make_pictures.py cardio` makes the stills of the cardio machines (`app/assets/cardio`), whose scenes are in `app/tool/cardio.dart`; the apps list them in `core/cardio`, with the settings of each.
 
 The first build after a change of packages compiles the engine's shaders, which takes a few minutes.
 

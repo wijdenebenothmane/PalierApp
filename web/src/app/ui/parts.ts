@@ -283,10 +283,11 @@ export const minutesLabel = (m: number) => (m < 60 ? `${m} min` : `${Math.floor(
 export const thousands = (n: number) => (n < 1000 ? `${n}` : `${Math.floor(n / 1000)}\u00A0${String(n % 1000).padStart(3, '0')}`);
 
 export function factsOf(day: PlanDate): Fact[] {
-  const { sets, setsDone, kcal, kcalBurned } = day, all: Fact[] = [];
-  if (sets > 0) all.push(['schedule', t(`about ${minutesLabel(day.minutes)}`, `environ ${minutesLabel(day.minutes)}`)], ['check', t(`${setsDone} of ${sets} sets`, `${setsDone} séries sur ${sets}`)]);
+  const { sets, setsDone, tasks, kcal, kcalBurned } = day, all: Fact[] = [];
+  if (tasks > 0) all.push(['schedule', t(`about ${minutesLabel(day.minutes)}`, `environ ${minutesLabel(day.minutes)}`)]);
+  if (sets > 0) all.push(['check', t(`${setsDone} of ${sets} sets`, `${setsDone} séries sur ${sets}`)]);
   const some = kcalBurned > 0 && kcalBurned !== kcal;
-  return [...all, ['local_fire_department', some ? (sets > 0 ? t(`${kcalBurned} of ${kcal} kcal`, `${kcalBurned} kcal sur ${kcal}`) : `${kcalBurned} kcal`) : `${kcal} kcal`]];
+  return [...all, ['local_fire_department', some ? (tasks > 0 ? t(`${kcalBurned} of ${kcal} kcal`, `${kcalBurned} kcal sur ${kcal}`) : `${kcalBurned} kcal`) : `${kcal} kcal`]];
 }
 
 export const statusLabel = (s: SessionStatus) =>

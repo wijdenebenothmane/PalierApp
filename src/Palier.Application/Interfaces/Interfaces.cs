@@ -82,6 +82,16 @@ public interface IPlanRepository
     Task<Plan?> GetAsync(Guid userId, CancellationToken ct);
 }
 
+public interface ICardioRepository
+{
+    void Add(CardioEntry entry);
+    void Remove(CardioEntry entry);
+    /// <summary>Whoever it belongs to.</summary>
+    Task<CardioEntry?> GetAsync(Guid id, CancellationToken ct);
+    /// <summary>Read only.</summary>
+    Task<List<CardioEntry>> ListAsync(Guid userId, CancellationToken ct);
+}
+
 public interface IFigureRepository
 {
     void Add(Figure figure);

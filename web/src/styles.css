@@ -140,6 +140,12 @@ p-tile { display: block; position: relative; overflow: hidden; border-radius: 18
 p-tile > p-drawing { position: absolute; inset: 0; }
 p-tile > .in { position: relative; display: flex; flex-direction: column; }
 
+/* A list one can put in order, by the dots at the end of a row. */
+.sortable { position: relative; }
+.grip { flex: none; display: grid; place-items: center; width: 36px; min-height: 48px; color: var(--ink3); cursor: grab; touch-action: none; }
+.lifted { position: relative; z-index: 3; box-shadow: 0 6px 20px rgb(0 0 0 / 0.28); }
+.lifted .grip { cursor: grabbing; }
+
 /* ── Buttons ── */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: calc(var(--button) + 1.6px); min-width: 48px; padding: 6px 18px; border-radius: 10px; background: var(--blue); color: var(--on-blue); font: 650 16px/1.35 Archivo; text-align: center; transition: filter 0.15s, background-color 0.15s; }
 .btn.yellow { background: var(--yellow); color: var(--on-yellow); }

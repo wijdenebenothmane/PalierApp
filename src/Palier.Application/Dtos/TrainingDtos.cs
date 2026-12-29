@@ -15,7 +15,9 @@ public sealed record ExerciseDto(
     /// <summary>Added by an admin, for everybody.</summary>
     bool Shared,
     /// <summary>Changes with its photo. Null without one.</summary>
-    string? Picture);
+    string? Picture,
+    /// <summary>Metabolic equivalent: the apps work the calories out from it.</summary>
+    decimal Met);
 
 /// <param name="Name">In the language of the account.</param>
 /// <param name="OtherName">The same in the other one of English and French.</param>

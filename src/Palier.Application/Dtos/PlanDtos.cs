@@ -17,7 +17,8 @@ public sealed record PlanDayInput(DayOfWeek Weekday, PlanFocus Focus, IReadOnlyL
 public sealed record PlanExerciseInput(Guid ExerciseId, IReadOnlyList<decimal> WeightsKg, int Reps, decimal StepKg);
 
 /// <summary>The exercises of one weekday from now on. Weights are those of today.</summary>
-public sealed record SavePlanDayRequest(IReadOnlyList<PlanExerciseInput> Exercises);
+/// <param name="Cardio">Null leaves the cardio of the day as it is.</param>
+public sealed record SavePlanDayRequest(IReadOnlyList<PlanExerciseInput> Exercises, IReadOnlyList<PlanCardioInput>? Cardio = null);
 
 /// <summary>One exercise to add to a weekday or change on it. Null keeps what it has, or proposes something for a new one.</summary>
 public sealed record PlanChange(Guid ExerciseId, IReadOnlyList<decimal>? WeightsKg, int? Reps);
@@ -33,7 +34,8 @@ public sealed record PlanExerciseDto(
     decimal Kcal);
 
 public sealed record PlanWeekdayDto(
-    DayOfWeek Weekday, PlanFocus Focus, IReadOnlyList<Muscle> Muscles, int Minutes, int Kcal, IReadOnlyList<PlanExerciseDto> Exercises);
+    DayOfWeek Weekday, PlanFocus Focus, IReadOnlyList<Muscle> Muscles, int Minutes, int Kcal, IReadOnlyList<PlanExerciseDto> Exercises,
+    IReadOnlyList<PlanCardioDto> Cardio);
 
 /// <summary>A proposal, before anything is saved.</summary>
 public sealed record PlanDraftDto(IReadOnlyList<PlanWeekdayDto> Days, int Sessions, DateOnly StartsOn, DateOnly EndsOn);
@@ -71,7 +73,8 @@ public sealed record PlannedExerciseDto(
 public sealed record PlanDateDto(
     DateOnly Date, PlanFocus? Focus, IReadOnlyList<Muscle> Muscles, int Week, SessionStatus Status, IReadOnlyList<PlannedExerciseDto> Exercises,
     /// <summary>The day of the fixed week this session belongs to, null without one.</summary>
-    DayOfWeek? PlanDay);
+    DayOfWeek? PlanDay,
+    IReadOnlyList<PlannedCardioDto> Cardio);
 
 // ── Moving sessions ────────────────────────────────────────────────────────
 

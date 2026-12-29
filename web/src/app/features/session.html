@@ -11,33 +11,51 @@
       <p-tile class="mt16"><div class="row g14"><p-icon name="check_circle" class="lit-green" [size]="40" /><div class="grow"><h2 class="heading">{{ t('Session done', 'Séance terminée') }}</h2><p class="small quiet">{{ t(`About ${d.kcalBurned} kcal burned`, `Environ ${d.kcalBurned} kcal brûlées`) }}</p></div></div></p-tile>
     }
     <div class="mt16">
-      @for (e of d.exercises; track e.exerciseId) {
-        <section class="panel mb12" style="padding: 14px 8px 10px 14px">
-          <div class="row g12">
-            <p-thumb [exerciseId]="e.exerciseId" [name]="e.name" [equipment]="e.equipment" [heavier]="e.raised && !e.done" />
-            <a class="grow" [routerLink]="['/exercise', e.exerciseId]">
-              <span class="strong" style="display: block">{{ e.name }}</span><span class="small ink2" style="display: block">{{ muscleLabel(e.muscle) }}, {{ energy(e) }}</span>
-              @if (!e.planned) {<span class="tiny ink3" style="display: block">{{ t('Not in the plan', 'Hors planning') }}</span>}
-              @if (e.raised) {<span class="tiny heavier" style="display: block">{{ t('New step: heavier than last period', 'Nouveau palier : plus dur que la période précédente') }}</span>}
-            </a>
-            @if (d.canTick && e.planned) {
-              <button class="icon-btn" [class]="e.done ? 'green' : 'ink3'" (click)="all([e], !e.done)" [attr.aria-label]="e.done ? t(`Untick ${e.name}`, `Décocher ${e.name}`) : t(`Tick every set of ${e.name}`, `Valider toutes les séries : ${e.name}`)"><p-icon [name]="e.done ? 'check_circle' : 'done_all'" /></button>
-            }
-          </div>
-          @if (e.note) {<p class="small ink2 mt6">{{ e.note }}</p>}
-          <div class="mt8">
-            @for (s of e.sets; track $index) {
-              <div class="set">
-                <span class="nth small-strong ink3">{{ $index + 1 }}</span>
-                <button class="what tap" [disabled]="!d.canTick" (click)="edit(e, $index)">@if (s.weightKg > 0) {<b class="load">{{ kg(s.weightKg) }}</b><span class="ink2"> kg&nbsp;&nbsp;×&nbsp;&nbsp;</span>}<b class="load">{{ s.reps }}</b><span class="ink2"> reps</span></button>
-                <button class="tick" role="checkbox" [disabled]="!d.canTick" [attr.aria-checked]="s.done" [attr.aria-label]="t(`${e.name}, set ${$index + 1}`, `${e.name}, série ${$index + 1}`)" (click)="put(e, $index, { weightKg: s.weightKg, reps: s.reps, done: !s.done })"><i>@if (s.done) {<p-icon name="check" />}</i></button>
+      @for (i of d.items; track i.exercise?.exerciseId ?? i.cardio!.planCardioId ?? i.cardio!.entryId) {
+        @if (i.exercise; as e) {
+            <p-swipe class="panel mb12" [right]="finish(e)" [left]="reset(e)" [leaves]="false" (swipedRight)="all([e], true)" (swipedLeft)="all([e], false)"><section style="padding: 14px 8px 10px 14px">
+              <div class="row g12">
+                <p-thumb [exerciseId]="e.exerciseId" [name]="e.name" [equipment]="e.equipment" [heavier]="e.raised && !e.done" />
+                <a class="grow" [routerLink]="['/exercise', e.exerciseId]">
+                  <span class="strong" style="display: block">{{ e.name }}</span><span class="small ink2" style="display: block">{{ muscleLabel(e.muscle) }}, {{ energy(e) }}</span>
+                  @if (!e.planned) {<span class="tiny ink3" style="display: block">{{ t('Not in the plan', 'Hors planning') }}</span>}
+                  @if (e.raised) {<span class="tiny heavier" style="display: block">{{ t('New step: heavier than last period', 'Nouveau palier : plus dur que la période précédente') }}</span>}
+                </a>
+                @if (d.canTick && e.planned) {
+                  <button class="icon-btn" [class]="e.done ? 'green' : 'ink3'" (click)="all([e], !e.done)" [attr.aria-label]="e.done ? t(`Untick ${e.name}`, `Décocher ${e.name}`) : t(`Tick every set of ${e.name}`, `Valider toutes les séries : ${e.name}`)"><p-icon [name]="e.done ? 'check_circle' : 'done_all'" /></button>
+                }
               </div>
-            }
-          </div>
-        </section>
+              @if (e.note) {<p class="small ink2 mt6">{{ e.note }}</p>}
+              <div class="mt8">
+                @for (s of e.sets; track $index) {
+                  <div class="set">
+                    <span class="nth small-strong ink3">{{ $index + 1 }}</span>
+                    <button class="what tap" [disabled]="!d.canTick" (click)="edit(e, $index)">@if (s.weightKg > 0) {<b class="load">{{ kg(s.weightKg) }}</b><span class="ink2"> kg&nbsp;&nbsp;×&nbsp;&nbsp;</span>}<b class="load">{{ s.reps }}</b><span class="ink2"> reps</span></button>
+                    <button class="tick" role="checkbox" [disabled]="!d.canTick" [attr.aria-checked]="s.done" [attr.aria-label]="t(`${e.name}, set ${$index + 1}`, `${e.name}, série ${$index + 1}`)" (click)="put(e, $index, { weightKg: s.weightKg, reps: s.reps, done: !s.done })"><i>@if (s.done) {<p-icon name="check" />}</i></button>
+                  </div>
+                }
+              </div>
+            </section></p-swipe>
+        } @else if (i.cardio; as c) {
+          <p-swipe class="panel mb12" [right]="did(c)" [left]="undo(c)" [leaves]="!c.planCardioId" (swipedRight)="cardioSwiped(c)" (swipedLeft)="log.tick(d, c, false)">
+            <div class="row g12" style="padding: 14px 8px 14px 14px">
+              <a [routerLink]="['/cardio', c.machine]" [attr.aria-label]="machineName(c.machine)"><p-machine [slug]="c.machine" [size]="60" /></a>
+              <button class="grow" [disabled]="!d.canTick" (click)="log.adjust(d, c)">
+                <span class="strong" style="display: block">{{ machineName(c.machine) }}</span><span class="small ink2" style="display: block">{{ describeEffort(c.machine, c.effort) }}</span>
+                <span class="tiny ink3" style="display: block">{{ c.kcal }} kcal{{ c.planCardioId ? '' : t(', not in the plan', ', hors planning') }}{{ c.note ? ' · ' + c.note : '' }}</span>
+              </button>
+              @if (c.planCardioId) {
+                <button class="tick" role="checkbox" [disabled]="!d.canTick" [attr.aria-checked]="!!c.entryId" [attr.aria-label]="machineName(c.machine)" (click)="log.tick(d, c)"><i>@if (c.entryId) {<p-icon name="check" />}</i></button>
+              } @else {
+                <button class="icon-btn" (click)="log.tick(d, c, false)" [attr.aria-label]="t('Delete ', 'Supprimer ') + machineName(c.machine)"><p-icon name="delete_outline" [size]="20" /></button>
+              }
+            </div>
+          </p-swipe>
+        }
       }
     </div>
-    @if (d.canTick && open().length) {<button class="btn outline" style="width: 100%" (click)="all(open(), true)"><p-icon name="done_all" [size]="18" />{{ t('Tick the whole session', 'Valider toute la séance') }}</button>}
+    @if (d.canTick) {<button class="btn outline mb12" style="width: 100%" (click)="log.add(d.date)"><p-icon name="directions_run" [size]="18" />{{ t('Add cardio', 'Ajouter du cardio') }}</button>}
+    @if (d.canTick && (open().length || openCardio().length)) {<button class="btn outline" style="width: 100%" (click)="whole()"><p-icon name="done_all" [size]="18" />{{ t('Tick the whole session', 'Valider toute la séance') }}</button>}
     <p class="small ink3 mt14">
       @if (plan(); as p) {{{ t(`Rest ${p.restSeconds} s between sets, ${p.repPauseSeconds} s between reps.`, `Repos : ${p.restSeconds} s entre les séries, ${p.repPauseSeconds} s entre les répétitions.`) }}}
       {{ t('Calories are an estimate, from your weight and the time under effort.', `Les calories sont une estimation, d'après votre poids et la durée de l'effort.`) }}
@@ -56,7 +74,7 @@
   }
 } @else {
   <p-page [back]="true" [title]="fullDay(at())">
-    @if (known()) {<p-empty [title]="t('Rest day', 'Jour de repos')" [text]="t('Nothing planned. Muscles grow while you rest.', 'Rien de prévu. Le muscle se construit au repos.')" />}
+    @if (known()) {<p-empty [title]="t('Rest day', 'Jour de repos')" [text]="t('Nothing planned. Muscles grow while you rest.', 'Rien de prévu. Le muscle se construit au repos.')" />@if (at() <= now) {<p-cardio-day [date]="at()" />}}
     @else {<p-loading [error]="error()" (retry)="error.set(null)" />}
   </p-page>
 }

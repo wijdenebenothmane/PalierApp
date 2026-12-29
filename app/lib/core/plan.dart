@@ -1,5 +1,6 @@
 import 'package:intl/intl.dart';
 
+import 'cardio.dart';
 import 'i18n.dart';
 import 'models.dart';
 
@@ -117,6 +118,10 @@ String describeWeights(List<double> weights, int reps, {bool withReps = false}) 
   return withReps ? '$loads, $reps reps' : loads;
 }
 
+/// Calories of one set, rest included: as Effort.cs on the server, with usual values for somebody without a plan.
+double setKcal(double? met, int reps, Plan? plan) =>
+    (met ?? 3.5) * (plan?.bodyWeightKg ?? 70) * (reps * (3 + (plan?.repPauseSeconds ?? 1)) + (plan?.restSeconds ?? 90)) / 3600;
+
 /// One exercise of a weekday: its sets, and what each step adds.
 class PlanExercise {
   const PlanExercise({required this.exerciseId, required this.name, required this.muscle, required this.equipment, required this.weights, required this.reps, required this.step, this.finalWeights = const [], this.finalReps = 0, this.kcal = 0});
@@ -162,12 +167,14 @@ class PlanWeekday {
         muscles = [for (final m in j['muscles'] as List) _enum(Muscle.values, m)],
         minutes = j['minutes'],
         kcal = j['kcal'],
-        exercises = [for (final e in j['exercises'] as List) PlanExercise.fromJson(e)];
+        exercises = [for (final e in j['exercises'] as List) PlanExercise.fromJson(e)],
+        cardio = [for (final c in j['cardio'] as List? ?? const []) PlanCardio.fromJson(c)];
 
   final int weekday, minutes, kcal;
   final PlanFocus focus;
   final List<Muscle> muscles;
   final List<PlanExercise> exercises;
+  final List<PlanCardio> cardio;
 
   String get name => focusName(focus, muscles);
 }
@@ -282,7 +289,7 @@ class PlannedExercise {
 
 /// One date: what the plan asks for, and what was done.
 class PlanDate {
-  PlanDate._(this.date, this.planDay, this.focus, this.muscles, this.week, this._status, this.exercises);
+  PlanDate._(this.date, this.planDay, this.focus, this.muscles, this.week, this._status, this.exercises, this.cardio);
 
   PlanDate.fromJson(Json j)
       : date = _date(j['date']),
@@ -291,7 +298,8 @@ class PlanDate {
         muscles = [for (final m in j['muscles'] as List) _enum(Muscle.values, m)],
         week = j['week'],
         _status = _enum(SessionStatus.values, j['status']),
-        exercises = [for (final e in j['exercises'] as List) PlannedExercise.fromJson(e)];
+        exercises = [for (final e in j['exercises'] as List) PlannedExercise.fromJson(e)],
+        cardio = [for (final c in j['cardio'] as List? ?? const []) PlannedCardio.fromJson(c)];
 
   final DateTime date;
 
@@ -304,29 +312,57 @@ class PlanDate {
   final int week;
   final SessionStatus _status;
   final List<PlannedExercise> exercises;
+  final List<PlannedCardio> cardio;
+
+  /// Everything of the day in its order.
+  List<({PlannedExercise? exercise, PlannedCardio? cardio})> get items => interleave(exercises, cardio, (c) => c.at);
 
   String get name => focus == null ? t('Off-plan workout', 'Séance hors planning') : focusName(focus!, muscles);
   Iterable<PlannedExercise> get _planned => exercises.where((e) => e.planned);
   int get sets => _planned.fold(0, (a, e) => a + e.sets.length);
   int get setsDone => _planned.fold(0, (a, e) => a + e.setsDone);
 
+  /// What there is to tick: each set, and each cardio as one.
+  int get tasks => sets + cardio.where((c) => c.planned).length;
+  int get tasksDone => setsDone + cardio.where((c) => c.planned && c.done).length;
+
   /// What the day comes to once finished: the plan, and whatever was done on top of it.
-  int get kcal => exercises.fold(0.0, (a, e) => a + e.kcalPerSet * e.sets.length).round();
-  int get kcalBurned => exercises.fold(0.0, (a, e) => a + e.kcalPerSet * e.setsDone).round();
-  int get minutes => (_planned.fold(0, (a, e) => a + e.secondsPerSet * e.sets.length) / 60).round();
+  int get kcal => exercises.fold(0.0, (a, e) => a + e.kcalPerSet * e.sets.length).round() + cardio.fold(0, (a, c) => a + c.kcal);
+  int get kcalBurned => exercises.fold(0.0, (a, e) => a + e.kcalPerSet * e.setsDone).round() + cardio.fold(0, (a, c) => a + (c.done ? c.kcal : 0));
+  int get minutes => (_planned.fold(0, (a, e) => a + e.secondsPerSet * e.sets.length) / 60 + cardio.fold(0.0, (a, c) => a + (c.planned ? c.effort.minutes : 0))).round();
   bool get canTick => _status != SessionStatus.upcoming;
 
   /// Follows the ticks before the server has seen them.
-  SessionStatus get status => sets == 0 || _status == SessionStatus.upcoming
+  SessionStatus get status => tasks == 0 || _status == SessionStatus.upcoming
       ? _status
-      : setsDone == sets
+      : tasksDone == tasks
           ? SessionStatus.done
           : _status == SessionStatus.today || _status == SessionStatus.done && isoDate(date) == isoDate(today())
               ? SessionStatus.today
-              : setsDone > 0 ? SessionStatus.partial : SessionStatus.missed;
+              : tasksDone > 0 ? SessionStatus.partial : SessionStatus.missed;
 
   PlanDate withSets(String exerciseId, List<PlannedSet> sets) =>
-      PlanDate._(date, planDay, focus, muscles, week, _status, [for (final e in exercises) e.exerciseId == exerciseId ? e.withSets(sets) : e]);
+      _with([for (final e in exercises) e.exerciseId == exerciseId ? e.withSets(sets) : e], cardio);
+
+  PlanDate _with(List<PlannedExercise> exercises, List<PlannedCardio> cardio) => PlanDate._(date, planDay, focus, muscles, week, _status, exercises, cardio);
+
+  /// With this entry done: in the place it ticks off, or else that of its machine, or else at the end.
+  PlanDate withCardio(CardioEntry e, double weight) {
+    final all = withoutCardio(e.id, weight).cardio, free = all.where((c) => c.planned && !c.done);
+    final place = free.where((c) => c.planCardioId == e.planCardioId).firstOrNull ?? free.where((c) => c.machine == e.machine).firstOrNull;
+    PlannedCardio done(String? planned, CardioEffort? asked, int at) =>
+        PlannedCardio(planCardioId: planned, entryId: e.id, machine: e.machine, asked: asked, effort: e.effort, at: at, kcal: cardioKcal(e.machine, e.effort, weight), note: e.note);
+    return _with(exercises, [
+      for (final c in all) c == place ? done(c.planCardioId, c.asked, c.at) : c,
+      if (place == null) done(null, null, exercises.length + all.length),
+    ]);
+  }
+
+  PlanDate withoutCardio(String entryId, double weight) => _with(exercises, [
+        for (final c in cardio)
+          if (c.entryId != entryId) c
+          else if (c.asked case final asked?) PlannedCardio(planCardioId: c.planCardioId, machine: c.machine, asked: asked, effort: asked, at: c.at, kcal: cardioKcal(c.machine, asked, weight)),
+      ]);
 }
 
 /// What somebody answers in the onboarding, starting from what most people would say.

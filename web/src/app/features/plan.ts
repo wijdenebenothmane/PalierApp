@@ -1,6 +1,7 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { messageOf } from '../core/api';
+import { durationLabel, machineName } from '../core/cardio';
 import { daysBetween, isoDate, mondayOf, plusDays, sameDay, t } from '../core/i18n';
 import { PlanSession, PlannedExercise, SessionStatus, describeWeights, routineLabel } from '../core/plan';
 import { Store } from '../core/store';
@@ -32,6 +33,8 @@ export class PlanPage extends View {
   protected readonly routineLabel = routineLabel;
   protected readonly statusLabel = statusLabel;
   protected readonly factsOf = factsOf;
+  protected readonly machineName = machineName;
+  protected readonly durationLabel = durationLabel;
   protected readonly plusDays = plusDays;
   protected readonly mondayOf = mondayOf;
   protected readonly legend: SessionStatus[] = ['done', 'partial', 'missed', 'upcoming'];

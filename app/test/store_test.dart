@@ -30,6 +30,9 @@ class FakeServer {
   Map<String, dynamic>? plan, planDate;
   final ticked = <dynamic>[];
 
+  /// What was done on the machines, by id. Null: a server from before there was any.
+  Map<String, dynamic>? cardio;
+
   late final client = MockClient((request) async {
     if (!reachable) throw http.ClientException('no network');
     http.Response json(Object body, [int status = 200]) => http.Response(jsonEncode(body), status, headers: {'content-type': 'application/json'});
@@ -64,6 +67,12 @@ class FakeServer {
       case final path when path.startsWith('/api/plan/dates/'):
         ticked.add(jsonDecode(request.body));
         return json(planDate!);
+      case '/api/cardio' when cardio != null:
+        return json({'entries': [for (final e in cardio!.entries) {...e.value, 'id': e.key, 'kcal': 1}], 'bodyWeightKg': 82, 'weightKnown': true});
+      case final path when path.startsWith('/api/cardio/') && cardio != null:
+        final id = path.split('/').last;
+        request.method == 'DELETE' ? cardio!.remove(id) : cardio![id] = jsonDecode(request.body);
+        return http.Response('', 204);
       case '/api/workouts/log':
         if (refusesLogs) return json({'title': 'Too heavy.'}, 400);
         logged.add(jsonDecode(request.body));

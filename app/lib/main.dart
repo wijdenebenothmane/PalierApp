@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import 'core/api.dart';
 import 'core/auth.dart';
+import 'core/cardio.dart';
 import 'core/i18n.dart';
 import 'core/performer.dart';
 import 'core/reminders/reminders.dart';
@@ -15,6 +16,7 @@ import 'features/exercise_page.dart';
 import 'features/exercises_page.dart';
 import 'features/journal_page.dart';
 import 'features/log_page.dart';
+import 'features/machine_page.dart';
 import 'features/onboarding_page.dart';
 import 'features/plan_page.dart';
 import 'features/profile_page.dart';
@@ -100,9 +102,14 @@ GoRouter buildRouter(Auth auth) {
       ),
       GoRoute(path: '/exercise/:id', pageBuilder: (_, s) => page(s, WithSidebar(location: '/exercises', child: ExercisePage(key: ValueKey(s.pathParameters['id']), id: s.pathParameters['id']!)))),
       GoRoute(
+        path: '/cardio/:slug',
+        redirect: (_, s) => cardioMachines.any((m) => m.slug == s.pathParameters['slug']) ? null : '/exercises',
+        pageBuilder: (_, s) => page(s, WithSidebar(location: '/exercises', child: MachinePage(slug: s.pathParameters['slug']!))),
+      ),
+      GoRoute(
         path: '/workout/:date',
         redirect: (_, s) => DateTime.tryParse(s.pathParameters['date']!) == null ? '/journal' : null,
-        pageBuilder: (_, s) => page(s, WithSidebar(location: '/journal', child: WorkoutPage(date: DateTime.parse(s.pathParameters['date']!)))),
+        pageBuilder: (_, s) => page(s, WithSidebar(location: '/journal', child: WorkoutPage(date: DateTime.parse(s.pathParameters['date']!), change: s.uri.queryParameters.containsKey('change')))),
       ),
       GoRoute(path: '/profile', pageBuilder: (_, s) => page(s, const WithSidebar(location: '/profile', child: ProfilePage()))),
       GoRoute(path: '/profile/claude', pageBuilder: (_, s) => page(s, const WithSidebar(location: '/profile', child: ClaudePage()))),

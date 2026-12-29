@@ -4,11 +4,13 @@ import { messageOf } from '../core/api';
 import { dateIn, lang, t, today } from '../core/i18n';
 import { Equipment, LoggedExercise, Progression, SetEntry, editedSet, setJson } from '../core/models';
 import { Store } from '../core/store';
+import { CardioDay, swipes } from '../ui/cardio';
 import { Thumb } from '../ui/exercise';
 import { LoadVisual } from '../ui/load';
 import { Nav } from '../ui/nav';
 import { Overlays } from '../ui/overlays';
 import { Empty, Icon, Page, Remark, Section, Spinner, Tile } from '../ui/parts';
+import { SwipeRow } from '../ui/swipe';
 import { View } from '../ui/view';
 import { pickExercise } from './picker';
 import { SetsEditor } from './sets';
@@ -45,7 +47,7 @@ interface Recognition {
 
 @Component({
   selector: 'p-log',
-  imports: [Empty, Icon, LoadVisual, Page, Remark, RouterLink, Section, SetsEditor, Spinner, Thumb, Tile],
+  imports: [CardioDay, Empty, Icon, LoadVisual, Page, Remark, RouterLink, Section, SetsEditor, Spinner, SwipeRow, Thumb, Tile],
   templateUrl: './log.html',
   styles: `
     .content { flex: 1; width: 100%; max-width: 720px; margin: 0 auto; padding: 8px 20px 20px; }
@@ -67,6 +69,7 @@ export class LogPage extends View {
   private readonly router = inject(Router);
   private readonly field = viewChild<ElementRef<HTMLTextAreaElement>>('field');
 
+  protected readonly swipes = swipes;
   protected readonly now = today();
   protected readonly date = signal(this.now);
   protected readonly text = signal('');
@@ -108,7 +111,9 @@ export class LogPage extends View {
     this.drafts.update((all) => all.map((x) => (x.key === d.key ? { ...x, ...by } : x)));
   }
   protected drop(d: Draft) {
+    const at = this.drafts().indexOf(d);
     this.drafts.update((all) => all.filter((x) => x.key !== d.key));
+    this.overlays.toast(t(`${d.name} removed`, `${d.name} : retiré`), { label: t('Undo', 'Annuler'), run: () => this.drafts.update((all) => all.toSpliced(at, 0, d)) });
   }
   protected edit(d: Draft, sets: readonly SetEntry[]) {
     this.put(d, { sets, warnings: [], suggestedReps: null, assumptions: sets.some((s) => s.isAssumed) ? d.assumptions : [] });

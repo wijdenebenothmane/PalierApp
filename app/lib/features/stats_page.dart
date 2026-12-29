@@ -2,9 +2,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../core/cardio.dart';
 import '../core/i18n.dart';
 import '../core/models.dart';
 import '../core/store.dart';
+import '../ui/cardio_widgets.dart';
 import '../ui/charts.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
@@ -18,7 +20,7 @@ class StatsPage extends StatelessWidget {
     final s = store.stats;
     final c = context.c;
     if (s == null) return PageBody(title: t('Progress', 'Progrès'), children: [LoadingOrError(error: store.error, onRetry: store.refresh)]);
-    if (s.totalWorkouts == 0) {
+    if (s.totalWorkouts == 0 && store.cardio.isEmpty) {
       return PageBody(title: t('Progress', 'Progrès'), children: [
         EmptyNote(
           title: t('Your progress will show here', 'Vos progrès apparaîtront ici'),
@@ -63,6 +65,25 @@ class StatsPage extends StatelessWidget {
                     ),
                 ]),
         ),
+        if (store.cardio.isNotEmpty)
+          Section(
+            title: t('Cardio records', 'Records de cardio'),
+            hint: t('Your longest time on each machine.', 'Votre temps le plus long sur chaque machine.'),
+            child: Panel(children: [
+              for (final m in cardioMachines)
+                if (cardioRecords(m.slug, store.cardio, store.bodyWeightKg) case [final longest, ...final others])
+                  ListTile(
+                    leading: MachinePicture(slug: m.slug, size: 48),
+                    title: Text(m.name, style: Type.strong),
+                    subtitle: Text(others.take(2).map((r) => r.value).join(' · '), style: Type.small.copyWith(color: c.ink2)),
+                    trailing: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                      Text(longest.value, style: Type.strong.copyWith(color: c.green)),
+                      Text(shortDay(longest.date), style: Type.tiny.copyWith(color: c.ink3)),
+                    ]),
+                    onTap: () => context.push('/cardio/${m.slug}'),
+                  ),
+            ]),
+          ),
         if (s.records.isNotEmpty)
           Section(
             title: t('Latest records', 'Derniers records'),

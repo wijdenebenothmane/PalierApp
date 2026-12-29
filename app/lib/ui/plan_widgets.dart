@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/i18n.dart';
 import '../core/plan.dart';
+import 'cardio_widgets.dart';
 import 'load_visual.dart';
 import 'move_picture.dart';
 import 'theme.dart';
@@ -61,10 +62,10 @@ String minutesLabel(int minutes) => minutes < 60 ? '$minutes min' : '${minutes ~
 String thousands(int n) => n < 1000 ? '$n' : '${n ~/ 1000}\u00A0${(n % 1000).toString().padLeft(3, '0')}';
 
 List<(IconData, String)> factsOf(PlanDate day) => [
-      if (day.sets > 0) (Icons.schedule, t('about ${minutesLabel(day.minutes)}', 'environ ${minutesLabel(day.minutes)}')),
+      if (day.tasks > 0) (Icons.schedule, t('about ${minutesLabel(day.minutes)}', 'environ ${minutesLabel(day.minutes)}')),
       if (day.sets > 0) (Icons.check, t('${day.setsDone} of ${day.sets} sets', '${day.setsDone} séries sur ${day.sets}')),
       (Icons.local_fire_department_outlined, day.kcalBurned > 0 && day.kcalBurned != day.kcal
-          ? (day.sets > 0 ? t('${day.kcalBurned} of ${day.kcal} kcal', '${day.kcalBurned} kcal sur ${day.kcal}') : '${day.kcalBurned} kcal')
+          ? (day.tasks > 0 ? t('${day.kcalBurned} of ${day.kcal} kcal', '${day.kcalBurned} kcal sur ${day.kcal}') : '${day.kcalBurned} kcal')
           : '${day.kcal} kcal'),
     ];
 
@@ -109,7 +110,7 @@ class SessionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final started = day.setsDone > 0, done = day.status == SessionStatus.done;
+    final started = day.tasksDone > 0, done = day.status == SessionStatus.done;
     return RubberTile(
       snow: true,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -120,12 +121,13 @@ class SessionTile extends StatelessWidget {
         SizedBox(
           height: 64,
           child: ListView(scrollDirection: Axis.horizontal, clipBehavior: Clip.none, children: [
-            for (final e in day.exercises)
+            for (final (exercise: e, cardio: m) in day.items)
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: Stack(clipBehavior: Clip.none, children: [
-                  Opacity(opacity: e.done ? 0.45 : 1, child: ExerciseThumb(exerciseId: e.exerciseId, name: e.name, equipment: e.equipment, size: 64, heavier: e.raised && !e.done)),
-                  if (e.done) const Positioned.fill(child: IgnorePointer(child: Center(child: Icon(Icons.check_circle, color: Color(0xFF4CC98A), size: 28)))),
+                  if (e != null) Opacity(opacity: e.done ? 0.45 : 1, child: ExerciseThumb(exerciseId: e.exerciseId, name: e.name, equipment: e.equipment, size: 64, heavier: e.raised && !e.done)),
+                  if (m != null) Semantics(label: m.name, button: true, child: GestureDetector(onTap: () => context.push('/cardio/${m.machine}'), child: Opacity(opacity: m.done ? 0.45 : 1, child: MachinePicture(slug: m.machine, size: 64)))),
+                  if (e?.done ?? m!.done) const Positioned.fill(child: IgnorePointer(child: Center(child: Icon(Icons.check_circle, color: Color(0xFF4CC98A), size: 28)))),
                 ]),
               ),
           ]),
@@ -133,7 +135,7 @@ class SessionTile extends StatelessWidget {
         const SizedBox(height: 16),
         ClipRRect(
           borderRadius: BorderRadius.circular(3),
-          child: LinearProgressIndicator(value: day.sets == 0 ? 0 : day.setsDone / day.sets, minHeight: 6, backgroundColor: const Color(0xFF3A444A), color: const Color(0xFF4CC98A), semanticsLabel: t('Sets done', 'Séries faites')),
+          child: LinearProgressIndicator(value: day.tasks == 0 ? 0 : day.tasksDone / day.tasks, minHeight: 6, backgroundColor: const Color(0xFF3A444A), color: const Color(0xFF4CC98A), semanticsLabel: t('Done so far', 'Déjà fait')),
         ),
         const SizedBox(height: 16),
         FilledButton(

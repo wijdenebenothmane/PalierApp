@@ -239,7 +239,7 @@ class LoadingOrError extends StatelessWidget {
 
 void toast(BuildContext context, String message, {SnackBarAction? action}) => ScaffoldMessenger.of(context)
   ..hideCurrentSnackBar()
-  ..showSnackBar(SnackBar(content: Text(message), action: action, duration: const Duration(seconds: 4)));
+  ..showSnackBar(SnackBar(content: Text(message), action: action, persist: false, duration: const Duration(seconds: 4)));
 
 Future<bool> confirm(BuildContext context, {required String title, required String text, required String action}) async =>
     await showDialog<bool>(

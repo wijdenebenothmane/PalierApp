@@ -29,7 +29,14 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
     {
         var context = await loader.LoadAsync(userId, ct);
         var plan = Build(context, request);
-        if (context.Schedule is { } old) plans.Remove(old.Plan);
+        if (context.Schedule is { } old)
+        {
+            // The questions are about lifting: the cardio of a weekday stays on it.
+            foreach (var day in plan.Days)
+                if (old.Plan.Days.FirstOrDefault(d => d.Weekday == day.Weekday) is { } before)
+                    foreach (var c in PlanSchedule.Cardio(before, context.Today)) Add(day, c.Machine, c.Effort, plan.StartsOn, c.Position);
+            plans.Remove(old.Plan);
+        }
         plans.Add(plan);
         context.User.WeeklySessionsGoal = plan.Days.Count;
         await unitOfWork.SaveChangesAsync(ct);
@@ -99,6 +106,9 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
         return added;
     }
 
+    private static void Add(PlanDay day, string machine, CardioEffort effort, DateOnly from, int position) =>
+        day.Cardio.Add(new() { PlanDayId = day.Id, PlanDay = day, Machine = machine, Effort = effort, From = from, Position = position });
+
     // ── Reading it ─────────────────────────────────────────────────────────
 
     public async Task<PlanDto?> GetAsync(Guid userId, CancellationToken ct)
@@ -117,7 +127,7 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
 
         var done = (await workouts.ListAsync(userId, from, to, ct)).ToDictionary(w => w.Date);
         return [.. Enumerable.Range(0, to.DayNumber - from.DayNumber + 1).Select(from.AddDays)
-            .Where(d => done.ContainsKey(d) || schedule.DayOn(d) is not null)
+            .Where(d => done.ContainsKey(d) || schedule.DayOn(d) is not null || context.Cardio.Any(c => c.Date == d))
             .Select(d => ToDto(context, schedule, d, done.GetValueOrDefault(d)))];
     }
 
@@ -331,9 +341,31 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
             schedule.Period(shownOn) > schedule.Period(context.Today) ? schedule.PeriodStart(schedule.Period(shownOn)) : schedule.Plan.StartsOn);
 
         var before = PlanSchedule.Exercises(day, shownOn);
-        foreach (var gone in before.Where(b => request.Exercises.All(e => e.ExerciseId != b.ExerciseId))) Close(day, gone, from);
-        foreach (var (position, input) in request.Exercises.Index())
+        var cardio = request.Cardio ?? [.. PlanSchedule.Placed(day, shownOn).Select(c => new PlanCardioInput(c.Cardio.Machine, c.Cardio.Effort, c.At))];
+        // Everything of the day in one sequence: the index of an exercise, or null for a cardio.
+        var sequence = Enumerable.Range(0, request.Exercises.Count).Cast<int?>().ToList();
+        foreach (var c in cardio.OrderBy(c => c.At)) sequence.Insert(Math.Min(c.At, sequence.Count), null);
+
+        var places = new Queue<int>(sequence.Index().Where(x => x.Item is null).Select(x => x.Index));
+        var kept = PlanSchedule.Cardio(day, shownOn);
+        foreach (var c in cardio.OrderBy(c => c.At))
         {
+            var place = places.Dequeue();
+            if (kept.FirstOrDefault(k => k.Machine == c.Machine && k.Effort == c.Effort) is { } same)
+            {
+                same.Position = place;
+                kept.Remove(same);
+            }
+            else Add(day, c.Machine, c.Effort, from, place);
+        }
+        foreach (var gone in kept)
+            if (gone.From >= from) day.Cardio.Remove(gone);
+            else gone.Until = from;
+
+        foreach (var gone in before.Where(b => request.Exercises.All(e => e.ExerciseId != b.ExerciseId))) Close(day, gone, from);
+        foreach (var (index, input) in request.Exercises.Index())
+        {
+            var position = sequence.IndexOf(index);
             var exercise = context.Require(input.ExerciseId);
             if (before.FirstOrDefault(b => b.ExerciseId == input.ExerciseId) is { } same && IsSame(schedule, same, shownOn, input)) same.Position = position;
             else
@@ -358,21 +390,21 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
     {
         var context = await loader.LoadAsync(userId, ct);
         var schedule = Require(context);
-        var list = ToDto(context).Days.FirstOrDefault(d => d.Weekday == weekday)?.Exercises
-            .Select(e => new PlanExerciseInput(e.ExerciseId, e.WeightsKg, e.Reps, e.StepKg)).ToList()
+        var now = ToDto(context).Days.FirstOrDefault(d => d.Weekday == weekday)
             ?? throw new NotFoundException(T("There is no session on that day.", "Il n'y a pas de séance ce jour-là."));
+        var list = now.Exercises.Select(e => new PlanExerciseInput(e.ExerciseId, e.WeightsKg, e.Reps, e.StepKg)).ToList();
         foreach (var id in remove)
             if (list.RemoveAll(e => e.ExerciseId == id) == 0)
                 throw new NotFoundException(T($"{context.Require(id).Name(Current)} is not in that session.", $"{context.Require(id).Name(Current)} n'est pas dans cette séance."));
         foreach (var change in put)
         {
             var at = list.FindIndex(e => e.ExerciseId == change.ExerciseId);
-            var now = at >= 0 ? list[at] : Propose(context, schedule.Plan, context.Require(change.ExerciseId));
-            now = now with { WeightsKg = change.WeightsKg is { Count: > 0 } w ? w : now.WeightsKg, Reps = change.Reps ?? now.Reps };
-            if (at >= 0) list[at] = now;
-            else list.Add(now);
+            var input = at >= 0 ? list[at] : Propose(context, schedule.Plan, context.Require(change.ExerciseId));
+            input = input with { WeightsKg = change.WeightsKg is { Count: > 0 } w ? w : input.WeightsKg, Reps = change.Reps ?? input.Reps };
+            if (at >= 0) list[at] = input;
+            else list.Add(input);
         }
-        var request = new SavePlanDayRequest(list);
+        var request = new SavePlanDayRequest(list, [.. now.Cardio.Select(c => new PlanCardioInput(c.Machine, c.Effort, c.At))]);
         await validate(request);
         return await SaveDayAsync(userId, weekday, request, ct);
     }
@@ -414,13 +446,42 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
         if (date > context.Today) return SessionStatus.Upcoming;
         var any = false;
         var all = true;
-        foreach (var e in schedule.DayOn(date) is { } day ? PlanSchedule.Exercises(day, date) : [])
+        if (schedule.DayOn(date) is { } day)
         {
-            var done = context.SetsDone(e.ExerciseId, date);
-            any |= done > 0;
-            all &= done >= e.WeightsKg.Length;
+            foreach (var e in PlanSchedule.Exercises(day, date))
+            {
+                var done = context.SetsDone(e.ExerciseId, date);
+                any |= done > 0;
+                all &= done >= e.WeightsKg.Length;
+            }
+            var asked = PlanSchedule.Cardio(day, date);
+            if (asked.Count > 0)
+            {
+                var ticked = MatchCardio(asked, context.Cardio.Where(c => c.Date == date)).Ticks.Count;
+                any |= ticked > 0;
+                all &= ticked == asked.Count;
+            }
         }
         return Status(context.Today, date, any, all);
+    }
+
+    /// <summary>
+    /// Which entry ticks off which cardio of the plan, and those beyond it. One logged any other way takes the place of its machine.
+    /// </summary>
+    public static (Dictionary<Guid, CardioEntry> Ticks, List<CardioEntry> Extra) MatchCardio(IReadOnlyList<PlanCardio> asked, IEnumerable<CardioEntry> done)
+    {
+        var ticks = new Dictionary<Guid, CardioEntry>();
+        var loose = done.OrderBy(d => d.CreatedAt).ToList();
+        foreach (var a in asked)
+            if (loose.FirstOrDefault(d => d.PlanCardioId == a.Id) is { } own) ticks[a.Id] = own;
+        loose.RemoveAll(ticks.ContainsValue);
+        foreach (var a in asked.Where(a => !ticks.ContainsKey(a.Id)))
+            if (loose.FirstOrDefault(d => d.Machine == a.Machine) is { } other)
+            {
+                ticks[a.Id] = other;
+                loose.Remove(other);
+            }
+        return (ticks, loose);
     }
 
     private static SessionStatus Status(DateOnly today, DateOnly date, bool any, bool all) =>
@@ -457,14 +518,22 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
             return new PlanExerciseDto(e.ExerciseId, e.Exercise!.Name(Current), e.Exercise.Muscle, e.Exercise.Equipment,
                 now.WeightsKg, now.Reps, e.StepKg, final.WeightsKg, final.Reps, burned);
         }).ToList();
-        return new(day.Weekday, day.Focus, day.Muscles, (int)Math.Round(seconds / 60m), (int)Math.Round(kcal), exercises);
+        var cardio = PlanSchedule.Placed(day, on).Select(c =>
+        {
+            var burned = CardioEnergy.Kcal(c.Cardio.Machine, c.Cardio.Effort, plan.BodyWeightKg);
+            kcal += burned;
+            seconds += (int)(c.Cardio.Effort.Minutes * 60);
+            return new PlanCardioDto(c.Cardio.Id, c.Cardio.Machine, c.Cardio.Effort, c.At, burned);
+        }).ToList();
+        return new(day.Weekday, day.Focus, day.Muscles, (int)Math.Round(seconds / 60m), (int)Math.Round(kcal), exercises, cardio);
     }
 
-    /// <summary>Everything lifted since the plan began, asked for or not.</summary>
+    /// <summary>Everything done since the plan began, asked for or not.</summary>
     private static decimal Burned(TrainingContext context, PlanSchedule schedule) =>
         context.TrainedExerciseIds.Select(context.Find).OfType<Exercise>().Sum(exercise => context.Sessions(exercise.Id)
             .Where(s => s.Date >= schedule.Plan.StartsOn)
-            .Sum(s => s.Sets.Count * Effort.KcalPerSet(schedule.Plan, exercise, RepsOn(schedule, exercise.Id, s.Date) ?? (int)Math.Round(s.Sets.Average(x => x.Reps)))));
+            .Sum(s => s.Sets.Count * Effort.KcalPerSet(schedule.Plan, exercise, RepsOn(schedule, exercise.Id, s.Date) ?? (int)Math.Round(s.Sets.Average(x => x.Reps)))))
+        + context.Cardio.Where(c => c.Date >= schedule.Plan.StartsOn).Sum(c => CardioEnergy.Kcal(c.Machine, c.Effort, schedule.Plan.BodyWeightKg));
 
     private static int? RepsOn(PlanSchedule schedule, Guid exerciseId, DateOnly date) =>
         schedule.DayOn(date) is { } day && PlanSchedule.Exercises(day, date).FirstOrDefault(e => e.ExerciseId == exerciseId) is { } planned
@@ -475,7 +544,8 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
         var plan = schedule.Plan;
         var day = schedule.DayOn(date);
         var asked = day is null ? [] : PlanSchedule.Exercises(day, date);
-        var (any, all) = (false, asked.Count > 0);
+        var askedCardio = day is null ? [] : PlanSchedule.Placed(day, date);
+        var (any, all) = (false, asked.Count + askedCardio.Count > 0);
         var list = asked.Select(e =>
         {
             var target = schedule.Target(e, date);
@@ -495,8 +565,20 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
                 [.. sets.Select(s => new PlannedSetDto(s!.WeightKg, s.Reps, true))]));
         }
 
-        var status = asked.Count == 0 ? SessionStatus.Done : Status(context.Today, date, any, all);
-        return new(date, day?.Focus, day?.Muscles ?? [], Math.Max(0, schedule.Week(date) + 1), status, list, day?.Weekday);
+        var (ticks, more) = MatchCardio([.. askedCardio.Select(c => c.Cardio)], context.Cardio.Where(c => c.Date == date));
+        var cardio = askedCardio.Select(c => Cardio(c.Cardio, ticks.GetValueOrDefault(c.Cardio.Id), c.At)).ToList();
+        any |= ticks.Count > 0;
+        all &= ticks.Count == askedCardio.Count;
+        foreach (var extra in more) cardio.Add(Cardio(null, extra, list.Count + cardio.Count));
+
+        var status = asked.Count + askedCardio.Count == 0 ? SessionStatus.Done : Status(context.Today, date, any, all);
+        return new(date, day?.Focus, day?.Muscles ?? [], Math.Max(0, schedule.Week(date) + 1), status, list, day?.Weekday, cardio);
+
+        PlannedCardioDto Cardio(PlanCardio? planned, CardioEntry? done, int at)
+        {
+            var (machine, effort) = (done?.Machine ?? planned!.Machine, done?.Effort ?? planned!.Effort);
+            return new(planned?.Id, done?.Id, machine, planned?.Effort, effort, at, CardioEnergy.Kcal(machine, effort, plan.BodyWeightKg), done?.Note);
+        }
 
         PlannedExerciseDto Exercise(Exercise e, bool planned, int reps, decimal step, bool raised, IReadOnlyList<PlannedSetDto> sets) =>
             new(e.Id, e.Name(Current), e.Muscle, e.Equipment, planned, sets, raised, step,

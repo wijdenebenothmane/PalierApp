@@ -52,6 +52,7 @@ public class PlanDay : BaseEntity
     public Muscle[] Muscles { get; set; } = [];
     /// <summary>Those of today and those of before: a change closes one and opens another, so the past stays as it was.</summary>
     public List<PlanExercise> Exercises { get; set; } = [];
+    public List<PlanCardio> Cardio { get; set; } = [];
 }
 
 public class PlanExercise : BaseEntity

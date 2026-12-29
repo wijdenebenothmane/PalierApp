@@ -16,7 +16,7 @@ public sealed class ProgressService(IWorkoutRepository workouts, TrainingContext
         var context = await loader.LoadAsync(userId, ct);
         var last = await workouts.GetLastAsync(userId, context.Today, ct);
         var monday = Monday(context.Today);
-        var days = context.TrainedExerciseIds.SelectMany(id => context.Sessions(id)).Select(s => s.Date).Distinct();
+        var days = context.TrainedExerciseIds.SelectMany(id => context.Sessions(id)).Select(s => s.Date).Concat(context.Cardio.Select(e => e.Date)).Distinct();
         return new(context.Today, Board(context), last is null ? null : WorkoutService.ToDto(last), days.Count(d => d >= monday));
     }
 
@@ -41,10 +41,14 @@ public sealed class ProgressService(IWorkoutRepository workouts, TrainingContext
         var flat = all.SelectMany(x => x.Sessions.Select(s => (x.Exercise, Session: s))).ToList();
         var byDate = flat.GroupBy(x => x.Session.Date).ToDictionary(g => g.Key, g => g.ToList());
 
+        // A day on the treadmill is a training day too. For the shade of its square, ten minutes weigh as much as a set.
+        var cardio = context.Cardio.GroupBy(e => e.Date).ToDictionary(g => g.Key, g => (int)Math.Ceiling(g.Sum(e => e.Effort.Minutes) / 10));
+        HashSet<DateOnly> trained = [.. byDate.Keys, .. cardio.Keys];
+
         var weekList = Enumerable.Range(0, weeks).Select(i => thisWeek.AddDays(-7 * (weeks - 1 - i))).Select(start =>
         {
             var inWeek = byDate.Where(kv => kv.Key >= start && kv.Key < start.AddDays(7)).ToList();
-            return new WeekDto(start, inWeek.Count, inWeek.Sum(d => d.Value.Sum(x => x.Session.Sets.Count)),
+            return new WeekDto(start, trained.Count(d => d >= start && d < start.AddDays(7)), inWeek.Sum(d => d.Value.Sum(x => x.Session.Sets.Count)),
                 Math.Round(inWeek.Sum(d => d.Value.Sum(x => x.Session.VolumeKg))));
         }).ToList();
 
@@ -52,9 +56,9 @@ public sealed class ProgressService(IWorkoutRepository workouts, TrainingContext
         var records = all.SelectMany(x => RecordBook.For(x.Exercise, x.Sessions)).OrderByDescending(r => r.Date).Take(20).ToList();
 
         return new(context.Today, weekList, Muscles(flat, thisWeek),
-            [.. byDate.Where(d => d.Key >= thisWeek.AddDays(-7 * (HeatmapWeeks - 1))).OrderBy(d => d.Key)
-                .Select(d => new DayDto(d.Key, d.Value.Sum(x => x.Session.Sets.Count)))],
-            Streak([.. byDate.Keys], thisWeek, context.User.WeeklySessionsGoal), context.User.WeeklySessionsGoal,
+            [.. trained.Where(d => d >= thisWeek.AddDays(-7 * (HeatmapWeeks - 1))).Order()
+                .Select(d => new DayDto(d, (byDate.GetValueOrDefault(d)?.Sum(x => x.Session.Sets.Count) ?? 0) + cardio.GetValueOrDefault(d)))],
+            Streak(trained, thisWeek, context.User.WeeklySessionsGoal), context.User.WeeklySessionsGoal,
             byDate.Count, Math.Round(flat.Sum(x => x.Session.VolumeKg)),
             [.. climbs.Take(30)], climbs.Count(c => c.Date > context.Today.AddDays(-30)), records);
     }

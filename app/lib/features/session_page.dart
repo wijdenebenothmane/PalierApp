@@ -6,12 +6,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api.dart';
+import '../core/cardio.dart';
 import '../core/i18n.dart';
 import '../core/plan.dart';
 import '../core/store.dart';
+import '../ui/cardio_widgets.dart';
 import '../ui/load_visual.dart';
 import '../ui/move_picture.dart';
 import '../ui/plan_widgets.dart';
+import '../ui/swipe.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 
@@ -52,7 +55,7 @@ class _SessionPageState extends State<SessionPage> {
   void _set(PlanDate day, PlannedExercise e, int index, PlannedSet set) {
     context.read<TrainingStore>().tick(day, e.exerciseId, [...e.sets]..[index] = set);
     final rest = context.read<TrainingStore>().plan?.restSeconds ?? 0;
-    final last = day.setsDone + 1 >= day.sets;
+    final last = day.tasksDone + 1 >= day.tasks;
     if (set.done && !e.sets[index].done) {
       HapticFeedback.mediumImpact();
       if (rest > 0 && !last && isoDate(day.date) == isoDate(today())) setState(() => _restEnds = DateTime.now().add(Duration(seconds: rest)));
@@ -86,7 +89,10 @@ class _SessionPageState extends State<SessionPage> {
       final known = store.datesKnown(widget.date, widget.date);
       return Scaffold(
         body: PageBody(back: true, title: fullDay(widget.date), children: [
-          if (known) EmptyNote(title: t('Rest day', 'Jour de repos'), text: t('Nothing planned. Muscles grow while you rest.', 'Rien de prévu. Le muscle se construit au repos.'))
+          if (known) ...[
+            EmptyNote(title: t('Rest day', 'Jour de repos'), text: t('Nothing planned. Muscles grow while you rest.', 'Rien de prévu. Le muscle se construit au repos.')),
+            if (!widget.date.isAfter(today())) CardioDay(date: widget.date),
+          ]
           else LoadingOrError(error: _error, onRetry: () {
             setState(() => _error = null);
             _load(store);
@@ -95,7 +101,7 @@ class _SessionPageState extends State<SessionPage> {
       );
     }
 
-    final open = day.exercises.where((e) => e.planned && !e.done);
+    final open = day.exercises.where((e) => e.planned && !e.done), openCardio = day.cardio.where((m) => m.planned && !m.done);
     return Scaffold(
       bottomNavigationBar: _restEnds == null ? null : _RestBar(key: ValueKey(_restEnds), ends: _restEnds!, total: plan?.restSeconds ?? 90, onEnd: () => setState(() => _restEnds = null), onMore: () => setState(() => _restEnds = _restEnds!.add(const Duration(seconds: 15)))),
       body: PageBody(
@@ -128,18 +134,37 @@ class _SessionPageState extends State<SessionPage> {
               ),
             ),
           const SizedBox(height: 16),
-          for (final e in day.exercises)
+          for (final (exercise: e, cardio: m) in day.items)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: _ExerciseCard(
-                exercise: e, canTick: day.canTick,
-                onSet: (i, s) => _set(day, e, i, s),
-                onEdit: (i) => _edit(day, e, i),
-                onAll: (done) => _all(day, [e], done),
-              ),
+              child: e != null
+                  ? SwipeRow(
+                      key: ValueKey(e.exerciseId), radius: 14, leaves: false,
+                      // To the right: all of it done. To the left: none of it.
+                      right: day.canTick && e.planned && !e.done ? SwipeAction(Icons.done_all, t('All done', 'Tout valider'), c.green, () => _all(day, [e], true)) : null,
+                      left: day.canTick && e.planned && e.setsDone > 0 ? SwipeAction(Icons.close, t('Untick', 'Décocher'), c.red, () => _all(day, [e], false)) : null,
+                      child: _ExerciseCard(
+                        exercise: e, canTick: day.canTick,
+                        onSet: (i, s) => _set(day, e, i, s),
+                        onEdit: (i) => _edit(day, e, i),
+                        onAll: (done) => _all(day, [e], done),
+                      ),
+                    )
+                  : _CardioCard(day: day, cardio: m!),
             ),
-          if (day.canTick && open.isNotEmpty)
-            OutlinedButton.icon(onPressed: () => _all(day, open, true), icon: const Icon(Icons.done_all), label: Text(t('Tick the whole session', 'Valider toute la séance'))),
+          if (day.canTick)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: OutlinedButton.icon(onPressed: () => addCardio(context, date: day.date), icon: const Icon(Icons.directions_run), label: Text(t('Add cardio', 'Ajouter du cardio'))),
+            ),
+          if (day.canTick && (open.isNotEmpty || openCardio.isNotEmpty))
+            OutlinedButton.icon(onPressed: () {
+              final cardio = openCardio.toList();
+              _all(day, open, true);
+              for (final m in cardio) {
+                tickCardio(context, day, m, true);
+              }
+            }, icon: const Icon(Icons.done_all), label: Text(t('Tick the whole session', 'Valider toute la séance'))),
           Padding(
             padding: const EdgeInsets.only(top: 14),
             child: Text(
@@ -151,6 +176,45 @@ class _SessionPageState extends State<SessionPage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// One go on a machine: ticked as asked, or touched to say what was really done.
+class _CardioCard extends StatelessWidget {
+  const _CardioCard({required this.day, required this.cardio});
+
+  final PlanDate day;
+  final PlannedCardio cardio;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = cardio, c = context.c;
+    void adjust() => editCardio(context, m.entryOn(day.date));
+    return SwipeRow(
+      key: ValueKey(m.planCardioId ?? m.entryId), radius: 14, leaves: !m.planned,
+      right: !day.canTick ? null : m.done ? SwipeAction.edit(context, adjust) : SwipeAction(Icons.check, t('Done', 'Fait'), c.green, () => tickCardio(context, day, m, true)),
+      left: !m.done ? null : m.planned ? SwipeAction(Icons.close, t('Untick', 'Décocher'), c.red, () => tickCardio(context, day, m, false)) : SwipeAction.delete(context, () => tickCardio(context, day, m, false)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
+        child: Row(children: [
+          Tooltip(message: m.name, child: InkWell(onTap: () => context.push('/cardio/${m.machine}'), child: MachinePicture(slug: m.machine, size: 60))),
+          const SizedBox(width: 12),
+          Expanded(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onTap: day.canTick ? adjust : null,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(m.name, style: Type.strong),
+                Text(describeEffort(m.machine, m.effort), style: Type.small.copyWith(color: c.ink2)),
+                Text(['${m.kcal} kcal', if (!m.planned) t('not in the plan', 'hors planning'), ?m.note].join(' · '), style: Type.tiny.copyWith(color: c.ink3)),
+              ]),
+            ),
+          ),
+          if (m.planned) _Tick(done: m.done, label: m.name, onTap: day.canTick ? () => tickCardio(context, day, m, !m.done) : null)
+          else IconButton(tooltip: t('Delete ${m.name}', 'Supprimer ${m.name}'), onPressed: () => tickCardio(context, day, m, false), icon: Icon(Icons.delete_outline, size: 20, color: c.ink2)),
+        ]),
       ),
     );
   }

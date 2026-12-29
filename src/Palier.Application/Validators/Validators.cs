@@ -1,7 +1,9 @@
 using FluentValidation;
+using Palier.Application.Catalog;
 using Palier.Application.Dtos;
 using Palier.Application.Localization;
 using Palier.Application.Parsing;
+using Palier.Domain.Entities;
 using Palier.Domain.Enums;
 
 namespace Palier.Application.Validators;
@@ -28,6 +30,17 @@ internal static class Rules
         .WithMessage(_ => Lang.T("An exercise can be on a day only once, and a day has at most 20.", "Un exercice ne peut être qu'une fois dans un jour, et un jour en a 20 au maximum."))
         .Must(e => e.All(x => x.WeightsKg is { Count: >= 1 and <= 10 } && x.WeightsKg.All(w => w is >= 0 and <= 999) && x.Reps is >= 1 and <= 200 && x.StepKg is >= -50 and <= 50))
         .WithMessage(_ => Lang.T("Check the sets, reps and weights.", "Vérifiez les séries, les reps et les poids."));
+
+    public static IRuleBuilderOptions<T, CardioEffort> CardioEffort<T>(this IRuleBuilder<T, CardioEffort> rule) => rule
+        .Must(e => e is { Minutes: >= 0.5m and <= 600 } &&
+                   In(e.SpeedKmh, 60) && In(e.InclinePercent, 40) && In(e.Level, 50) && In(e.Cadence, 300) && In(e.Watts, 2000) &&
+                   In(e.DistanceKm, 300) && In(e.Floors, 1000) && In(e.HeartRate, 250) && In(e.Kcal, 9999))
+        .WithMessage(_ => Lang.T("Check the time and the settings of the machine.", "Vérifiez la durée et les réglages de la machine."));
+
+    public static IRuleBuilderOptions<T, string> CardioMachine<T>(this IRuleBuilder<T, string> rule) => rule
+        .Must(m => m is not null && CardioCatalog.Find(m) is not null).WithMessage(_ => Lang.T("Unknown machine.", "Machine inconnue."));
+
+    private static bool In(decimal? value, decimal most) => value is null || value >= 0 && value <= most;
 
     public static bool IsTimeZone(string? id) => id is not null && TimeZoneInfo.TryFindSystemTimeZoneById(id, out _);
 }
@@ -225,8 +238,30 @@ public sealed class PlanRequestValidator : AbstractValidator<PlanRequest>
 
 public sealed class SavePlanDayRequestValidator : AbstractValidator<SavePlanDayRequest>
 {
-    public SavePlanDayRequestValidator() => RuleFor(x => x.Exercises).NotEmpty()
-        .WithMessage(_ => Lang.T("Keep at least one exercise on this day.", "Gardez au moins un exercice ce jour-là.")).PlanExercises();
+    public SavePlanDayRequestValidator()
+    {
+        RuleFor(x => x.Exercises).NotNull().PlanExercises();
+        RuleFor(x => x.Exercises).NotEmpty()
+            .WithMessage(_ => Lang.T("Keep at least one exercise on this day.", "Gardez au moins un exercice ce jour-là."))
+            .When(x => x.Cardio is not { Count: > 0 });
+        RuleFor(x => x.Cardio).Must(c => c!.Count <= 10).When(x => x.Cardio is not null);
+        RuleForEach(x => x.Cardio).ChildRules(c =>
+        {
+            c.RuleFor(x => x.Machine).CardioMachine();
+            c.RuleFor(x => x.Effort).CardioEffort();
+            c.RuleFor(x => x.At).InclusiveBetween(0, 50);
+        });
+    }
+}
+
+public sealed class SaveCardioRequestValidator : AbstractValidator<SaveCardioRequest>
+{
+    public SaveCardioRequestValidator()
+    {
+        RuleFor(x => x.Machine).CardioMachine();
+        RuleFor(x => x.Effort).CardioEffort();
+        RuleFor(x => x.Note).MaximumLength(300);
+    }
 }
 
 public sealed class TickRequestValidator : AbstractValidator<TickRequest>

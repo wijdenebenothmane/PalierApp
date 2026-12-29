@@ -3,12 +3,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api.dart';
+import '../core/cardio.dart';
 import '../core/i18n.dart';
 import '../core/plan.dart';
 import '../core/store.dart';
 import '../ui/load_visual.dart';
+import '../ui/cardio_widgets.dart';
 import '../ui/move_picture.dart';
 import '../ui/plan_widgets.dart';
+import '../ui/swipe.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'exercise_picker.dart';
@@ -303,8 +306,17 @@ class _DayCard extends StatelessWidget {
                 const SizedBox(height: 3),
                 Facts(facts: factsOf(day)),
                 const SizedBox(height: 8),
-                for (final e in day.exercises)
-                  Padding(
+                for (final (exercise: e, cardio: m) in day.items)
+                  if (m != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(children: [
+                        Expanded(child: Text(m.name, style: Type.small.copyWith(color: m.done ? c.ink3 : c.ink))),
+                        const SizedBox(width: 10),
+                        Text(durationLabel(m.effort.minutes), style: Type.small.copyWith(color: c.ink2)),
+                      ]),
+                    )
+                  else if (e != null) Padding(
                     padding: const EdgeInsets.symmetric(vertical: 2),
                     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Expanded(child: Text(e.name, style: Type.small.copyWith(color: e.done ? c.ink3 : c.ink))),
@@ -347,7 +359,9 @@ class PlanInvitation extends StatelessWidget {
       );
 }
 
-/// The exercises of one weekday, from its next session on.
+typedef _Item = ({PlanExercise? exercise, PlanCardio? cardio});
+
+/// The exercises and the cardio of one weekday, from its next session on.
 class PlanDayPage extends StatefulWidget {
   const PlanDayPage({super.key, required this.weekday});
 
@@ -358,7 +372,7 @@ class PlanDayPage extends StatefulWidget {
 }
 
 class _PlanDayPageState extends State<PlanDayPage> {
-  List<PlanExercise>? _list;
+  List<_Item>? _list;
   bool _saving = false;
 
   Future<PlanExercise?> _pick({PlanExercise? instead}) async {
@@ -370,7 +384,7 @@ class _PlanDayPageState extends State<PlanDayPage> {
       suggested: [for (final e in store.exercises ?? const []) if (muscles.contains(e.muscle)) e.id],
     );
     if (e == null || !mounted) return null;
-    if (_list!.any((x) => x.exerciseId == e.id)) {
+    if (_list!.any((x) => x.exercise?.exerciseId == e.id)) {
       toast(context, t('${e.name} is already on this day', '${e.name} est déjà dans cette journée'));
       return null;
     }
@@ -390,7 +404,11 @@ class _PlanDayPageState extends State<PlanDayPage> {
   Future<void> _save() async {
     setState(() => _saving = true);
     try {
-      await context.read<TrainingStore>().savePlanDay(widget.weekday, _list!);
+      await context.read<TrainingStore>().savePlanDay(
+        widget.weekday,
+        [for (final i in _list!) ?i.exercise],
+        [for (final (at, i) in _list!.indexed) ?i.cardio?.placed(at)],
+      );
       if (mounted) context.canPop() ? context.pop() : context.go('/plan');
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
@@ -410,7 +428,13 @@ class _PlanDayPageState extends State<PlanDayPage> {
         else EmptyNote(title: t('No session on this day', 'Pas de séance ce jour-là'), text: t('Make a new plan to change your days.', 'Refaites votre planning pour changer de jours.')),
       ]));
     }
-    final list = _list ??= [...day.exercises];
+    final list = _list ??= interleave(day.exercises, day.cardio, (c) => c.at);
+    final exercises = list.where((i) => i.exercise != null).length;
+    final met = {for (final e in store.exercises ?? const []) e.id: e.met};
+    int kcal(_Item i) => switch (i) {
+          (exercise: final e?, cardio: _) => (setKcal(met[e.exerciseId], e.reps, store.plan) * e.weights.length).round(),
+          (exercise: _, cardio: final m) => cardioKcal(m!.machine, m.effort, store.plan!.bodyWeightKg),
+        };
 
     return Scaffold(
       bottomNavigationBar: BottomActions(children: [
@@ -422,64 +446,116 @@ class _PlanDayPageState extends State<PlanDayPage> {
         title: day.name,
         children: [
           Text(t('Changes apply from the next session on. What you have done stays as it was.', "Les changements valent dès la prochaine séance. Ce qui est fait ne change pas."), style: Type.small.copyWith(color: c.ink2)),
+          const SizedBox(height: 4),
+          Text(t('Swipe a row left to remove it, right to edit it, and hold its dots to move it.', 'Glissez une ligne à gauche pour la retirer, à droite pour la modifier, et tenez ses points pour la déplacer.'), style: Type.small.copyWith(color: c.ink2)),
           const SizedBox(height: 14),
-          for (final (i, e) in list.indexed)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Panel.single(
-                padding: const EdgeInsets.fromLTRB(14, 12, 4, 12),
-                child: Row(children: [
-                  ExerciseThumb(exerciseId: e.exerciseId, name: e.name, equipment: e.equipment, size: 56),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(6),
-                      onTap: () => _spec(i),
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(e.name, style: Type.strong),
-                        Text(describeWeights(e.weights, e.reps, withReps: true), style: Type.small.copyWith(color: c.ink2)),
-                        Text(e.stepLabel, style: Type.tiny.copyWith(color: c.ink3)),
-                      ]),
-                    ),
-                  ),
-                  PopupMenuButton<String>(
-                    tooltip: t('Change ${e.name}', 'Modifier ${e.name}'), color: c.panel,
-                    onSelected: (v) async {
-                      switch (v) {
-                        case 'spec': await _spec(i);
-                        case 'swap':
-                          final other = await _pick(instead: e);
-                          if (other != null && mounted) setState(() => list[i] = other);
-                        case 'up': setState(() => list.insert(i - 1, list.removeAt(i)));
-                        case 'down': setState(() => list.insert(i + 1, list.removeAt(i)));
-                        case 'remove': setState(() => list.removeAt(i));
-                      }
-                    },
-                    itemBuilder: (_) => [
-                      PopupMenuItem(value: 'spec', child: Text(t('Weights, sets and reps', 'Poids, séries et reps'))),
-                      PopupMenuItem(value: 'swap', child: Text(t('Swap for another', 'Remplacer par un autre'))),
-                      if (i > 0) PopupMenuItem(value: 'up', child: Text(t('Move up', 'Monter'))),
-                      if (i < list.length - 1) PopupMenuItem(value: 'down', child: Text(t('Move down', 'Descendre'))),
-                      PopupMenuItem(value: 'remove', child: Text(t('Remove', 'Retirer'))),
-                    ],
-                  ),
-                ]),
-              ),
-            ),
+          SortableList(
+            count: list.length,
+            onMove: (from, to) => setState(() => list.insert(to, list.removeAt(from))),
+            itemBuilder: (context, i) => _row(list[i], i, kcal(list[i])),
+          ),
+          if (list.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(t('About ${list.fold(0, (a, i) => a + kcal(i))} kcal for the session', 'Environ ${list.fold(0, (a, i) => a + kcal(i))} kcal pour la séance'), style: Type.smallStrong.copyWith(color: c.ink2))),
           OutlinedButton.icon(
-            onPressed: list.length >= 20 ? null : () async {
+            onPressed: exercises >= 20 ? null : () async {
               final e = await _pick();
-              if (e != null && mounted) setState(() => list.add(e));
+              if (e != null && mounted) setState(() => list.add((exercise: e, cardio: null)));
             },
             icon: const Icon(Icons.add), label: Text(t('Add an exercise', 'Ajouter un exercice')),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: list.length - exercises >= 10 ? null : () async {
+              final asked = await askCardio(context);
+              if (asked != null && mounted) setState(() => list.add((exercise: null, cardio: PlanCardio(key: newId(), machine: asked.machine, effort: asked.effort, at: list.length))));
+            },
+            icon: const Icon(Icons.directions_run), label: Text(t('Add cardio', 'Ajouter du cardio')),
           ),
         ],
       ),
     );
   }
 
+  Widget _row(_Item item, int i, int kcal) {
+    final c = context.c, list = _list!;
+    final (exercise: e, cardio: m) = item;
+    final name = e?.name ?? machineOf(m!.machine).name;
+    return Padding(
+      key: ValueKey(e?.exerciseId ?? m!.key),
+      padding: const EdgeInsets.only(bottom: 10),
+      child: SwipeRow(
+        key: ValueKey(e?.exerciseId ?? m!.key), radius: 14,
+        right: SwipeAction.edit(context, () => _spec(i)),
+        left: SwipeAction.remove(context, () => _remove(i)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 0, 12),
+          child: Row(children: [
+            if (e != null) ExerciseThumb(exerciseId: e.exerciseId, name: e.name, equipment: e.equipment, size: 56) else MachinePicture(slug: m!.machine, size: 56),
+            const SizedBox(width: 12),
+            Expanded(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(6),
+                onTap: () => _spec(i),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(name, style: Type.strong),
+                  Text(e != null ? describeWeights(e.weights, e.reps, withReps: true) : describeEffort(m!.machine, m.effort), style: Type.small.copyWith(color: c.ink2)),
+                  Text([?e?.stepLabel, '$kcal kcal'].join(' · '), style: Type.tiny.copyWith(color: c.ink3)),
+                ]),
+              ),
+            ),
+            PopupMenuButton<String>(
+              tooltip: t('Change $name', 'Modifier $name'), color: c.panel,
+              onSelected: (v) async {
+                switch (v) {
+                  case 'spec': await _spec(i);
+                  case 'swap': await _swap(item, i);
+                  case 'up': setState(() => list.insert(i - 1, list.removeAt(i)));
+                  case 'down': setState(() => list.insert(i + 1, list.removeAt(i)));
+                  case 'remove': _remove(i);
+                }
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(value: 'spec', child: Text(e != null ? t('Weights, sets and reps', 'Poids, séries et reps') : t('Time and settings', 'Durée et réglages'))),
+                PopupMenuItem(value: 'swap', child: Text(t('Swap for another', 'Remplacer par un autre'))),
+                if (i > 0) PopupMenuItem(value: 'up', child: Text(t('Move up', 'Monter'))),
+                if (i < list.length - 1) PopupMenuItem(value: 'down', child: Text(t('Move down', 'Descendre'))),
+                PopupMenuItem(value: 'remove', child: Text(t('Remove', 'Retirer'))),
+              ],
+            ),
+            Grip(index: i, label: t('Move $name', 'Déplacer $name')),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  void _remove(int i) {
+    final item = _list![i], name = item.exercise?.name ?? machineOf(item.cardio!.machine).name;
+    setState(() => _list!.removeAt(i));
+    toast(context, t('$name removed', '$name : retiré'), action: SnackBarAction(label: t('Undo', 'Annuler'), onPressed: () {
+      if (mounted) setState(() => _list!.insert(i.clamp(0, _list!.length), item));
+    }));
+  }
+
+  Future<void> _swap(_Item item, int i) async {
+    final _Item? other;
+    if (item.exercise case final e?) {
+      final picked = await _pick(instead: e);
+      other = picked == null ? null : (exercise: picked, cardio: null);
+    } else {
+      final asked = await askCardio(context);
+      other = asked == null ? null : (exercise: null, cardio: PlanCardio(key: newId(), machine: asked.machine, effort: asked.effort, at: i));
+    }
+    if (other != null && mounted) setState(() => _list![i] = other!);
+  }
+
   Future<void> _spec(int i) async {
-    final e = await editPlanExercise(context, _list![i]);
-    if (e != null && mounted) setState(() => _list![i] = e);
+    final (exercise: e, cardio: m) = _list![i];
+    if (m != null) {
+      final asked = await askCardio(context, slug: m.machine, effort: m.effort);
+      if (asked != null && mounted) setState(() => _list![i] = (exercise: null, cardio: PlanCardio(key: m.key, machine: m.machine, effort: asked.effort, at: m.at)));
+    } else {
+      final edited = await editPlanExercise(context, e!);
+      if (edited != null && mounted) setState(() => _list![i] = (exercise: edited, cardio: null));
+    }
   }
 }

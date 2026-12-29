@@ -8,7 +8,9 @@ import '../core/i18n.dart';
 import '../core/models.dart';
 import '../core/store.dart';
 import '../ui/load_visual.dart';
+import '../ui/cardio_widgets.dart';
 import '../ui/move_picture.dart';
+import '../ui/swipe.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'exercise_picker.dart';
@@ -159,6 +161,14 @@ class _LogPageState extends State<LogPage> {
     }
   }
 
+  void _drop(_Draft draft) {
+    final at = _drafts.indexOf(draft);
+    setState(() => _drafts.removeAt(at));
+    toast(context, t('${draft.name} removed', '${draft.name} : retiré'), action: SnackBarAction(label: t('Undo', 'Annuler'), onPressed: () {
+      if (mounted) setState(() => _drafts.insert(at.clamp(0, _drafts.length), draft));
+    }));
+  }
+
   Future<void> _change(_Draft draft) async {
     final picked = await pickExercise(context, title: t('Which exercise is "${draft.said.isEmpty ? draft.name : draft.said}"?', 'Quel exercice est « ${draft.said.isEmpty ? draft.name : draft.said} » ?'), suggested: [for (final s in draft.similar) s.id]);
     if (picked == null || !mounted) return;
@@ -218,7 +228,8 @@ class _LogPageState extends State<LogPage> {
                       text: t('"Lat pulldown 60 kg, 3 sets of 10. Face pull 10 kg." Shorthand works too: "bench 60 10 10 8".',
                           '« Tirage vertical 60 kg, 3 séries de 10. Face pull 10 kg. » Les raccourcis marchent aussi : « bench 60 10 10 8 ».'),
                     ),
-                  for (final d in _drafts) _DraftCard(key: ObjectKey(d), draft: d, onChanged: () => setState(() {}), onRemove: () => setState(() => _drafts.remove(d)), onPick: () => _change(d)),
+                  for (final d in _drafts) _DraftCard(key: ObjectKey(d), draft: d, onChanged: () => setState(() {}), onRemove: () => _drop(d), onPick: () => _change(d)),
+                  Section(title: 'Cardio', hint: t('Saved at once, with its own settings and calories.', 'Enregistré tout de suite, avec ses réglages et ses calories.'), child: CardioDay(date: _date)),
                   if (planned.isNotEmpty)
                     Section(
                       title: t('Planned for you', 'Prévu pour vous'),
@@ -310,7 +321,10 @@ class _DraftCard extends StatelessWidget {
     final c = context.c;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: Panel.single(
+      child: SwipeRow(
+        key: ObjectKey(draft), radius: 14,
+        left: SwipeAction.remove(context, onRemove),
+        child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
@@ -369,7 +383,7 @@ class _DraftCard extends StatelessWidget {
                 ),
               ),
             ),
-        ]),
+        ])),
       ),
     );
   }

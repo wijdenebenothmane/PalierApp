@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
 import 'auth.dart';
+import 'cardio.dart';
 import 'i18n.dart';
 import 'models.dart';
 import 'plan.dart';
@@ -25,6 +26,14 @@ class TrainingStore extends ChangeNotifier {
   Board? board;
   Stats? stats;
   List<Exercise>? exercises;
+
+  /// Everything done on the cardio machines, newest first.
+  List<CardioEntry> cardio = [];
+
+  /// What calories are worked out from; [weightKnown] is false when it is only a usual one.
+  double bodyWeightKg = 70;
+  bool weightKnown = false;
+  List<CardioEntry> cardioOn(DateTime date) => [for (final e in cardio) if (isoDate(e.date) == isoDate(date)) e];
 
   /// Null without a training plan.
   Plan? plan;
@@ -63,6 +72,7 @@ class TrainingStore extends ChangeNotifier {
       if (prefs.getString(_cacheKey) case final cached?) {
         final data = jsonDecode(cached);
         _apply(data);
+        _applyCardio(data['cardio']);
         _applyPlan(data);
       }
     } catch (_) {
@@ -76,6 +86,33 @@ class TrainingStore extends ChangeNotifier {
     stats = Stats.fromJson(data['stats']);
     exercises = [for (final e in data['exercises'] as List) Exercise.fromJson(e)];
   }
+
+  void _applyCardio(dynamic data) {
+    if (data == null) return;
+    bodyWeightKg = (data['bodyWeightKg'] as num).toDouble();
+    weightKnown = data['weightKnown'];
+    cardio = [for (final e in data['entries'] as List) CardioEntry.fromJson(e)];
+    // What the server has not seen yet.
+    for (final e in _outbox) {
+      if (e['cardio'] case final String id) _place(id, _entryIn(e));
+    }
+  }
+
+  static CardioEntry? _entryIn(Json waiting) => waiting['entry'] == null ? null : CardioEntry.fromJson({...waiting['entry'], 'id': waiting['cardio']});
+
+  /// Puts an entry among the others, or takes it off.
+  void _place(String id, CardioEntry? entry) {
+    final others = [for (final e in cardio) if (e.id != id) e];
+    if (entry != null) {
+      final at = others.indexWhere((e) => !e.date.isAfter(entry.date));
+      others.insert(at < 0 ? others.length : at, entry);
+    }
+    cardio = others;
+  }
+
+  void _placeOnDates(String id, CardioEntry? entry) => dates.updateAll((date, day) => entry != null && isoDate(entry.date) == date
+      ? day.withCardio(entry, bodyWeightKg)
+      : day.cardio.any((c) => c.entryId == id) ? day.withoutCardio(id, bodyWeightKg) : day);
 
   /// Weeks looked at earlier stay on screen until they are loaded again.
   void _applyPlan(dynamic data) {
@@ -99,12 +136,14 @@ class TrainingStore extends ChangeNotifier {
       if (dates[e['tick']] case final day?) {
         dates[e['tick']] = day.withSets(e['exerciseId'], [for (final s in e['sets'] as List) PlannedSet.fromJson(s)]);
       }
+      if (e['cardio'] case final String id) _placeOnDates(id, _entryIn(e));
     }
   }
 
   Future<void> _forget() async {
     _owner = null;
     board = stats = exercises = error = plan = null;
+    cardio = [];
     dates.clear();
     _datesLoaded.clear();
     _soon?.cancel();
@@ -139,14 +178,22 @@ class TrainingStore extends ChangeNotifier {
       final results = await Future.wait([
         api.get('/api/board'), api.get('/api/stats?weeks=12'), api.get('/api/exercises'),
         api.get('/api/plan'), api.get('/api/plan/dates?from=${isoDate(from)}&to=${isoDate(to)}'),
+        // The app can be ahead of the server.
+        api.get('/api/cardio').then<dynamic>((r) => r, onError: (Object e) => e is ApiException && e.status == 404 ? null : throw e),
       ]);
       final data = {
         'board': results[0], 'stats': results[1], 'exercises': results[2],
+        'cardio': results[5],
         'plan': results[3], 'dates': {'from': isoDate(from), 'to': isoDate(to), 'list': results[4]},
       };
       _apply(data);
       // An answer from before a tick would undo it on screen.
-      ticks == _ticks ? _applyPlan(data) : _again = true;
+      if (ticks == _ticks) {
+        _applyCardio(data['cardio']);
+        _applyPlan(data);
+      } else {
+        _again = true;
+      }
       error = null;
       await (await SharedPreferences.getInstance()).setString(_cacheKey, jsonEncode(data));
       if (auth.user case final user?) await reminders.sync(board!, user);
@@ -194,19 +241,26 @@ class TrainingStore extends ChangeNotifier {
     while (_outbox.isNotEmpty) {
       final first = _outbox.first;
       try {
-        if (first['tick'] case final String date) {
+        if (first['cardio'] case final String id) {
+          first['entry'] == null ? await api.delete('/api/cardio/$id') : await api.put('/api/cardio/$id', first['entry']);
+        } else if (first['tick'] case final String date) {
           await api.put('/api/plan/dates/$date', {'exercises': [{'exerciseId': first['exerciseId'], 'sets': first['sets']}]});
         } else {
           await api.post('/api/workouts/log', first);
         }
       } on ApiException catch (e) {
         // Refused for good: keeping it would block everything behind it, but never drop it silently.
+        if (first['cardio'] != null && const [400, 404, 409].contains(e.status)) {
+          notice = t('Your cardio (${first['name']}) was refused: ${e.message}', 'Votre cardio (${first['name']}) a été refusé : ${e.message}');
+          await _drop(first);
+          continue;
+        }
         if (first['tick'] case final String date when const [400, 404, 409].contains(e.status)) {
           notice = t('A change to your session of $date was refused (${first['name']}): ${e.message}', 'Une modification de votre séance du $date a été refusée (${first['name']}) : ${e.message}');
           await _drop(first);
           continue;
         }
-        if (e.status != 400) rethrow;
+        if (e.status != 400 || first['tick'] != null || first['cardio'] != null) rethrow;
         final names = [for (final i in _outbox.first['items'] as List) i['name']].join(', ');
         notice = t('A workout saved offline on ${_outbox.first['date']} was refused ($names): ${e.message}',
             'Une séance gardée hors ligne le ${_outbox.first['date']} a été refusée ($names) : ${e.message}');
@@ -237,6 +291,23 @@ class TrainingStore extends ChangeNotifier {
     // Only the last state counts. The first in line may be on its way already.
     final from = _flushing == null ? 0 : 1;
     _outbox = [for (final (i, e) in _outbox.indexed) if (i < from || e['tick'] != date || e['exerciseId'] != exerciseId) e, entry];
+    await _sendSoon();
+  }
+
+  /// Adds or replaces what was done on a machine: on screen at once, on the server now or when the connection is back.
+  Future<void> saveCardio(CardioEntry entry) => _sendCardio(entry.id, entry.name, entry);
+  Future<void> deleteCardio(CardioEntry entry) => _sendCardio(entry.id, entry.name, null);
+
+  Future<void> _sendCardio(String id, String name, CardioEntry? entry) {
+    _ticks++;
+    _place(id, entry);
+    _placeOnDates(id, entry);
+    final from = _flushing == null ? 0 : 1;
+    _outbox = [for (final (i, e) in _outbox.indexed) if (i < from || e['cardio'] != id) e, {'cardio': id, 'name': name, 'entry': entry?.toJson()}];
+    return _sendSoon();
+  }
+
+  Future<void> _sendSoon() async {
     notifyListeners();
     await _saveOutbox();
     try {
@@ -269,8 +340,8 @@ class TrainingStore extends ChangeNotifier {
 
   Future<void> createPlan(Json answers) async => _planChanged(await api.post('/api/plan', answers));
 
-  Future<void> savePlanDay(int weekday, List<PlanExercise> exercises) async =>
-      _planChanged(await api.put('/api/plan/days/${weekdayKey(weekday)}', {'exercises': [for (final e in exercises) e.toJson()]}));
+  Future<void> savePlanDay(int weekday, List<PlanExercise> exercises, List<PlanCardio> cardio) async =>
+      _planChanged(await api.put('/api/plan/days/${weekdayKey(weekday)}', {'exercises': [for (final e in exercises) e.toJson()], 'cardio': [for (final c in cardio) c.toJson()]}));
 
   Future<void> deletePlan() async {
     await api.delete('/api/plan');

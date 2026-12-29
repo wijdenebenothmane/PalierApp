@@ -27,7 +27,7 @@ public class PlanTests
     public PlanTests()
     {
         Lang.Use("en");
-        var loader = new TrainingContextLoader(_db, _db, _db, _db, _db);
+        var loader = new TrainingContextLoader(_db, _db, _db, _db, _db, _db);
         _plans = new(_db, _db, _db, loader);
         _progress = new(_db, loader);
     }
@@ -458,7 +458,74 @@ public class PlanTests
         await Assert.ThrowsAsync<NotFoundException>(() => _plans.ChangeDayAsync(_db.Sam.Id, DayOfWeek.Wednesday, [Squat], [], _ => Task.CompletedTask, Ct));
     }
 
-    private sealed class PlanDb(DateOnly today) : TimeProvider, IUserRepository, IExerciseRepository, IWorkoutRepository, IPlanRepository, IUnitOfWork
+    // ── Cardio ─────────────────────────────────────────────────────────────
+
+    private static readonly CardioEffort Walk = new() { Minutes = 15, SpeedKmh = 5, InclinePercent = 4.5m };
+    private async Task<CardioEntryDto> Did(DateOnly date, string machine, CardioEffort effort, Guid? planned = null) =>
+        await new CardioService(_db, _db, new TrainingContextLoader(_db, _db, _db, _db, _db, _db)).SaveAsync(_db.Sam.Id, Guid.NewGuid(), new(date, machine, effort, null, planned), Ct);
+
+    [Fact]
+    public async Task Cardio_stands_among_the_exercises_and_is_ticked_off()
+    {
+        await _plans.CreateAsync(_db.Sam.Id, Request(On(DayOfWeek.Monday, Ask(Curl, 2, 8, 10, 12), Ask(Bench, 2.5m, 40))), Ct);
+        var before = (await _plans.GetAsync(_db.Sam.Id, Ct))!.Days[0];
+        PlanExerciseInput[] both = [Ask(Curl, 2, 8, 10, 12), Ask(Bench, 2.5m, 40)];
+        var day = (await _plans.SaveDayAsync(_db.Sam.Id, DayOfWeek.Monday, new(both, [new("rowing-machine", new() { Minutes = 10 }, 3), new("treadmill", Walk, 1)]), Ct)).Days[0];
+        Assert.Equal([("treadmill", 1, 106), ("rowing-machine", 3, 93)], day.Cardio.Select(c => (c.Machine, c.At, c.Kcal)));
+        Assert.Equal((before.Minutes + 25, before.Kcal + 199), (day.Minutes, day.Kcal));
+
+        // An app that knows nothing of cardio leaves it where it is.
+        day = (await _plans.SaveDayAsync(_db.Sam.Id, DayOfWeek.Monday, new([.. both.Reverse()]), Ct)).Days[0];
+        Assert.Equal([1, 3], day.Cardio.Select(c => c.At));
+        Assert.Equal([Bench, Curl], day.Exercises.Select(e => e.ExerciseId));
+
+        await Complete(Start);
+        Assert.Equal(SessionStatus.Today, (await Day(Start)).Status);
+        await Did(Start, "treadmill", Walk with { Minutes = 20 }, day.Cardio[0].Id);
+        // Logged some other way, it takes the place of its machine.
+        await Did(Start, "rowing-machine", new() { Minutes = 10 });
+        await Did(Start, "elliptical", new() { Minutes = 5 });
+        var done = await Day(Start);
+        Assert.Equal(SessionStatus.Done, done.Status);
+        Assert.Equal([("treadmill", 20m, true, 1), ("rowing-machine", 10m, true, 3), ("elliptical", 5m, false, 4)],
+            done.Cardio.Select(c => (c.Machine, c.Effort.Minutes, c.PlanCardioId is not null, c.At)));
+        Assert.All(done.Cardio, c => Assert.NotNull(c.EntryId));
+    }
+
+    [Fact]
+    public async Task Changed_cardio_leaves_past_sessions_alone_and_follows_to_a_new_plan()
+    {
+        await Curls();
+        await _plans.SaveDayAsync(_db.Sam.Id, DayOfWeek.Monday, new([Ask(Curl, 2, 8, 10, 12)], [new("treadmill", Walk, 0)]), Ct);
+        await Complete(Start);
+        await Did(Start, "treadmill", Walk);
+        _db.Today = Start.AddDays(1);
+        await _plans.SaveDayAsync(_db.Sam.Id, DayOfWeek.Monday, new([], [new("treadmill", Walk with { Minutes = 30 }, 0)]), Ct);
+        Assert.Equal((15m, 1), ((await Day(Start)).Cardio.Single().Effort.Minutes, (await Day(Start)).Exercises.Count));
+        var next = await Day(Start.AddDays(7));
+        Assert.Equal((30m, 0, SessionStatus.Upcoming), (next.Cardio.Single().Effort.Minutes, next.Exercises.Count, next.Status));
+
+        var plan = await Curls();
+        Assert.Equal(30, plan.Days[0].Cardio.Single().Effort.Minutes);
+    }
+
+    [Fact]
+    public async Task A_day_of_cardio_alone_counts_as_training()
+    {
+        await Curls();
+        await Did(Start, "stair-climber", new() { Minutes = 25 });
+        _db.Today = Start.AddDays(2);
+        await Did(Start.AddDays(2), "stair-climber", new() { Minutes = 25 });
+        var rest = await Day(Start.AddDays(2));
+        Assert.Equal((null, SessionStatus.Done, 1), (rest.Focus, rest.Status, rest.Cardio.Count));
+        Assert.Equal(2, (await _progress.GetBoardAsync(_db.Sam.Id, Ct)).SessionsThisWeek);
+        var stats = await _progress.GetStatsAsync(_db.Sam.Id, 12, Ct);
+        Assert.Equal([3, 3], stats.Days.Select(d => d.Sets));
+        Assert.Equal(0, stats.TotalWorkouts);
+        await Assert.ThrowsAsync<ValidationException>(() => Did(Start.AddDays(3), "treadmill", Walk));
+    }
+
+    private sealed class PlanDb(DateOnly today) : TimeProvider, IUserRepository, IExerciseRepository, IWorkoutRepository, IPlanRepository, ICardioRepository, IUnitOfWork
     {
         public DateOnly Today { get; set; } = today;
         public User Sam { get; } = new() { Email = "sam@example.com", TimeZone = "UTC" };
@@ -506,6 +573,12 @@ public class PlanTests
         public Task<List<HistoryRow>> HistoryAsync(Guid userId, Guid? exerciseId, CancellationToken ct) => Task.FromResult(
             (from w in Workouts from e in w.Exercises from s in e.Sets where exerciseId is null || e.ExerciseId == exerciseId
              select new HistoryRow(e.ExerciseId, w.Date, s.Position, s.WeightKg, s.Reps, s.IsWarmup, s.IsAssumed, s.Rpe)).ToList());
+
+        public List<CardioEntry> CardioDone { get; } = [];
+        public void Add(CardioEntry entry) => CardioDone.Add(entry);
+        public void Remove(CardioEntry entry) => CardioDone.Remove(entry);
+        Task<CardioEntry?> ICardioRepository.GetAsync(Guid id, CancellationToken ct) => Task.FromResult(CardioDone.FirstOrDefault(e => e.Id == id));
+        public Task<List<CardioEntry>> ListAsync(Guid userId, CancellationToken ct) => Task.FromResult(CardioDone.Where(e => e.UserId == userId).ToList());
 
         public Task<int> SaveChangesAsync(CancellationToken ct = default) => Task.FromResult(0);
     }

@@ -1,5 +1,5 @@
 @if (store.stats(); as s) {
-  @if (s.totalWorkouts === 0) {
+  @if (s.totalWorkouts === 0 && !store.cardio().length) {
     <p-page [title]="t('Progress', 'Progrès')">
       <p-empty [title]="t('Your progress will show here', 'Vos progrès apparaîtront ici')" [text]="t('Weight increases, volume and sets per muscle start with your first workout.', 'Hausses de poids, volume et séries par muscle commencent avec votre première séance.')"><a class="btn" routerLink="/log">{{ t('Log a workout', 'Noter une séance') }}</a></p-empty>
     </p-page>
@@ -17,6 +17,15 @@
           }
         </div>
       </p-section>
+      @if (cardio().length) {
+        <p-section [title]="t('Cardio records', 'Records de cardio')" [hint]="t('Your longest time on each machine.', 'Votre temps le plus long sur chaque machine.')">
+          <div class="panel rows">
+            @for (c of cardio(); track c.slug) {
+              <a class="tile tap" [routerLink]="['/cardio', c.slug]"><p-machine [slug]="c.slug" [size]="48" /><span class="grow"><span class="strong" style="display: block">{{ c.name }}</span><span class="small ink2">{{ c.more }}</span></span><span class="right"><span class="strong green" style="display: block">{{ c.longest.value }}</span><span class="tiny ink3">{{ shortDay(c.longest.date) }}</span></span></a>
+            }
+          </div>
+        </p-section>
+      }
       @if (s.records.length) {
         <p-section [title]="t('Latest records', 'Derniers records')">
           <div class="panel rows">

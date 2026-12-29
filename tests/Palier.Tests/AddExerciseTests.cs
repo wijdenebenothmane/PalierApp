@@ -21,7 +21,7 @@ public class AddExerciseTests
     public AddExerciseTests()
     {
         Lang.Use("en");
-        _exercises = new(_db, _db, _db, new(_db, _db, _db, _db, _db), new Admins("boss@example.com, SAM@example.com"), _photos);
+        _exercises = new(_db, _db, _db, new(_db, _db, _db, _db, _db, _db), new Admins("boss@example.com, SAM@example.com"), _photos);
     }
 
     private Task<AddedExerciseDto> Add(CreateExerciseRequest r, bool evenIfSimilar = false) => _exercises.AddAsync(_db.Sam.Id, r, evenIfSimilar, Ct);
@@ -264,7 +264,7 @@ public class AddExerciseTests
     public void A_name_must_be_one_that_can_be_found_again(string name, bool valid) =>
         Assert.Equal(valid, new CreateExerciseRequestValidator().Validate(new CreateExerciseRequest(name, Muscle.Chest, Equipment.Machine)).IsValid);
 
-    private sealed class Fakes : TimeProvider, IUserRepository, IExerciseRepository, IWorkoutRepository, IPlanRepository, IUnitOfWork
+    private sealed class Fakes : TimeProvider, IUserRepository, IExerciseRepository, IWorkoutRepository, IPlanRepository, ICardioRepository, IUnitOfWork
     {
         public User Sam { get; } = new() { Email = "sam@example.com" };
         public User Alex { get; } = new() { Email = "alex@example.com" };
@@ -303,6 +303,12 @@ public class AddExerciseTests
         public void Add(Plan plan) => throw new NotSupportedException();
         public void Remove(Plan plan) => throw new NotSupportedException();
         Task<Plan?> IPlanRepository.GetAsync(Guid userId, CancellationToken ct) => Task.FromResult<Plan?>(null);
+
+        public List<CardioEntry> CardioDone { get; } = [];
+        public void Add(CardioEntry entry) => CardioDone.Add(entry);
+        public void Remove(CardioEntry entry) => CardioDone.Remove(entry);
+        Task<CardioEntry?> ICardioRepository.GetAsync(Guid id, CancellationToken ct) => Task.FromResult(CardioDone.FirstOrDefault(e => e.Id == id));
+        public Task<List<CardioEntry>> ListAsync(Guid userId, CancellationToken ct) => Task.FromResult(CardioDone.Where(e => e.UserId == userId).ToList());
 
         public Task<int> SaveChangesAsync(CancellationToken ct = default) => Task.FromResult(0);
     }

@@ -77,7 +77,7 @@ class TodayPage extends StatelessWidget {
     if (day?.focus == null) return t('Rest day', 'Jour de repos');
     return switch (day!.status) {
       SessionStatus.done => t('Session done, well played', 'Séance terminée, bien joué'),
-      _ => day.setsDone > 0 ? t('Your session is under way', 'Votre séance est en cours') : t('Your session today', 'Votre séance du jour'),
+      _ => day.tasksDone > 0 ? t('Your session is under way', 'Votre séance est en cours') : t('Your session today', 'Votre séance du jour'),
     };
   }
 

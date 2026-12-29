@@ -18,8 +18,9 @@ public sealed class TrainingContext
     private readonly Dictionary<Guid, List<HistoryRow>> _rows;
     private ExerciseMatcher? _matcher;
 
-    public TrainingContext(User user, DateOnly today, List<Exercise> exercises, List<UserExercise> settings, List<HistoryRow> history, Plan? plan = null)
+    public TrainingContext(User user, DateOnly today, List<Exercise> exercises, List<UserExercise> settings, List<HistoryRow> history, Plan? plan = null, List<CardioEntry>? cardio = null)
     {
+        Cardio = cardio ?? [];
         User = user;
         Today = today;
         _exercises = exercises.ToDictionary(e => e.Id);
@@ -31,6 +32,10 @@ public sealed class TrainingContext
 
     /// <summary>Null without a plan.</summary>
     public PlanSchedule? Schedule { get; }
+    /// <summary>Everything done on the cardio machines.</summary>
+    public IReadOnlyList<CardioEntry> Cardio { get; }
+    /// <summary>From the plan, or a usual one.</summary>
+    public decimal BodyWeightKg => Schedule?.Plan.BodyWeightKg ?? CardioEnergy.UsualWeightKg;
     public User User { get; }
     public DateOnly Today { get; }
     public IEnumerable<Exercise> Exercises => _exercises.Values;
@@ -99,7 +104,7 @@ public sealed class TrainingContext
             rules.RepMin, rules.RepMax, rules.StepKg, rules.ReviewDays,
             s?.Aliases ?? [], s?.Note, s?.Muted ?? false, s?.SnoozedUntil > Today ? s.SnoozedUntil : null,
             e.OwnerId is not null, sessions.Count, sessions.Count > 0 ? sessions[^1].Date : null,
-            e.IsShared, e.PictureVersion);
+            e.IsShared, e.PictureVersion, Effort.Met(e));
     }
 
     /// <summary>Warm-ups never count towards progress.</summary>
@@ -109,14 +114,15 @@ public sealed class TrainingContext
 }
 
 public sealed class TrainingContextLoader(
-    IUserRepository users, IExerciseRepository exercises, IWorkoutRepository workouts, IPlanRepository plans, TimeProvider clock)
+    IUserRepository users, IExerciseRepository exercises, IWorkoutRepository workouts, IPlanRepository plans,
+    ICardioRepository cardio, TimeProvider clock)
 {
     public async Task<TrainingContext> LoadAsync(Guid userId, CancellationToken ct, Guid? exerciseId = null) =>
         await LoadAsync(await users.GetAsync(userId, ct) ?? throw new UnauthorizedException(), ct, exerciseId);
 
     public async Task<TrainingContext> LoadAsync(User user, CancellationToken ct, Guid? exerciseId = null) =>
         new(user, Today(user), await exercises.ListVisibleAsync(user.Id, ct), await exercises.ListSettingsAsync(user.Id, ct),
-            await workouts.HistoryAsync(user.Id, exerciseId, ct), await plans.GetAsync(user.Id, ct));
+            await workouts.HistoryAsync(user.Id, exerciseId, ct), await plans.GetAsync(user.Id, ct), await cardio.ListAsync(user.Id, ct));
 
     public DateOnly Today(User user) => DateOnly.FromDateTime(LocalNow(user));
 

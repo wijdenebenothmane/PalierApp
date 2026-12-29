@@ -133,6 +133,8 @@ export interface Exercise {
   readonly slug: string | null;
   readonly muscle: Muscle;
   readonly equipment: Equipment;
+  /** How much it costs, see `setKcal`. */
+  readonly met?: number;
   readonly repMin: number;
   readonly repMax: number;
   readonly reviewDays: number;

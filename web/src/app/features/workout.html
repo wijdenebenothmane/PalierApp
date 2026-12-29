@@ -7,30 +7,34 @@
     @if (editing(); as list) {
       <label class="field on-page mb16"><input #title maxlength="80" [value]="name()" [placeholder]="w.name" (input)="name.set(title.value)" /><span>{{ t('Title', 'Titre') }}</span></label>
       <label class="field mb16"><textarea #notesField maxlength="1000" rows="1" style="field-sizing: content; max-height: 7em" placeholder=" " [value]="notes()" (input)="notes.set(notesField.value)"></textarea><span>Notes</span></label>
-      @for (e of list; track e) {
-        <div class="panel pad mb12">
-          <div class="row"><h2 class="strong grow">{{ e.name }}</h2><button class="icon-btn ink3" (click)="editing.set(list.toSpliced($index, 1))" [attr.aria-label]="t(`Remove ${e.name}`, `Retirer ${e.name}`)"><p-icon name="close" /></button></div>
-          <p-sets [sets]="e.sets" [step]="step(e.exerciseId)" (setsChange)="sets($index, $event)" />
-        </div>
-      }
+      <div class="sortable" pSort (sorted)="sort($event)">
+        @for (e of list; track e.exerciseId) {
+          <p-swipe class="panel mb12" [left]="swipes.remove()" (swipedLeft)="take($index)"><div class="pad">
+            <div class="row"><h2 class="strong grow">{{ e.name }}</h2><button class="icon-btn ink3" (click)="take($index)" [attr.aria-label]="t(`Remove ${e.name}`, `Retirer ${e.name}`)"><p-icon name="close" /></button>@if (list.length > 1) {<button pGrip style="margin-right: -10px" [attr.aria-label]="t(`Move ${e.name}: arrow keys`, `Déplacer ${e.name} : flèches du clavier`)"></button>}</div>
+            <p-sets [sets]="e.sets" [step]="step(e.exerciseId)" (setsChange)="sets($index, $event)" />
+          </div></p-swipe>
+        }
+      </div>
       <button class="btn outline" style="width: 100%" (click)="add()"><p-icon name="add" [size]="18" />{{ t('Add an exercise', 'Ajouter un exercice') }}</button>
     } @else {
-      <p class="small ink2">{{ summary(w) }}</p>
+      <p class="small ink2">{{ summary(w) }}, {{ t('about', 'environ') }} {{ total() }} kcal</p>
       @if (w.notes) {<p class="body mt8" style="white-space: pre-line">{{ w.notes }}</p>}
       <div class="panel rows mt16">
         @for (e of w.exercises; track $index) {
-          <div class="row top g14 pad lead">
+          <p-swipe [right]="swipes.edit()" [left]="swipes.remove()" [leaves]="false" (swipedRight)="edit()" (swipedLeft)="drop(e)"><div class="row top g14 pad lead">
             <p-thumb class="own" [exerciseId]="e.exerciseId" [name]="e.name" [equipment]="e.equipment" />
             <div class="grow">
               <a class="strong cover" [routerLink]="['/exercise', e.exerciseId]">{{ e.name }}</a>
               <p class="body ink2">{{ describeSets(e.sets) }}</p>
               @if (warmups(e); as n) {<p class="small ink3">{{ t(`plus ${n} warm-up`, `plus ${n} d'échauffement`) }}</p>}
+              <p class="tiny ink3 mt2">{{ kcal(e) }} kcal</p>
               @if (e.note) {<p class="small ink3">{{ e.note }}</p>}
               @if (unsure(e)) {<p-remark kind="assumed">{{ t('Sets or reps were not said, so they were filled in. Edit to correct or confirm.', 'Séries ou reps non précisées, complétées automatiquement. Modifiez pour corriger ou confirmer.') }}</p-remark>}
             </div>
-          </div>
+          </div></p-swipe>
         }
       </div>
+      <p-cardio-day class="mt16" [date]="at()" />
     }
   </p-page>
   @if (editing(); as list) {
@@ -38,5 +42,5 @@
     <div class="bottom"><div><button class="btn outline grow" (click)="editing.set(null)">{{ t('Cancel', 'Annuler') }}</button><button class="btn grow" [disabled]="saving() || !list.length" (click)="save(list)">{{ t('Save', 'Enregistrer') }}</button></div></div>
   }
 } @else {
-  <p-page [back]="true" [title]="fullDay(at())"><p-loading [error]="error()" (retry)="load()" /></p-page>
+  <p-page [back]="true" [title]="fullDay(at())">@if (none()) {@if (!cardio().length) {<p-empty [title]="t('No workout on this day', 'Aucune séance ce jour-là')" [text]="t('You can still add the cardio you did.', 'Vous pouvez quand même ajouter le cardio que vous avez fait.')" />}<p-cardio-day [date]="at()" />} @else {<p-loading [error]="error()" (retry)="load()" />}</p-page>
 }

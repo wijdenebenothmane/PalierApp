@@ -9,6 +9,7 @@ using Palier.Application.Exceptions;
 using Palier.Application.Interfaces;
 using Palier.Application.Localization;
 using Palier.Application.Services;
+using Palier.Domain.Entities;
 using Palier.Domain.Enums;
 
 namespace Palier.Api.Mcp;
@@ -30,6 +31,8 @@ public static class McpSetup
         "What should I lift today?": call get_plan_day. If the user has a training plan it answers with the session, and what they log that day ticks it off. Without a plan, or for "is it time to go heavier?", call whats_next.
 
         Keeping the plan true. When an answer to log_workout holds `planMismatch`, the user did another session than the one planned, say pull on a push day. Call adjust_plan with that date straight away: it makes that day a pull day and moves push to where pull was. Then say in one sentence what moved. If it answers with `leftOver`, ask whether to put that session on one of `freeDays` or to skip it. To undo, call adjust_plan again with the session that was there. adjust_plan changes single dates only. When the user wants other exercises in a session from now on, use change_plan_exercises; do not do that just because they did something different once.
+
+        Cardio (treadmill, bikes, elliptical, stairs, rower, ski) is not an exercise with sets: call log_cardio, never log_workout, with the minutes and whatever else they said. Pass on the calories and any record.
 
         Weights are in kg. For dumbbells, the weight of one dumbbell. Bodyweight is 0. Dates are yyyy-MM-dd; leave the date out for today.
         """;
@@ -67,7 +70,7 @@ public sealed record ExerciseInput(
 
 [McpServerToolType]
 public sealed class PalierTools(
-    WorkoutService workouts, ExerciseService exercises, ProgressService progress, AccountService accounts, PlanService plans,
+    WorkoutService workouts, ExerciseService exercises, ProgressService progress, AccountService accounts, PlanService plans, CardioService cardio,
     ICurrentUser user, IServiceProvider services)
 {
     private const string ExerciseHelp = "Exercise name in the user's words, or its id.";
@@ -120,6 +123,40 @@ public sealed class PalierTools(
             return new { date = day, workout = workout is null ? null : Present(workout), next = next is null ? null : Present(next) };
         });
 
+    [McpServerTool(Name = "log_cardio", Title = "Log cardio", Idempotent = true)]
+    [Description("Saves time on a cardio machine, e.g. \"15 min treadmill at 5 km/h, 4.5% incline\". Ticks off the plan if that day asks for this machine. " +
+                 "Returns the calories and whether it is the longest ever on it. Sending the same thing again does not duplicate it.")]
+    public Task<object> LogCardio(
+        [Description("treadmill, incline-walk, upright-bike, spin-bike, recumbent-bike, air-bike, elliptical, stair-climber, rowing-machine or ski-machine.")] string machine,
+        [Description("How long, in minutes.")] decimal minutes,
+        [Description("km/h, only if said.")] decimal? speedKmh = null,
+        [Description("Incline in percent, only if said.")] decimal? inclinePercent = null,
+        [Description("Resistance level, or damper of a rower, only if said.")] decimal? level = null,
+        [Description("Turns, steps or strokes per minute, only if said.")] decimal? cadence = null,
+        [Description("Only if said.")] decimal? watts = null,
+        [Description("Only if said.")] decimal? distanceKm = null,
+        [Description("Floors climbed, only if said.")] decimal? floors = null,
+        [Description("Average heart rate, only if said.")] decimal? heartRate = null,
+        [Description("Calories shown by the machine, only if said: otherwise the server estimates.")] decimal? kcal = null,
+        [Description("yyyy-MM-dd. Omit for today.")] DateOnly? date = null,
+        [Description("Anything worth remembering.")] string? note = null,
+        CancellationToken ct = default) =>
+        Run(async () =>
+        {
+            var found = CardioCatalog.Match(machine) ?? throw new McpException($"Unknown machine. Use one of: {string.Join(", ", CardioCatalog.All.Select(m => m.Slug))}.");
+            var effort = new CardioEffort
+            {
+                Minutes = minutes, SpeedKmh = speedKmh, InclinePercent = inclinePercent, Level = level, Cadence = cadence, Watts = watts,
+                DistanceKm = distanceKm, Floors = floors, HeartRate = heartRate, Kcal = kcal
+            };
+            var day = date ?? (await progress.GetBoardAsync(user.RequireId(), ct)).Today;
+            var before = (await cardio.ListAsync(user.RequireId(), ct)).Entries.Where(e => e.Machine == found.Slug).ToList();
+            var saved = before.FirstOrDefault(e => e.Date == day && e.Effort == effort)
+                        ?? await cardio.SaveAsync(user.RequireId(), Guid.CreateVersion7(), await Valid(new SaveCardioRequest(day, found.Slug, effort, note), ct), ct);
+            var best = before.Where(e => e.Id != saved.Id).Select(e => e.Effort.Minutes).DefaultIfEmpty(0).Max();
+            return new { saved.Date, machine = found.Name, minutes, saved.Kcal, kcalEstimated = kcal is null, longestBeforeMinutes = best > 0 ? best : (decimal?)null, longestEver = best > 0 && minutes > best };
+        });
+
     // ── Reading ────────────────────────────────────────────────────────────
 
     [McpServerTool(Name = "whats_next", Title = "What to lift next", ReadOnly = true)]
@@ -163,8 +200,9 @@ public sealed class PalierTools(
                 session = found is null ? null : (object)new
                 {
                     found.Focus, planDay = found.PlanDay, found.Status, restBetweenSetsSeconds = plan.RestSeconds, pauseBetweenRepsSeconds = plan.RepPauseSeconds,
-                    kcalPlanned = Math.Round(found.Exercises.Where(e => e.Planned).Sum(e => e.KcalPerSet * e.Sets.Count)),
-                    kcalBurned = Math.Round(found.Exercises.Sum(e => e.KcalPerSet * e.Sets.Count(s => s.Done))),
+                    kcalPlanned = Math.Round(found.Exercises.Where(e => e.Planned).Sum(e => e.KcalPerSet * e.Sets.Count) + found.Cardio.Where(c => c.PlanCardioId is not null).Sum(c => c.Kcal)),
+                    kcalBurned = Math.Round(found.Exercises.Sum(e => e.KcalPerSet * e.Sets.Count(s => s.Done)) + found.Cardio.Where(c => c.EntryId is not null).Sum(c => c.Kcal)),
+                    cardio = found.Cardio.Select(c => new { machine = CardioService.NameOf(c.Machine), done = c.EntryId is not null, c.Effort, c.Kcal }),
                     exercises = found.Exercises.Select(e => new
                     {
                         e.Name, weightWentUp = e.Raised ? true : (bool?)null, machineNote = e.Note,

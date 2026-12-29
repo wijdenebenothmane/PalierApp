@@ -89,7 +89,7 @@ export class TodayPage extends View {
     if (plan.week === 0) return t('Your plan starts soon', 'Votre planning commence bientôt');
     if (!day) return t('Rest day', 'Jour de repos');
     if (day.status === 'done') return t('Session done, well played', 'Séance terminée, bien joué');
-    return day.setsDone > 0 ? t('Your session is under way', 'Votre séance est en cours') : t('Your session today', 'Votre séance du jour');
+    return day.tasksDone > 0 ? t('Your session is under way', 'Votre séance est en cours') : t('Your session today', 'Votre séance du jour');
   }
 
   protected swipe(by: number) {

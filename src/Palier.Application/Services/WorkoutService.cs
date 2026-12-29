@@ -325,7 +325,7 @@ public sealed class WorkoutService(
 
     // ── Helpers ────────────────────────────────────────────────────────────
 
-    private static DateOnly CheckDate(DateOnly date, DateOnly today)
+    internal static DateOnly CheckDate(DateOnly date, DateOnly today)
     {
         if (date > today) throw new ValidationException("date", T("This date is in the future.", "Cette date est dans le futur."));
         if (date.Year < 2000) throw new ValidationException("date", T("This date is too far back.", "Cette date est trop ancienne."));

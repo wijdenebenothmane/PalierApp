@@ -27,6 +27,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<PlanExercise> PlanExercises => Set<PlanExercise>();
     public DbSet<PlanMove> PlanMoves => Set<PlanMove>();
 
+    public DbSet<PlanCardio> PlanCardio => Set<PlanCardio>();
+    public DbSet<CardioEntry> CardioEntries => Set<CardioEntry>();
+
     protected override void ConfigureConventions(ModelConfigurationBuilder configuration)
     {
         configuration.Properties<Muscle>().HaveConversion<string>().HaveMaxLength(20);
@@ -165,6 +168,24 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             b.ToTable("plan_exercises");
             b.HasOne(x => x.PlanDay).WithMany(d => d.Exercises).HasForeignKey(x => x.PlanDayId).OnDelete(DeleteBehavior.Cascade);
             b.HasOne(x => x.Exercise).WithMany().HasForeignKey(x => x.ExerciseId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        model.Entity<PlanCardio>(b =>
+        {
+            b.ToTable("plan_cardio");
+            b.Property(x => x.Machine).HasMaxLength(40);
+            b.ComplexProperty(x => x.Effort);
+            b.HasOne(x => x.PlanDay).WithMany(d => d.Cardio).HasForeignKey(x => x.PlanDayId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<CardioEntry>(b =>
+        {
+            b.ToTable("cardio_entries");
+            b.HasIndex(x => new { x.UserId, x.Date });
+            b.Property(x => x.Machine).HasMaxLength(40);
+            b.Property(x => x.Note).HasMaxLength(300);
+            b.ComplexProperty(x => x.Effort);
+            b.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         model.Entity<PlanMove>(b =>

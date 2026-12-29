@@ -17,7 +17,7 @@ public static class Effort
         Math.Round(Met(exercise) * plan.BodyWeightKg * SecondsPerSet(plan, reps) / 3600, 2);
 
     /// <summary>Lifts that move several large muscles cost more than those that move one.</summary>
-    private static decimal Met(Exercise e) => e switch
+    public static decimal Met(Exercise e) => e switch
     {
         { Muscle: Muscle.Cardio } => 7,
         { Equipment: Equipment.Kettlebell } => 6,

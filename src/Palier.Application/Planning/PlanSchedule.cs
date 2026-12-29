@@ -60,6 +60,16 @@ public sealed class PlanSchedule(Plan plan, DateOnly today, Func<Guid, IReadOnly
     public static List<PlanExercise> Exercises(PlanDay day, DateOnly date) =>
         [.. day.Exercises.Where(e => e.IsActive(date)).OrderBy(e => e.Position)];
 
+    public static List<PlanCardio> Cardio(PlanDay day, DateOnly date) =>
+        [.. day.Cardio.Where(e => e.IsActive(date)).OrderBy(e => e.Position)];
+
+    /// <summary>Where each cardio stands among everything of that day, from 0.</summary>
+    public static List<(PlanCardio Cardio, int At)> Placed(PlanDay day, DateOnly date)
+    {
+        var exercises = Exercises(day, date);
+        return [.. Cardio(day, date).Select((c, i) => (c, i + exercises.Count(e => e.Position < c.Position)))];
+    }
+
     /// <summary>Every date with a session, in order.</summary>
     public IEnumerable<(DateOnly Date, PlanDay Day)> Sessions()
     {

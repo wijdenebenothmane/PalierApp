@@ -1,36 +1,47 @@
 import { Component, OnInit, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { messageOf } from '../core/api';
-import { parseDate, t } from '../core/i18n';
+import { cardioKcal } from '../core/cardio';
+import { isoDate, parseDate, t } from '../core/i18n';
 import type { SetEntry, Workout, WorkoutExercise } from '../core/models';
+import { setKcal } from '../core/plan';
 import { Store } from '../core/store';
+import { CardioDay, swipes } from '../ui/cardio';
 import { Thumb } from '../ui/exercise';
 import { Nav } from '../ui/nav';
 import { Overlays } from '../ui/overlays';
-import { Icon, Loading, Page, Remark } from '../ui/parts';
+import { Empty, Icon, Loading, Page, Remark } from '../ui/parts';
+import { Grip, Sortable, SwipeRow, moved } from '../ui/swipe';
 import { View } from '../ui/view';
 import { summary } from './journal';
 import { pickExercise } from './picker';
 import { SetsEditor } from './sets';
 
 /** One day: read it, fix it, or delete it. */
-@Component({ selector: 'p-workout', imports: [Icon, Loading, Page, Remark, RouterLink, SetsEditor, Thumb], templateUrl: './workout.html' })
+@Component({ selector: 'p-workout', imports: [CardioDay, Empty, Grip, Icon, Loading, Page, Remark, RouterLink, SetsEditor, Sortable, SwipeRow, Thumb], templateUrl: './workout.html' })
 export class WorkoutPage extends View implements OnInit {
   readonly date = input.required<string>();
+  /** From the journal, to change it straight away. */
+  readonly change = input<string>();
   private readonly store = inject(Store);
   private readonly overlays = inject(Overlays);
   private readonly nav = inject(Nav);
   protected readonly summary = summary;
+  protected readonly swipes = swipes;
   protected readonly at = computed(() => parseDate(this.date()));
   protected readonly workout = signal<Workout | null>(null);
   protected readonly editing = signal<WorkoutExercise[] | null>(null);
   protected readonly name = signal('');
   protected readonly notes = signal('');
   protected readonly error = signal<string | null>(null);
+  /** No lifting that day, as far as the server knows. */
+  protected readonly none = signal(false);
+  protected readonly cardio = computed(() => this.store.cardio().filter((e) => isoDate(e.date) === this.date()));
+  protected readonly total = computed(() => this.workout()!.exercises.reduce((a, e) => a + this.kcal(e), 0) + this.cardio().reduce((a, c) => a + cardioKcal(c.machine, c.effort, this.store.bodyWeight()), 0));
   protected readonly saving = signal(false);
 
   ngOnInit() {
-    void this.load();
+    void this.load().then(() => this.change() && this.workout() && this.edit());
   }
 
   protected async load() {
@@ -38,7 +49,7 @@ export class WorkoutPage extends View implements OnInit {
     try {
       const [found] = await this.store.workouts(this.at(), this.at());
       this.workout.set(found ?? null);
-      if (!found) this.error.set(t('No workout on this day.', 'Aucune séance ce jour-là.'));
+      this.none.set(!found);
     } catch (e) {
       this.error.set(messageOf(e));
     }
@@ -52,6 +63,27 @@ export class WorkoutPage extends View implements OnInit {
   }
   protected step(id: string) {
     return this.store.exercises()?.find((e) => e.id === id)?.stepKg ?? 2.5;
+  }
+
+  protected kcal(e: WorkoutExercise) {
+    const met = this.store.exercises()?.find((x) => x.id === e.exerciseId)?.met;
+    return Math.round(e.sets.reduce((a, s) => a + setKcal(met, s.reps, this.store.plan()), 0));
+  }
+  protected sort(by: { from: number; to: number }) {
+    this.editing.update((all) => moved(all!, by));
+  }
+  /** Out of the list being changed: nothing is lost before it is saved. */
+  protected take(i: number) {
+    const e = this.editing()![i];
+    this.editing.update((all) => all!.toSpliced(i, 1));
+    this.overlays.toast(t(`${e.name} removed`, `${e.name} : retiré`), { label: t('Undo', 'Annuler'), run: () => this.editing.update((all) => all?.toSpliced(i, 0, e) ?? null) });
+  }
+  /** Out of the saved workout, with a way back. */
+  protected async drop(e: WorkoutExercise) {
+    const w = this.workout()!, { title, notes, exercises } = w, rest = exercises.filter((x) => x !== e);
+    if (!rest.length) return this.remove();
+    const put = (list: readonly WorkoutExercise[]) => this.overlays.attempt(async () => this.workout.set(await this.store.saveWorkout(this.at(), { title, notes, exercises: list })));
+    if (await put(rest)) this.overlays.toast(t(`${e.name} removed`, `${e.name} : retiré`), { label: t('Undo', 'Annuler'), run: () => void put(exercises) });
   }
 
   protected edit() {
@@ -75,7 +107,13 @@ export class WorkoutPage extends View implements OnInit {
     this.saving.set(true);
     await this.overlays.attempt(async () => {
       const saved = await this.store.saveWorkout(this.at(), { title: this.name().trim(), notes: this.notes().trim(), exercises });
-      if (!saved) return this.nav.back('/journal');
+      if (!saved) {
+        this.editing.set(null);
+        this.workout.set(null);
+        this.none.set(true);
+        if (!this.cardio().length) this.nav.back('/journal');
+        return;
+      }
       this.workout.set(saved);
       this.editing.set(null);
     });

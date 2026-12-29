@@ -5,8 +5,8 @@ import 'package:provider/provider.dart';
 import '../core/cardio.dart';
 import '../core/i18n.dart';
 import '../core/models.dart';
-import '../core/performer.dart';
 import '../core/store.dart';
+import '../ui/cardio_widgets.dart';
 import '../ui/move_picture.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
@@ -33,8 +33,7 @@ class _ExercisesPageState extends State<ExercisesPage> {
     bool isMine(Exercise e) => e.timesDone > 0 || e.custom;
     final mine = [for (final e in found) if (isMine(e)) e], others = [for (final e in found) if (!isMine(e)) e];
 
-    // Pictures only: nothing is logged for these.
-    final machines = [for (final m in cardio) if ((_muscle == null || _muscle == Muscle.cardio) && matches('${m.en} ${m.fr} cardio', _query)) m];
+    final machines = [for (final m in cardioMachines) if ((_muscle == null || _muscle == Muscle.cardio) && matches('${m.en} ${m.fr} cardio', _query)) m];
 
     Widget row(Exercise e) {
       final p = store.progressionOf(e.id);
@@ -79,11 +78,11 @@ class _ExercisesPageState extends State<ExercisesPage> {
         if (machines.isNotEmpty)
           Section(
             title: 'Cardio',
-            child: LayoutBuilder(builder: (context, box) {
-              const gap = 12.0;
-              final across = ((box.maxWidth + gap) / (150 + gap)).floor().clamp(1, 6), width = (box.maxWidth - gap * (across - 1)) / across;
-              return Wrap(spacing: gap, runSpacing: gap, children: [for (final m in machines) SizedBox(width: width, child: _CardioCard(slug: m.slug, name: t(m.en, m.fr)))]);
-            }),
+            child: MachineGrid(
+              machines: machines,
+              onTap: (m) => context.push('/cardio/${m.slug}'),
+              below: (m) => switch (longestBefore(m.slug, store.cardio)) { final best? => t('Record: ${durationLabel(best)}', 'Record : ${durationLabel(best)}'), _ => t('No record yet', 'Pas encore de record') },
+            ),
           ),
         if (all != null && found.isEmpty && machines.isEmpty)
           EmptyNote(
@@ -95,28 +94,4 @@ class _ExercisesPageState extends State<ExercisesPage> {
       ],
     );
   }
-}
-
-/// A cardio machine, shown by whoever the user chose.
-class _CardioCard extends StatelessWidget {
-  const _CardioCard({required this.slug, required this.name});
-
-  final String slug, name;
-
-  @override
-  Widget build(BuildContext context) => Panel(children: [
-        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          AspectRatio(
-            aspectRatio: 1,
-            child: ColoredBox(
-              color: Palette.rubber,
-              child: ListenableBuilder(
-                listenable: Performer.instance,
-                builder: (_, _) => Image.asset('assets/cardio/${Performer.instance.cast.folder}$slug.webp', fit: BoxFit.cover, gaplessPlayback: true, excludeFromSemantics: true, errorBuilder: (_, _, _) => const SizedBox()),
-              ),
-            ),
-          ),
-          Padding(padding: const EdgeInsets.fromLTRB(14, 10, 14, 12), child: Text(name, style: Type.strong)),
-        ]),
-      ]);
 }

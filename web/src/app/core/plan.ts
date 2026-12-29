@@ -1,3 +1,4 @@
+import { CardioEntry, PlanCardio, PlannedCardio, cardioKcal, interleave } from './cardio';
 import { cap, dayName, isoDate, kg, mondayOf, parseDate, plusDays, t, today, weekday } from './i18n';
 import { EQUIPMENT, Equipment, Exercise, Json, MUSCLES, Muscle, muscleLabel, oneOf } from './models';
 
@@ -96,6 +97,12 @@ export function describeWeights(weights: readonly number[], reps: number, withRe
   return withReps ? `${loads}, ${reps} reps` : loads;
 }
 
+/** Calories of one set, rest included: as Effort.cs on the server, with usual values for somebody without a plan. */
+export function setKcal(met: number | undefined, reps: number, plan: Pick<Plan, 'bodyWeightKg' | 'restSeconds' | 'repPauseSeconds'> | null) {
+  const { bodyWeightKg, restSeconds, repPauseSeconds } = plan ?? { bodyWeightKg: 70, restSeconds: 90, repPauseSeconds: 1 };
+  return ((met ?? 3.5) * bodyWeightKg * (reps * (3 + repPauseSeconds) + restSeconds)) / 3600;
+}
+
 /** One exercise of a weekday: its sets, and what each step adds. */
 export class PlanExercise {
   readonly finalWeights: readonly number[] = [];
@@ -152,6 +159,7 @@ export class PlanWeekday {
   readonly focus: PlanFocus;
   readonly muscles: readonly Muscle[];
   readonly exercises: readonly PlanExercise[];
+  readonly cardio: readonly PlanCardio[];
 
   constructor(j: Json) {
     this.weekday = weekdayFrom(j['weekday']);
@@ -160,6 +168,7 @@ export class PlanWeekday {
     this.minutes = j['minutes'];
     this.kcal = j['kcal'];
     this.exercises = j['exercises'].map(PlanExercise.read);
+    this.cardio = (j['cardio'] ?? []).map((c: Json) => ({ key: c['id'], machine: c['machine'], effort: c['effort'], at: c['at'] }));
   }
 
   get name() {
@@ -285,6 +294,7 @@ export class PlanDate {
     readonly week: number,
     private readonly told: SessionStatus,
     readonly exercises: readonly PlannedExercise[],
+    readonly cardio: readonly PlannedCardio[] = [],
   ) {}
 
   static read(j: Json) {
@@ -296,6 +306,7 @@ export class PlanDate {
       j['week'],
       oneOf(STATUSES, j['status']),
       j['exercises'].map((e: Json) => new PlannedExercise(e)),
+      j['cardio'] ?? [],
     );
   }
 
@@ -312,15 +323,27 @@ export class PlanDate {
     return this.planned.reduce((a, e) => a + e.setsDone, 0);
   }
 
+  /** Everything of the day in its order. */
+  get items() {
+    return interleave(this.exercises, this.cardio);
+  }
+  /** What there is to tick: each set, and each cardio as one. */
+  get tasks() {
+    return this.sets + this.cardio.filter((c) => c.planCardioId).length;
+  }
+  get tasksDone() {
+    return this.setsDone + this.cardio.filter((c) => c.planCardioId && c.entryId).length;
+  }
+
   /** What the day comes to once finished: the plan, and whatever was done on top of it. */
   get kcal() {
-    return Math.round(this.exercises.reduce((a, e) => a + e.kcalPerSet * e.sets.length, 0));
+    return Math.round(this.exercises.reduce((a, e) => a + e.kcalPerSet * e.sets.length, 0) + this.cardio.reduce((a, c) => a + c.kcal, 0));
   }
   get kcalBurned() {
-    return Math.round(this.exercises.reduce((a, e) => a + e.kcalPerSet * e.setsDone, 0));
+    return Math.round(this.exercises.reduce((a, e) => a + e.kcalPerSet * e.setsDone, 0) + this.cardio.reduce((a, c) => a + (c.entryId ? c.kcal : 0), 0));
   }
   get minutes() {
-    return Math.round(this.planned.reduce((a, e) => a + e.secondsPerSet * e.sets.length, 0) / 60);
+    return Math.round(this.planned.reduce((a, e) => a + e.secondsPerSet * e.sets.length, 0) / 60 + this.cardio.reduce((a, c) => a + (c.planCardioId ? c.effort.minutes : 0), 0));
   }
   get canTick() {
     return this.told !== 'upcoming';
@@ -328,15 +351,32 @@ export class PlanDate {
 
   /** Follows the ticks before the server has seen them. */
   get status(): SessionStatus {
-    const { told, sets, setsDone } = this;
-    if (sets === 0 || told === 'upcoming') return told;
-    if (setsDone === sets) return 'done';
+    const { told, tasks, tasksDone } = this;
+    if (tasks === 0 || told === 'upcoming') return told;
+    if (tasksDone === tasks) return 'done';
     if (told === 'today' || (told === 'done' && isoDate(this.date) === isoDate(today()))) return 'today';
-    return setsDone > 0 ? 'partial' : 'missed';
+    return tasksDone > 0 ? 'partial' : 'missed';
   }
 
   withSets(exerciseId: string, sets: readonly PlannedSet[]) {
-    return new PlanDate(this.date, this.planDay, this.focus, this.muscles, this.week, this.told, this.exercises.map((e) => (e.exerciseId === exerciseId ? e.withSets(sets) : e)));
+    return this.with(this.exercises.map((e) => (e.exerciseId === exerciseId ? e.withSets(sets) : e)), this.cardio);
+  }
+  private with(exercises: readonly PlannedExercise[], cardio: readonly PlannedCardio[]) {
+    return new PlanDate(this.date, this.planDay, this.focus, this.muscles, this.week, this.told, exercises, cardio);
+  }
+
+  /** With this entry done: in the place it ticks off, or else that of its machine, or else at the end. */
+  withCardio(entry: CardioEntry, weight: number) {
+    const all = this.withoutCardio(entry.id, weight).cardio, { id: entryId, machine, effort, note } = entry, kcal = cardioKcal(machine, effort, weight);
+    const free = all.filter((c) => c.planCardioId && !c.entryId), place = free.find((c) => c.planCardioId === entry.planCardioId) ?? free.find((c) => c.machine === machine);
+    const done = { machine, effort, note, entryId, kcal };
+    return this.with(this.exercises, place ? all.map((c) => (c === place ? { ...c, ...done } : c)) : [...all, { ...done, planCardioId: null, asked: null, at: this.exercises.length + all.length }]);
+  }
+  withoutCardio(entryId: string, weight: number) {
+    return this.with(
+      this.exercises,
+      this.cardio.flatMap((c) => (c.entryId !== entryId ? [c] : c.asked ? [{ ...c, entryId: null, effort: c.asked, note: null, kcal: cardioKcal(c.machine, c.asked, weight) }] : [])),
+    );
   }
 }
 

@@ -1,6 +1,7 @@
 import { inject } from '@angular/core';
 import { ActivatedRouteSnapshot, Router, RouterStateSnapshot, Routes } from '@angular/router';
 import { Session } from './session-guard';
+import { CARDIO } from './core/cardio';
 import { dateIn } from './core/i18n';
 import { TodayPage } from './features/today';
 
@@ -14,6 +15,7 @@ const signedOut = () => inject(Session).asks();
 /** Anything but a date leads back to `home`. */
 const dated = (home: string) => (to: ActivatedRouteSnapshot) => (dateIn(to.params['date']) ? true : inject(Router).parseUrl(home));
 const weekday = (to: ActivatedRouteSnapshot) => (/^[1-7]$/.test(to.params['weekday']) ? true : inject(Router).parseUrl('/plan'));
+const machine = (to: ActivatedRouteSnapshot) => (CARDIO.some((m) => m.slug === to.params['slug']) ? true : inject(Router).parseUrl('/exercises'));
 
 export const routes: Routes = [
   { path: 'sign-in', canActivate: [signedOut], loadComponent: async () => (await import('./features/auth')).SignInPage },
@@ -31,6 +33,7 @@ export const routes: Routes = [
       { path: 'plan/day/:weekday', data: under('/plan'), canActivate: [weekday], loadComponent: async () => (await import('./features/plan-day')).PlanDayPage },
       { path: 'plan/:date', data: under('/plan'), canActivate: [dated('/plan')], loadComponent: async () => (await import('./features/session')).SessionPage },
       { path: 'exercise/:id', data: under('/exercises'), loadComponent: async () => (await import('./features/exercise')).ExercisePage },
+      { path: 'cardio/:slug', data: under('/exercises'), canActivate: [machine], loadComponent: async () => (await import('./features/machine')).MachinePage },
       { path: 'workout/:date', data: under('/journal'), canActivate: [dated('/journal')], loadComponent: async () => (await import('./features/workout')).WorkoutPage },
       { path: 'profile', data: under('/profile'), loadComponent: async () => (await import('./features/profile')).ProfilePage },
       { path: 'profile/claude', data: under('/profile'), loadComponent: async () => (await import('./features/claude')).ClaudePage },
