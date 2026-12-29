@@ -7,13 +7,15 @@ import { Icon } from '../ui/parts';
 
 const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
 
+/** Whether `text` contains every word typed. */
+export function matches(text: string, query: string) {
+  const folded = fold(text);
+  return fold(query).split(/\s+/).filter(Boolean).every((w) => folded.includes(w));
+}
+
 /** Exercises whose name, personal words or muscle contain every word typed. */
 export function filterExercises(all: readonly Exercise[], query: string, muscle: Muscle | null = null) {
-  const words = fold(query).split(/\s+/).filter(Boolean);
-  return all.filter((e) => {
-    const text = fold(`${e.name} ${e.aliases.join(' ')} ${muscleLabel(e.muscle)}`);
-    return (!muscle || e.muscle === muscle) && words.every((w) => text.includes(w));
-  });
+  return all.filter((e) => (!muscle || e.muscle === muscle) && matches(`${e.name} ${e.aliases.join(' ')} ${muscleLabel(e.muscle)}`, query));
 }
 
 @Component({

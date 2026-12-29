@@ -2,13 +2,15 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Auth } from '../core/auth';
-import { today } from '../core/i18n';
+import { CARDIO } from '../core/cardio';
+import { t, today } from '../core/i18n';
 import { Exercise, MUSCLES, Muscle } from '../core/models';
+import { Performer, castFolder } from '../core/performer';
 import { Store } from '../core/store';
 import { Thumb } from '../ui/exercise';
 import { Empty, Icon, Loading, Page, Section } from '../ui/parts';
 import { View } from '../ui/view';
-import { filterExercises } from './picker';
+import { filterExercises, matches } from './picker';
 
 @Component({
   selector: 'p-exercises',
@@ -22,7 +24,14 @@ import { filterExercises } from './picker';
       @if (!store.exercises()) {<p-loading [error]="store.error()" (retry)="store.refresh()" />}
       @if (mine().length) {<p-section [title]="t('Yours', 'Les vôtres')"><ng-container [ngTemplateOutlet]="rows" [ngTemplateOutletContext]="{ $implicit: mine() }" /></p-section>}
       @if (others().length) {<p-section [title]="mine().length ? t('Not tried yet', 'Pas encore essayés') : t('Catalogue', 'Catalogue')"><ng-container [ngTemplateOutlet]="rows" [ngTemplateOutletContext]="{ $implicit: others() }" /></p-section>}
-      @if (store.exercises() && !found().length) {
+      @if (cardio().length) {
+        <p-section [title]="t('Cardio', 'Cardio')">
+          <div class="cardio">
+            @for (c of cardio(); track c.slug) {<figure class="panel"><img loading="lazy" decoding="async" width="320" height="320" [src]="c.picture" alt="" /><figcaption class="strong">{{ c.name }}</figcaption></figure>}
+          </div>
+        </p-section>
+      }
+      @if (store.exercises() && !found().length && !cardio().length) {
         <p-empty [title]="t('No exercise matches', 'Aucun exercice trouvé')" [text]="user()?.isAdmin ? t('Ask Claude to add it for everybody, or log it under any name and only you will have it.', admin) : t('Log it under any name and it will be added, for you only.', 'Notez-le sous le nom de votre choix : il sera ajouté, pour vous seul.')" />
       }
     </p-page>
@@ -39,6 +48,12 @@ import { filterExercises } from './picker';
       </div>
     </ng-template>
   `,
+  styles: `
+    .cardio { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+    figure { margin: 0; }
+    figure img { display: block; width: 100%; height: auto; aspect-ratio: 1; background: var(--rubber); }
+    figcaption { padding: 10px 14px 12px; }
+  `,
 })
 export class ExercisesPage extends View {
   protected readonly store = inject(Store);
@@ -46,10 +61,17 @@ export class ExercisesPage extends View {
   protected readonly refresh = () => this.store.refresh();
   protected readonly now = today();
   protected readonly admin = "Demandez à Claude de l'ajouter pour tout le monde, ou notez-le sous le nom de votre choix : vous seul l'aurez.";
-  protected readonly muscles: readonly (Muscle | null)[] = [null, ...MUSCLES.filter((m) => m !== 'cardio')];
+  protected readonly muscles: readonly (Muscle | null)[] = [null, 'cardio', ...MUSCLES.filter((m) => m !== 'cardio')];
   protected readonly query = signal('');
   protected readonly muscle = signal<Muscle | null>(null);
   protected readonly found = computed(() => filterExercises(this.store.exercises() ?? [], this.query(), this.muscle()));
+  private readonly performer = inject(Performer);
+  /** Pictures only, shown by whoever the user chose. */
+  protected readonly cardio = computed(() => {
+    const muscle = this.muscle();
+    if (muscle && muscle !== 'cardio') return [];
+    return CARDIO.filter((c) => matches(`${c.name.join(' ')} cardio`, this.query())).map((c) => ({ slug: c.slug, name: t(...c.name), picture: `assets/cardio/${castFolder[this.performer.cast()]}${c.slug}.webp` }));
+  });
   // What someone added is theirs before they have tried it.
   private readonly isMine = (e: Exercise) => e.timesDone > 0 || e.custom;
   protected readonly mine = computed(() => this.found().filter(this.isMine));

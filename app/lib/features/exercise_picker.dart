@@ -15,12 +15,14 @@ String _fold(String s) {
 
 /// Exercises whose name, personal words or muscle contain every word typed.
 List<Exercise> filterExercises(List<Exercise> all, String query, {Muscle? muscle}) {
-  final words = _fold(query).split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
   return [
     for (final e in all)
-      if ((muscle == null || e.muscle == muscle) && words.every(_fold('${e.name} ${e.aliases.join(' ')} ${e.muscle.label}').contains)) e,
+      if ((muscle == null || e.muscle == muscle) && matches('${e.name} ${e.aliases.join(' ')} ${e.muscle.label}', query)) e,
   ];
 }
+
+/// Whether [text] contains every word typed.
+bool matches(String text, String query) => _fold(query).split(RegExp(r'\s+')).where((w) => w.isNotEmpty).every(_fold(text).contains);
 
 Future<Exercise?> pickExercise(BuildContext context, {required String title, List<String> suggested = const []}) => showModalBottomSheet<Exercise>(
       context: context,

@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:palier/core/api.dart';
 import 'package:palier/core/auth.dart';
+import 'package:palier/core/cardio.dart';
 import 'package:palier/core/models.dart';
 import 'package:palier/core/store.dart';
 import 'package:palier/features/exercises_page.dart';
@@ -43,5 +46,28 @@ void main() {
     await tester.pump();
     expect(find.text('Pendulum squat'), findsOneWidget);
     expect(find.text('Hack squat'), findsNothing);
+    expect(find.text('Rowing machine'), findsNothing);
+
+    // The cardio machines are only pictures, whatever the server knows.
+    await tester.enterText(find.byType(TextField), '');
+    await tester.tap(find.text('Cardio').first);
+    await tester.pump();
+    expect(find.text('Hack squat'), findsNothing);
+    expect(find.text('Treadmill'), findsOneWidget);
+    expect(find.text('No exercise matches'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'rameur');
+    await tester.pump();
+    expect(find.text('Rowing machine'), findsOneWidget);
+    expect(find.text('Treadmill'), findsNothing);
+  });
+
+  test('every cardio machine has its picture, by everybody', () {
+    for (final m in cardio) {
+      for (final who in ['', 'man/', 'woman/']) {
+        final file = File('assets/cardio/$who${m.slug}.webp');
+        expect(file.existsSync(), isTrue, reason: file.path);
+        expect(file.lengthSync(), inInclusiveRange(3000, 60000), reason: file.path);
+      }
+    }
   });
 }

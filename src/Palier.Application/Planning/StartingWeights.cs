@@ -58,7 +58,7 @@ public static class StartingWeights
         ["smith-seated-calf-raise"] = .35m, ["smith-toe-raise"] = .25m, ["seated-calf-press"] = .6m, ["donkey-calf-raise"] = .5m, ["hack-calf-raise"] = .6m, ["hack-one-leg-calf-raise"] = .3m,
         ["one-leg-calf-press"] = .4m, ["lying-calf-press"] = .6m, ["cable-calf-raise"] = .35m, ["chest-pad-crunch"] = .3m, ["machine-leg-raise-crunch"] = .2m, ["kneeling-twist"] = .2m,
         ["seated-cable-crunch"] = .25m, ["standing-cable-crunch"] = .25m, ["cable-reverse-crunch"] = .08m, ["cable-side-bend"] = .15m, ["cable-side-crunch"] = .12m, ["cable-twist"] = .12m,
-        ["cable-seated-twist"] = .1m, ["low-cable-woodchop"] = .1m
+        ["cable-seated-twist"] = .1m, ["low-cable-woodchop"] = .1m, ["dumbbell-sumo-squat"] = .2m, ["machine-rear-kick"] = .25m
     };
 
     public const decimal Bar = 20;

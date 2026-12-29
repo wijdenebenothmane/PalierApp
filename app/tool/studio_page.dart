@@ -22,8 +22,11 @@ import 'package:palier/moves/studio.dart';
 import 'package:palier/moves/theatre.dart';
 import 'package:palier/ui/theme.dart';
 
+import 'cardio.dart';
+
 final _asked = RegExp(r'^(?:(man|woman|own):)?(.*)$').firstMatch(Uri.decodeComponent(Uri.base.fragment))!;
 final what = _asked[2]!;
+Move known(String slug) => moves[slug] ?? cardioMoves.firstWhere((m) => m.slug == slug);
 Actor get actor => Performer.instance.actor;
 
 Future<void> main() async {
@@ -73,7 +76,7 @@ class _StillState extends State<_Still> {
   static int _ready = 0;
   Theatre? _theatre;
   bool _shown = false;
-  late final Move move = moves[widget.what[0]]!;
+  late final Move move = known(widget.what[0]);
   double get t => double.tryParse(widget.what.elementAtOrNull(1) ?? '') ?? 1;
   late final flaw = switch (int.tryParse(widget.what.elementAtOrNull(3) ?? '')) { final n? => move.wrong[n - 1].flaw, _ => null };
   late final Shot shot = move.shot(Take(t, flaw: flaw));
@@ -153,7 +156,7 @@ class _FilmState extends State<_Film> {
 
   Future<void> _open() async {
     for (final slug in slugs) {
-      final m = moves[slug]!, theatre = await openStudio(actor), s = shot(m);
+      final m = known(slug), theatre = await openStudio(actor), s = shot(m);
       await theatre.prepare(s, figure(m, s), Lens(m.camera(room: theatre.room(m)), const Size.square(tile)), m.glow);
       actors.add((m, theatre));
     }

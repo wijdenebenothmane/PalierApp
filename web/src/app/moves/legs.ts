@@ -1,3 +1,4 @@
+import { folding } from './faults';
 import { Mistake, Move, Shot, Take } from './move';
 import { Arm, Leg, Pose, ankleHeight, shinLength, thighLength } from './pose';
 import { Gear, Paints } from './props';
@@ -453,6 +454,25 @@ export const legMoves = [
     go: ['Sit deep, elbows sliding between the knees, back tall.', 'Descendez profond, coudes entre les genoux, dos droit.'],
     back: ['Stand up by pushing the floor apart with your feet.', "Remontez en poussant le sol vers l'extérieur avec les pieds."],
     wrong: [roundedBack, _heelsUp],
+  }),
+
+  new Move('dumbbell-sumo-squat', {
+    yaw: 34,
+    lowerFirst: true,
+    path: false,
+    works: ['glutes', 'adductors'],
+    helps: ['quads', 'hamstrings'],
+    act: (k) => {
+      const p = new Pose({ hip: new V3(0, k.at(0.89, 0.55), k.at(-0.02, -0.12)), lean: k.at(3, 20) + k.by('swing', 28 * k.t), neck: k.at(0, -10) });
+      p.legs = foot(0.36, 0.02, { out: 42, kneeOut: 1, k });
+      p.arms = new Arm(hang(p, 0.05, k.at(0.1, 0.12)), { elbow: new V3(0.6, 0, -1), thumb: ahead });
+      const top = p.grip(1).add(p.grip(-1)).mul(0.5);
+      return new Shot(p, new Gear().dumbbell(top.sub(new V3(0, 0.075, 0)), V3.up, { size: 1.5 }));
+    },
+    setup: ['Very wide stance, toes out, one dumbbell held in both hands between the legs.', 'Pieds très écartés, pointes ouvertes, un haltère tenu à deux mains entre les jambes.'],
+    go: ['Sink straight down, knees over the toes, arms long.', "Descendez à la verticale, genoux dans l'axe des pieds, bras tendus."],
+    back: ['Push through the whole foot and squeeze the glutes at the top.', 'Poussez avec tout le pied et serrez les fessiers en haut.'],
+    wrong: [kneesCaving, folding],
   }),
 
   new Move('romanian-deadlift', {

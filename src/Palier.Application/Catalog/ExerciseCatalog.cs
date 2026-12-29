@@ -242,10 +242,12 @@ public static class ExerciseCatalog
         E("smith-good-morning", "Smith machine good morning", "Good morning Smith machine", Hamstrings, Barbell, 8, 12, 2.5m, [Glutes, Back], "good morning", "smith bent knee good morning"),
         E("kneeling-leg-curl", "Kneeling leg curl", "Leg curl à genoux", Hamstrings, Machine, 10, 15, 2.5m, [], "lever kneeling leg curl", "ischios a genoux"),
         E("assisted-nordic-curl", "Assisted Nordic curl", "Nordic curl assisté", Hamstrings, Cable, 6, 10, 2.5m, [Glutes], "nordic curl", "nordic hamstring curl", "cable assisted inverse leg curl"),
-        E("smith-sumo-squat", "Smith machine sumo squat", "Squat sumo Smith machine", Glutes, Barbell, 8, 12, 5m, [Quads, Hamstrings], "smith sumo", "sumo squat", "squat sumo"),
+        E("smith-sumo-squat", "Smith machine sumo squat", "Squat sumo Smith machine", Glutes, Barbell, 8, 12, 5m, [Quads, Hamstrings], "smith sumo", "squat sumo guide"),
+        E("dumbbell-sumo-squat", "Dumbbell sumo squat", "Squat sumo haltère", Glutes, Dumbbell, 10, 15, 2m, [Quads, Hamstrings], "sumo squat", "squat sumo", "db sumo squat", "plie squat"),
         E("smith-deadlift", "Smith machine deadlift", "Soulevé de terre complet Smith machine", Glutes, Barbell, 6, 10, 5m, [Hamstrings, Back, Quads], "smith conventional deadlift", "deadlift smith"),
         E("machine-deadlift", "Machine deadlift", "Soulevé de terre machine", Glutes, Machine, 6, 10, 5m, [Hamstrings, Back, Quads], "lever deadlift", "plate loaded deadlift", "deadlift machine"),
         E("machine-hip-extension", "Machine hip extension", "Extension de hanche machine", Glutes, Machine, 10, 15, 5m, [Hamstrings], "lever hip extension", "standing glute machine", "multi hip", "glute machine"),
+        E("machine-rear-kick", "Rear kick machine", "Kick arrière machine", Glutes, Machine, 10, 15, 5m, [Hamstrings], "rear kick", "machine glute kickback", "kickback machine", "glute kick machine", "standing kickback machine", "kick fessier machine"),
         E("cable-deadlift", "Cable deadlift", "Soulevé de terre poulie", Glutes, Cable, 10, 15, 2.5m, [Hamstrings, Back, Quads], "deadlift poulie", "low pulley deadlift"),
 
         // Calves

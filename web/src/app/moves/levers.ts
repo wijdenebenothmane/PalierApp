@@ -644,6 +644,48 @@ export const leverMoves = [
     back: ['Let the thigh come back up slowly.', 'Laissez la cuisse remonter lentement.'],
     wrong: [archedBack, leaning],
   }),
+  new Move('machine-rear-kick', {
+    yaw: 74,
+    path: false,
+    near: 1,
+    works: ['glutes'],
+    helps: ['hamstrings'],
+    act: (k) => {
+      const p = new Pose({ hip: new V3(0, 0.93, 0), lean: 36, round: -38 * k.by('arch', k.t), neck: -20 });
+      p.rightLeg = foot(0.11, 0.03, { kneeOut: 0.1 }).mirrored;
+      // The plate hangs from an arm that turns behind the hip, so that the foot goes down, then back.
+      const a = k.at(48, -14);
+      const pivot = new V3(0.1, 0.83, -0.35);
+      const ankle = pivot.add(swing(a).mul(0.61));
+      const sole = swing(k.at(-20, -52)),
+        toes = swing(k.at(70, 38));
+      p.leftLeg = new Leg(ankle, { knee: new V3(0.05, 0, 1), toes, sole });
+      p.arms = new Arm(new V3(0.2, 1.06, 0.68), { elbow: new V3(0.7, -1, -0.2), thumb: V3.up });
+      const plate = ankle.add(sole.mul(0.085)).add(toes.mul(0.05));
+      const side = new V3(0.24, 0, 0);
+      const arm = new V3(0.24, pivot.y, pivot.z);
+      const g = new Gear()
+        .pad(p.pelvis.of(new V3(0, 0.1, 0.125)), p.pelvis.of(new V3(0, 0.44, 0.125)), p.pelvis.r.z.neg, { width: 0.26 })
+        .rod(p.pelvis.of(new V3(0, 0.27, 0.19)), new V3(0, 0.9, 0.66), 0.03, Paints.frame)
+        .box(new V3(0, 0.6, 0.7), 0.09, 1.2, 0.09, Paints.frame)
+        .box(new V3(0, 0.02, 0.2), 0.6, 0.04, 1.2, Paints.frame)
+        .rod(new V3(-0.2, 1.06, 0.7), new V3(0.2, 1.06, 0.7), 0.018, Paints.dark)
+        .box(plate, 0.2, 0.3, 0.03, Paints.dark, { r: M3.along(toes, sole) })
+        .rod(plate.add(sole.mul(0.02)), new V3(side.x, plate.y, plate.z).add(sole.mul(0.02)), 0.018, Paints.steel)
+        .rod(new V3(side.x, plate.y, plate.z).add(sole.mul(0.02)), arm, 0.024, Paints.steel)
+        .disc(arm, V3.left, 0.06, 0.04, Paints.dark)
+        .rod(arm, new V3(0.3, 0.83, -0.35), 0.022, Paints.frame)
+        .rod(new V3(0.3, 0.83, -0.35), new V3(0.3, 0.9, 0.7), 0.026, Paints.frame)
+        .rod(new V3(0.3, 0.9, 0.7), new V3(0, 0.9, 0.7), 0.026, Paints.frame)
+        .stack(new V3(0, 0, 0.94), k.t * 0.3);
+      for (const s of [1, -1]) g.grab(p, s);
+      return new Shot(p, g);
+    },
+    setup: ['Chest on the pad, hands on the handles, one foot flat on the plate.', 'Poitrine sur le coussin, mains sur les poignées, un pied à plat sur le plateau.'],
+    go: ['Push the plate back with the heel, then squeeze the glute.', "Poussez le plateau vers l'arrière avec le talon, puis serrez le fessier."],
+    back: ['Let the knee come forward slowly, hips level.', 'Laissez le genou revenir lentement, bassin bien droit.'],
+    wrong: [archedBack, legsDropping],
+  }),
   new Move('kneeling-leg-curl', {
     yaw: 70,
     path: false,

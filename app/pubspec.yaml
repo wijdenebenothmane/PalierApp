@@ -66,6 +66,9 @@ flutter:
     - assets/moves/
     - assets/moves/man/
     - assets/moves/woman/
+    - assets/cardio/
+    - assets/cardio/man/
+    - assets/cardio/woman/
     - assets/figure/
     - assets/figure/man/
     - assets/figure/woman/

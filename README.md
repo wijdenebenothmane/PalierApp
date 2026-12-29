@@ -132,7 +132,7 @@ node tools/e2e/guide.mjs    the small pictures and the 3D guide of the phone app
 
 - `figure.dart` turns a pose into the 82 joints of the figure, and `studio.dart` draws it with [flutter_scene](https://pub.dev/packages/flutter_scene): skin, cloth, steel, rubber, leather, shadows. A browser fetches that part only when a guide is opened.
 - Where the graphics chip cannot be used, or is too slow, `stage.dart` draws a simpler mannequin (`assets/moves/body.bin`, sculpted by `tools/mannequin/build_body.py`).
-- `python tools/mannequin/make_pictures.py` films the same scenes into `app/assets/moves/<exercise>.webp`. Run it again after changing a movement: `make_pictures.py squat lunge` does only those, and `make_pictures.py woman squat` only as the woman shows them.
+- `python tools/mannequin/make_pictures.py` films the same scenes into `app/assets/moves/<exercise>.webp`. Run it again after changing a movement: `make_pictures.py squat lunge` does only those, and `make_pictures.py woman squat` only as the woman shows them. `make_pictures.py cardio` makes the stills of the cardio machines (`app/assets/cardio`), whose scenes are in `app/tool/cardio.dart`; the apps list them in `core/cardio` and log nothing about them.
 
 The first build after a change of packages compiles the engine's shaders, which takes a few minutes.
 

@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'body.dart';
+import 'faults.dart';
 import 'move.dart';
 import 'pose.dart';
 import 'props.dart';
@@ -357,6 +358,25 @@ final legMoves = <Move>[
     go: ('Sit deep, elbows sliding between the knees, back tall.', 'Descendez profond, coudes entre les genoux, dos droit.'),
     back: ('Stand up by pushing the floor apart with your feet.', 'Remontez en poussant le sol vers l\'extérieur avec les pieds.'),
     wrong: const [roundedBack, _heelsUp],
+  ),
+  Move(
+    'dumbbell-sumo-squat',
+    yaw: 34,
+    lowerFirst: true,
+    path: false,
+    works: const [Region.glutes, Region.adductors],
+    helps: const [Region.quads, Region.hamstrings],
+    act: (k) {
+      final p = Pose(hip: V3(0, k.at(0.89, 0.55), k.at(-0.02, -0.12)), lean: k.at(3, 20) + k.by(Flaw.swing, 28 * k.t), neck: k.at(0, -10));
+      p.legs = foot(0.36, 0.02, out: 42, kneeOut: 1, k: k);
+      p.arms = Arm(hang(p, 0.05, k.at(0.1, 0.12)), elbow: V3(0.6, 0, -1), thumb: ahead);
+      final top = (p.grip(1) + p.grip(-1)) * 0.5;
+      return Shot(p, Gear()..dumbbell(top - V3(0, 0.075, 0), V3.up, size: 1.5));
+    },
+    setup: ('Very wide stance, toes out, one dumbbell held in both hands between the legs.', 'Pieds très écartés, pointes ouvertes, un haltère tenu à deux mains entre les jambes.'),
+    go: ('Sink straight down, knees over the toes, arms long.', 'Descendez à la verticale, genoux dans l\'axe des pieds, bras tendus.'),
+    back: ('Push through the whole foot and squeeze the glutes at the top.', 'Poussez avec tout le pied et serrez les fessiers en haut.'),
+    wrong: const [kneesCaving, folding],
   ),
   Move(
     'romanian-deadlift',
