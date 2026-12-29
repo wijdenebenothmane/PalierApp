@@ -45,6 +45,7 @@ String _cap(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
 String fullDay(DateTime d) => _cap(DateFormat('EEEE d MMMM', I18n.instance.lang).format(d));
 String shortDay(DateTime d) => DateFormat('d MMM', I18n.instance.lang).format(d);
 String monthName(DateTime d) => _cap(DateFormat('MMMM yyyy', I18n.instance.lang).format(d));
+String shortWeekday(DateTime d) => DateFormat('EEE', I18n.instance.lang).format(d);
 String weekdayLetter(DateTime d) => DateFormat('EEEEE', I18n.instance.lang).format(d).toUpperCase();
 
 /// "today", "yesterday", "5 days ago", "3 Dec".

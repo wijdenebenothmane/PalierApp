@@ -366,6 +366,12 @@ class TrainingStore extends ChangeNotifier {
 
   // ── Everything else ──────────────────────────────────────────────────────
 
+  /// What the sets of an exercise burned, about.
+  int kcalOf(WorkoutExercise e) {
+    final met = exercises?.where((x) => x.id == e.exerciseId).firstOrNull?.met;
+    return e.sets.fold(0.0, (a, s) => a + setKcal(met, s.reps, plan)).round();
+  }
+
   Future<List<Workout>> workouts(DateTime from, DateTime to) async =>
       [for (final w in await api.get('/api/workouts?from=${isoDate(from)}&to=${isoDate(to)}') as List) Workout.fromJson(w)];
 

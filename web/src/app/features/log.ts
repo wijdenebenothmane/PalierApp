@@ -1,4 +1,4 @@
-import { Component, DestroyRef, ElementRef, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, OnInit, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { messageOf } from '../core/api';
 import { dateIn, lang, t, today } from '../core/i18n';
@@ -60,9 +60,11 @@ interface Recognition {
     .date input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
   `,
 })
-export class LogPage extends View {
+export class LogPage extends View implements OnInit {
   /** Exercise id to begin with, from "Log it". */
   readonly exercise = input<string>();
+  /** The day to begin with, from the journal. */
+  readonly on = input<string>();
   private readonly store = inject(Store);
   private readonly overlays = inject(Overlays);
   private readonly nav = inject(Nav);
@@ -101,6 +103,10 @@ export class LogPage extends View {
       else setTimeout(() => this.field()?.nativeElement.focus());
     });
     inject(DestroyRef).onDestroy(() => this.speech?.abort());
+  }
+
+  ngOnInit() {
+    this.pickDate(this.on() ?? '');
   }
 
   protected addPlanned(p: Progression) {

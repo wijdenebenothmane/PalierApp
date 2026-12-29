@@ -27,7 +27,7 @@
               <a class="strong cover" [routerLink]="['/exercise', e.exerciseId]">{{ e.name }}</a>
               <p class="body ink2">{{ describeSets(e.sets) }}</p>
               @if (warmups(e); as n) {<p class="small ink3">{{ t(`plus ${n} warm-up`, `plus ${n} d'échauffement`) }}</p>}
-              <p class="tiny ink3 mt2">{{ kcal(e) }} kcal</p>
+              <p class="tiny ink3 mt2">{{ store.kcalOf(e) }} kcal</p>
               @if (e.note) {<p class="small ink3">{{ e.note }}</p>}
               @if (unsure(e)) {<p-remark kind="assumed">{{ t('Sets or reps were not said, so they were filled in. Edit to correct or confirm.', 'Séries ou reps non précisées, complétées automatiquement. Modifiez pour corriger ou confirmer.') }}</p-remark>}
             </div>
@@ -39,7 +39,7 @@
   </p-page>
   @if (editing(); as list) {
     <!-- Always in reach, however long the workout. -->
-    <div class="bottom"><div><button class="btn outline grow" (click)="editing.set(null)">{{ t('Cancel', 'Annuler') }}</button><button class="btn grow" [disabled]="saving() || !list.length" (click)="save(list)">{{ t('Save', 'Enregistrer') }}</button></div></div>
+    <div class="bottom"><div><button class="btn outline grow" (click)="done()">{{ t('Cancel', 'Annuler') }}</button><button class="btn grow" [disabled]="saving() || !list.length" (click)="save(list)">{{ t('Save', 'Enregistrer') }}</button></div></div>
   }
 } @else {
   <p-page [back]="true" [title]="fullDay(at())">@if (none()) {@if (!cardio().length) {<p-empty [title]="t('No workout on this day', 'Aucune séance ce jour-là')" [text]="t('You can still add the cardio you did.', 'Vous pouvez quand même ajouter le cardio que vous avez fait.')" />}<p-cardio-day [date]="at()" />} @else {<p-loading [error]="error()" (retry)="load()" />}</p-page>

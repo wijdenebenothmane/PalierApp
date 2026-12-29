@@ -17,13 +17,10 @@ import '../ui/widgets.dart';
 import 'exercise_picker.dart';
 import 'log_page.dart';
 
-/// What was done on one date.
-typedef _Day = ({DateTime date, Workout? workout, List<CardioEntry> cardio});
-
 /// "12 sets, 3 400 kg".
 String _summary(Workout w) => '${t('${w.setCount} sets', '${w.setCount} séries')}, ${tonnage(w.volumeKg)}${w.fromClaude ? t(', logged with Claude', ', noté avec Claude') : ''}';
 
-/// Past workouts and cardio, newest first, loaded three months at a time.
+/// One day at a time, chosen in its week or in a calendar: what was done, and the way to change it.
 class JournalPage extends StatefulWidget {
   const JournalPage({super.key});
 
@@ -32,155 +29,299 @@ class JournalPage extends StatefulWidget {
 }
 
 class _JournalPageState extends State<JournalPage> {
-  static const _chunkDays = 90;
-  final _workouts = <Workout>[];
-  late DateTime _from = today().add(const Duration(days: 1));
-  bool _loading = false;
+  DateTime _date = today();
+
+  /// The workouts of the weeks looked at, by their Monday.
+  final _weeks = <String, List<Workout>>{};
   String? _error;
   Board? _seen;
+  int _asked = 0;
+
+  /// How far the week is being pushed aside.
+  double _pushed = 0;
+
+  DateTime get _monday => mondayOf(_date);
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Anything new on the board means the journal is out of date.
+    // Anything new on the board means the weeks are out of date; the one on screen stays until it is loaded again.
     final board = context.watch<TrainingStore>().board;
-    if (board != _seen) {
+    if (board != _seen || _asked == 0) {
       _seen = board;
-      _reload();
+      _weeks.removeWhere((k, _) => k != isoDate(_monday));
+      _load();
     }
   }
 
-  Future<void> _reload() async {
-    _from = today().add(const Duration(days: 1));
-    await _more(replace: true);
-  }
-
-  Future<void> _more({bool replace = false}) async {
-    if (_loading) return;
-    _loading = true;
-    final to = DateTime(_from.year, _from.month, _from.day - 1), from = DateTime(to.year, to.month, to.day - _chunkDays + 1);
+  Future<void> _load() async {
+    final monday = _monday, key = isoDate(monday), turn = ++_asked;
+    _error = null;
     try {
-      final chunk = await context.read<TrainingStore>().workouts(from, to);
-      if (!mounted) return;
-      setState(() {
-        if (replace) _workouts.clear();
-        _workouts.addAll(chunk);
-        _from = from;
-        _error = null;
-      });
+      final found = await context.read<TrainingStore>().workouts(monday, plusDays(monday, 6));
+      // Asked again since: that answer is the right one.
+      if (mounted && (turn == _asked || !_weeks.containsKey(key))) setState(() => _weeks[key] = found);
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
-    } finally {
-      _loading = false;
-      if (mounted) setState(() {});
+      if (mounted && turn == _asked) setState(() => _error = e.message);
     }
   }
 
-  Future<void> _delete(_Day day) async {
-    final store = context.read<TrainingStore>();
+  void _show(DateTime date) {
+    setState(() => _date = date.isAfter(today()) ? today() : date);
+    if (!_weeks.containsKey(isoDate(_monday))) _load();
+  }
+
+  bool get _last => plusDays(_monday, 7).isAfter(today());
+
+  /// The same day of another week, or today when that is still to come.
+  void _week(int by) => by > 0 && _last ? null : _show(plusDays(_date, 7 * by));
+
+  Future<void> _pick() async {
+    final now = today(), first = DateTime(now.year - 5);
+    final picked = await showDatePicker(context: context, initialDate: _date.isBefore(first) ? first : _date, firstDate: first, lastDate: now);
+    if (picked != null && mounted) _show(picked);
+  }
+
+  Future<bool> _save(Workout w, List<WorkoutExercise> exercises) async {
+    try {
+      final saved = await context.read<TrainingStore>().saveWorkout(w.date, title: w.title, notes: w.notes, exercises: exercises);
+      if (!mounted) return false;
+      final key = isoDate(mondayOf(w.date));
+      setState(() => _weeks[key] = [for (final x in _weeks[key] ?? const <Workout>[]) if (isoDate(x.date) != isoDate(w.date)) x, ?saved]);
+      return true;
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+      return false;
+    }
+  }
+
+  /// Out of the workout, with a way back.
+  Future<void> _drop(Workout w, WorkoutExercise e) async {
+    if (!await _save(w, [for (final x in w.exercises) if (x != e) x]) || !mounted) return;
+    toast(context, t('${e.name} removed', '${e.name} : retiré'), action: SnackBarAction(label: t('Undo', 'Annuler'), onPressed: () => mounted ? _save(w, w.exercises) : null));
+  }
+
+  Future<void> _delete(Workout? workout, List<CardioEntry> cardio) async {
+    final store = context.read<TrainingStore>(), date = _date;
     if (!await confirm(context,
         title: t('Delete this day?', 'Supprimer cette journée ?'),
-        text: t('Everything noted on ${fullDay(day.date)} goes, and no longer counts in your progress. This cannot be undone.', "Tout ce qui est noté le ${fullDay(day.date).toLowerCase()} disparaît et ne compte plus dans votre progression. C'est définitif."),
+        text: t('Everything noted on ${fullDay(date)} goes, and no longer counts in your progress. This cannot be undone.', "Tout ce qui est noté le ${fullDay(date).toLowerCase()} disparaît et ne compte plus dans votre progression. C'est définitif."),
         action: t('Delete', 'Supprimer'))) {
       return;
     }
-    try {
-      if (day.workout != null) {
-        await store.saveWorkout(day.date, exercises: []);
-        if (mounted) setState(() => _workouts.remove(day.workout));
-      }
-      for (final e in day.cardio) {
-        store.deleteCardio(e);
-      }
-    } on ApiException catch (e) {
-      if (mounted) toast(context, e.message);
+    if (workout != null && !await _save(workout, [])) return;
+    for (final e in cardio) {
+      store.deleteCardio(e);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final c = context.c, store = context.watch<TrainingStore>(), stats = store.stats;
-    final hasMore = stats != null && _workouts.length < stats.totalWorkouts;
-    final byDate = <String, _Day>{for (final w in _workouts) isoDate(w.date): (date: w.date, workout: w, cardio: [])};
-    // The cardio is all here: only that of the time on screen is shown, or all of it once every workout is.
-    for (final e in store.cardio) {
-      if (byDate.containsKey(isoDate(e.date)) || !hasMore || !e.date.isBefore(_from)) (byDate[isoDate(e.date)] ??= (date: e.date, workout: null, cardio: [])).cardio.add(e);
-    }
-    final days = byDate.values.toList()..sort((a, b) => b.date.compareTo(a.date));
-    final months = <String, List<_Day>>{};
-    for (final d in days) {
-      (months[monthName(d.date)] ??= []).add(d);
-    }
+    final c = context.c, store = context.watch<TrainingStore>(), stats = store.stats, now = today(), day = isoDate(_date);
+    final week = _weeks[isoDate(_monday)], cardio = store.cardioOn(_date);
+    final w = week?.where((w) => isoDate(w.date) == day).firstOrNull;
+    final done = {for (final w in week ?? const <Workout>[]) isoDate(w.date), for (final e in store.cardio) isoDate(e.date)};
+    final some = w != null || cardio.isNotEmpty, isToday = day == isoDate(now);
+    int kcal(CardioEntry e) => cardioKcal(e.machine, e.effort, store.bodyWeightKg);
+    final total = (w?.exercises ?? const <WorkoutExercise>[]).fold(0, (a, e) => a + store.kcalOf(e)) + cardio.fold(0, (a, e) => a + kcal(e));
+    void add() => context.push('/log?on=$day');
 
     return PageBody(
       title: t('Journal', 'Journal'),
       subtitle: stats == null ? null : t('${stats.totalWorkouts} workouts, ${tonnage(stats.totalVolumeKg)} lifted', '${stats.totalWorkouts} séances, ${tonnage(stats.totalVolumeKg)} soulevés'),
-      onRefresh: _reload,
+      onRefresh: _load,
+      actions: [TextButton.icon(onPressed: add, icon: const Icon(Icons.add, size: 18), label: Text(t('Add', 'Ajouter')))],
       children: [
-        if (stats != null && stats.days.isNotEmpty) Panel.single(child: DaysHeatmap(days: stats.days, today: stats.today)),
-        if (days.isEmpty && (_loading || _error != null)) LoadingOrError(error: _error, onRetry: _reload),
-        if (days.isEmpty && !_loading && _error == null)
-          EmptyNote(title: t('No workouts yet', 'Pas encore de séance'), text: t('Each day you train appears here.', "Chaque jour d'entraînement apparaît ici."), action: FilledButton(onPressed: () => context.push('/log'), child: Text(t('Log a workout', 'Noter une séance')))),
-        for (final month in months.entries)
-          Section(
-            title: month.key,
-            child: Panel(children: [
-              for (final (:date, workout: w, :cardio) in month.value)
-                SwipeRow(
-                  key: ValueKey(isoDate(date)), leaves: false,
-                  right: SwipeAction.edit(context, () => context.push('/workout/${isoDate(date)}?change')),
-                  left: SwipeAction.delete(context, () => _delete((date: date, workout: w, cardio: cardio))),
-                  child: InkWell(
-                  onTap: () => context.push('/workout/${isoDate(date)}'),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      SizedBox(
-                        width: 46,
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text('${date.day}', style: Type.load(22)),
-                          Text(weekdayLetter(date), style: Type.tiny.copyWith(color: c.ink3)),
-                        ]),
-                      ),
-                      Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(w?.name ?? 'Cardio', style: Type.strong),
-                          const SizedBox(height: 2),
-                          Text({...?w?.exercises.map((e) => e.name), ...cardio.map((e) => e.name)}.join(', '), maxLines: 2, overflow: TextOverflow.ellipsis, style: Type.small.copyWith(color: c.ink2)),
-                          const SizedBox(height: 4),
-                          Text(
-                            [
-                              if (w != null) _summary(w),
-                              if (cardio.isNotEmpty)
-                                switch ((durationLabel(cardio.fold(0.0, (a, e) => a + e.effort.minutes)), cardio.fold(0, (a, e) => a + cardioKcal(e.machine, e.effort, store.bodyWeightKg)))) {
-                                  (final time, final kcal) => t('$time of cardio, $kcal kcal', '$time de cardio, $kcal kcal'),
-                                },
-                            ].join(' · '),
-                            style: Type.tiny.copyWith(color: c.ink3),
-                          ),
-                        ]),
-                      ),
-                      if (w != null && w.exercises.any((e) => e.hasAssumed)) Tooltip(message: t('Some numbers need confirming', 'Des chiffres sont à confirmer'), child: Icon(Icons.help_outline, size: 20, color: c.heavierInk)),
-                    ]),
-                  ),
-                )),
-            ]),
+        Row(children: [
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Transform.translate(
+                offset: const Offset(-12, 0),
+                child: TextButton.icon(
+                  onPressed: _pick,
+                  style: TextButton.styleFrom(foregroundColor: c.ink),
+                  icon: const Icon(Icons.calendar_month_outlined, size: 20),
+                  label: Text(monthName(_date), maxLines: 1, overflow: TextOverflow.ellipsis),
+                ),
+              ),
+            ),
           ),
-        if (hasMore && _workouts.isNotEmpty)
-          Padding(padding: const EdgeInsets.only(top: 16), child: OutlinedButton(onPressed: _loading ? null : _more, child: Text(t('Show older workouts', 'Afficher les séances plus anciennes')))),
+          if (!isToday) IconButton(tooltip: t('Back to today', "Revenir à aujourd'hui"), onPressed: () => _show(now), color: c.blue, icon: const Icon(Icons.today_outlined)),
+          IconButton(tooltip: t('Previous week', 'Semaine précédente'), onPressed: () => _week(-1), icon: const Icon(Icons.chevron_left)),
+          IconButton(tooltip: t('Next week', 'Semaine suivante'), onPressed: _last ? null : () => _week(1), icon: const Icon(Icons.chevron_right)),
+        ]),
+        const SizedBox(height: 8),
+        GestureDetector(
+          behavior: HitTestBehavior.opaque, // also from between two days
+          onHorizontalDragStart: (_) => _pushed = 0,
+          onHorizontalDragUpdate: (d) => _pushed += d.delta.dx,
+          onHorizontalDragEnd: (_) => _pushed.abs() < 40 ? null : _week(_pushed > 0 ? -1 : 1),
+          child: Row(children: [
+            for (var i = 0; i < 7; i++) ...[
+              if (i > 0) const SizedBox(width: 6),
+              Expanded(child: switch (plusDays(_monday, i)) { final d => _DayTile(date: d, on: isoDate(d) == day, now: isoDate(d) == isoDate(now), done: done.contains(isoDate(d)), onTap: d.isAfter(now) ? null : () => _show(d)) }),
+            ],
+          ]),
+        ),
+        Section(
+          title: w?.name ?? (cardio.isNotEmpty ? 'Cardio' : t('Exercises', 'Exercices')),
+          trailing: some
+              ? Row(mainAxisSize: MainAxisSize.min, children: [
+                  TextButton(onPressed: () => context.push('/workout/$day'), child: Text(t('See all', 'Voir tout'))),
+                  IconButton(tooltip: t('Delete this day', 'Supprimer cette journée'), onPressed: () => _delete(w, cardio), icon: Icon(Icons.delete_outline, size: 20, color: c.ink2)),
+                ])
+              : null,
+          child: Panel(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                DecoratedBox(
+                  decoration: ShapeDecoration(shape: StadiumBorder(side: BorderSide(color: c.line))),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.calendar_today, size: 16), const SizedBox(width: 8), Flexible(child: Text(fullDay(_date), style: Type.smallStrong))]),
+                  ),
+                ),
+                if (some)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      [
+                        if (w != null) _summary(w),
+                        if (cardio.isNotEmpty) switch (durationLabel(cardio.fold(0.0, (a, e) => a + e.effort.minutes))) { final time => t('$time of cardio', '$time de cardio') },
+                        t('about $total kcal', 'environ $total kcal'),
+                      ].join(' · '),
+                      style: Type.small.copyWith(color: c.ink2),
+                    ),
+                  ),
+              ]),
+            ),
+            if (week == null && cardio.isEmpty)
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: LoadingOrError(error: _error, onRetry: () => setState(_load)))
+            else if (!some)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(isToday ? t('Nothing noted yet today.', "Rien de noté pour l'instant aujourd'hui.") : t('Nothing noted on this day.', 'Rien de noté ce jour-là.'), style: Type.body.copyWith(color: c.ink2)),
+                  const SizedBox(height: 14),
+                  FilledButton.icon(onPressed: add, icon: const Icon(Icons.add, size: 18), label: Text(t('Log a workout', 'Noter une séance'))),
+                ]),
+              ),
+            for (final e in w?.exercises ?? const <WorkoutExercise>[])
+              _DoneRow(
+                key: ValueKey('$day ${e.exerciseId}'),
+                picture: ExerciseThumb(exerciseId: e.exerciseId, name: e.name, equipment: e.equipment, size: 56),
+                name: e.name, kcal: store.kcalOf(e), detail: describeSets(e.sets), unsure: e.hasAssumed,
+                onTap: () => context.push('/exercise/${e.exerciseId}'),
+                onEdit: () => context.push('/workout/$day?change=${e.exerciseId}'),
+                remove: SwipeAction.remove(context, () => _drop(w!, e)),
+              ),
+            for (final e in cardio)
+              _DoneRow(
+                key: ValueKey(e.id),
+                picture: MachinePicture(slug: e.machine, size: 56),
+                name: e.name, kcal: kcal(e), detail: describeEffort(e.machine, e.effort), leaves: true,
+                onTap: () => context.push('/cardio/${e.machine}'),
+                onEdit: () => editCardio(context, e),
+                remove: SwipeAction.delete(context, () => removeCardio(context, e)),
+              ),
+          ]),
+        ),
+        if (stats != null && stats.days.isNotEmpty) Section(title: t('Your last months', 'Vos derniers mois'), child: Panel.single(child: DaysHeatmap(days: stats.days, today: stats.today))),
       ],
+    );
+  }
+}
+
+/// A day of the week to choose, with a dot when something was done.
+class _DayTile extends StatelessWidget {
+  const _DayTile({required this.date, required this.on, required this.now, required this.done, required this.onTap});
+
+  final DateTime date;
+  final bool on, now, done;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Semantics(
+      button: true, selected: on, enabled: onTap != null, excludeSemantics: true, onTap: onTap,
+      label: '${fullDay(date)}${done ? t(', trained', ', entraînement noté') : ''}',
+      child: Opacity(
+        opacity: onTap == null ? 0.4 : 1,
+        child: Material(
+          color: on ? c.blue : c.panel,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: on || now ? c.blue : c.line, width: now ? 1.5 : 1)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 12, bottom: 8),
+              child: Column(children: [
+                FittedBox(fit: BoxFit.scaleDown, child: Text('${date.day}', style: Type.load(18).copyWith(color: on ? c.onBlue : c.ink))),
+                const SizedBox(height: 6),
+                FittedBox(fit: BoxFit.scaleDown, child: Text(shortWeekday(date), style: Type.tiny.copyWith(color: on ? c.onBlue : c.ink2))),
+                const SizedBox(height: 6),
+                SizedBox.square(dimension: 5, child: DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, color: !done ? Colors.transparent : on ? c.onBlue : c.green))),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Something done that day: what, what it burned, how much, and the way to change it.
+class _DoneRow extends StatelessWidget {
+  const _DoneRow({required super.key, required this.picture, required this.name, required this.kcal, required this.detail, this.unsure = false, this.leaves = false, required this.onTap, required this.onEdit, required this.remove});
+
+  final Widget picture;
+  final String name, detail;
+  final int kcal;
+  final bool unsure, leaves;
+  final VoidCallback onTap, onEdit;
+  final SwipeAction remove;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return SwipeRow(
+      key: ValueKey(key), leaves: leaves,
+      right: SwipeAction.edit(context, onEdit),
+      left: remove,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 6, 12),
+          child: Row(children: [
+            picture,
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(name, style: Type.strong),
+                Text('$kcal kcal', style: Type.smallStrong.copyWith(color: c.green)),
+                Text(detail, style: Type.small.copyWith(color: c.ink2)),
+                if (unsure) Remark.assumed(t('To confirm', 'À confirmer'), context: context),
+              ]),
+            ),
+            TextButton(onPressed: onEdit, child: Text(t('Edit', 'Modifier'), semanticsLabel: t('Edit $name', 'Modifier $name'))),
+          ]),
+        ),
+      ),
     );
   }
 }
 
 /// One day: read it, fix it, or delete it.
 class WorkoutPage extends StatefulWidget {
-  const WorkoutPage({super.key, required this.date, this.change = false});
+  const WorkoutPage({super.key, required this.date, this.change});
 
   final DateTime date;
 
-  /// From the journal, to change it straight away.
-  final bool change;
+  /// From the journal, to change it straight away: the exercise to begin with.
+  final String? change;
 
   @override
   State<WorkoutPage> createState() => _WorkoutPageState();
@@ -192,6 +333,7 @@ class _WorkoutPageState extends State<WorkoutPage> {
   final _title = TextEditingController(), _notes = TextEditingController();
   String? _error;
   bool _saving = false;
+  late String? _first = widget.change;
 
   /// No lifting that day, as far as the server knows.
   bool _none = false;
@@ -199,7 +341,7 @@ class _WorkoutPageState extends State<WorkoutPage> {
   @override
   void initState() {
     super.initState();
-    _load().then((_) => mounted && widget.change && _workout != null ? _edit() : null);
+    _load().then((_) => mounted && widget.change != null && _workout != null ? _edit() : null);
   }
 
   @override
@@ -240,13 +382,11 @@ class _WorkoutPageState extends State<WorkoutPage> {
           _editing = null;
           _none = true;
         });
-        if (context.read<TrainingStore>().cardioOn(widget.date).isEmpty) _leave();
+        if (widget.change != null || context.read<TrainingStore>().cardioOn(widget.date).isEmpty) _leave();
         return;
       }
-      setState(() {
-_workout = saved;
-_editing = null;
-});
+      setState(() => _workout = saved);
+      _done();
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
     } finally {
@@ -281,6 +421,16 @@ _editing = null;
 
   void _undo(String name, VoidCallback back) => toast(context, t('$name removed', '$name : retiré'), action: SnackBarAction(label: t('Undo', 'Annuler'), onPressed: () => mounted ? back() : null));
 
+  /// Back to the workout, or to the journal when it was opened from there to be changed.
+  void _done() => widget.change != null ? _leave() : setState(() => _editing = null);
+
+  /// Brings the exercise to begin with on screen, once.
+  void _show(BuildContext item, String id) {
+    if (id != _first) return;
+    _first = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) => item.mounted ? Scrollable.ensureVisible(item, alignment: 0.3) : null);
+  }
+
   void _leave() => context.canPop() ? context.pop() : context.go('/journal');
 
   Future<void> _delete() async {
@@ -314,8 +464,7 @@ _editing = null;
       );
     }
     final known = {for (final e in store.exercises ?? const <Exercise>[]) e.id: e};
-    int kcal(WorkoutExercise e) => e.sets.fold(0.0, (a, s) => a + setKcal(known[e.exerciseId]?.met, s.reps, store.plan)).round();
-    final total = w.exercises.fold(0, (a, e) => a + kcal(e)) + cardio.fold(0, (a, e) => a + cardioKcal(e.machine, e.effort, store.bodyWeightKg));
+    final total = w.exercises.fold(0, (a, e) => a + store.kcalOf(e)) + cardio.fold(0, (a, e) => a + cardioKcal(e.machine, e.effort, store.bodyWeightKg));
 
     return Scaffold(
       // Always in reach, however long the workout.
@@ -332,7 +481,7 @@ _editing = null;
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                       child: Row(children: [
-                        Expanded(child: OutlinedButton(onPressed: () => setState(() => _editing = null), child: Text(t('Cancel', 'Annuler')))),
+                        Expanded(child: OutlinedButton(onPressed: _done, child: Text(t('Cancel', 'Annuler')))),
                         const SizedBox(width: 12),
                         Expanded(child: FilledButton(onPressed: _saving || editing.isEmpty ? null : () => _save(editing), child: Text(t('Save', 'Enregistrer')))),
                       ]),
@@ -371,7 +520,7 @@ _editing = null;
                             Text(e.name, style: Type.strong),
                             Text(describeSets(e.sets), style: Type.body.copyWith(color: c.ink2)),
                             if (e.sets.any((s) => s.isWarmup)) Text(t('plus ${e.sets.where((s) => s.isWarmup).length} warm-up', "plus ${e.sets.where((s) => s.isWarmup).length} d'échauffement"), style: Type.small.copyWith(color: c.ink3)),
-                            Text('${kcal(e)} kcal', style: Type.tiny.copyWith(color: c.ink3)),
+                            Text('${store.kcalOf(e)} kcal', style: Type.tiny.copyWith(color: c.ink3)),
                             if (e.note != null) Text(e.note!, style: Type.small.copyWith(color: c.ink3)),
                             if (e.hasAssumed) Remark.assumed(t('Sets or reps were not said, so they were filled in. Edit to correct or confirm.', 'Séries ou reps non précisées, complétées automatiquement. Modifiez pour corriger ou confirmer.'), context: context),
                           ])),
@@ -400,7 +549,10 @@ _editing = null;
                       left: SwipeAction.remove(context, () => _take(i)),
                       child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                         Row(children: [
-                          Expanded(child: Text(e.name, style: Type.strong)),
+                          Expanded(child: Builder(builder: (item) {
+                            _show(item, e.exerciseId);
+                            return Text(e.name, style: Type.strong);
+                          })),
                           IconButton(tooltip: t('Remove ${e.name}', 'Retirer ${e.name}'), onPressed: () => _take(i), icon: Icon(Icons.close, color: c.ink3)),
                           if (editing.length > 1) Grip(index: i, label: t('Move ${e.name}', 'Déplacer ${e.name}')),
                         ]),

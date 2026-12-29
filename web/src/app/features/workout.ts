@@ -1,10 +1,9 @@
-import { Component, OnInit, computed, inject, input, signal } from '@angular/core';
+import { Component, ElementRef, Injector, OnInit, afterNextRender, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { messageOf } from '../core/api';
 import { cardioKcal } from '../core/cardio';
 import { isoDate, parseDate, t } from '../core/i18n';
 import type { SetEntry, Workout, WorkoutExercise } from '../core/models';
-import { setKcal } from '../core/plan';
 import { Store } from '../core/store';
 import { CardioDay, swipes } from '../ui/cardio';
 import { Thumb } from '../ui/exercise';
@@ -21,11 +20,13 @@ import { SetsEditor } from './sets';
 @Component({ selector: 'p-workout', imports: [CardioDay, Empty, Grip, Icon, Loading, Page, Remark, RouterLink, SetsEditor, Sortable, SwipeRow, Thumb], templateUrl: './workout.html' })
 export class WorkoutPage extends View implements OnInit {
   readonly date = input.required<string>();
-  /** From the journal, to change it straight away. */
+  /** From the journal, to change it straight away: the exercise to begin with. */
   readonly change = input<string>();
-  private readonly store = inject(Store);
+  protected readonly store = inject(Store);
   private readonly overlays = inject(Overlays);
   private readonly nav = inject(Nav);
+  private readonly injector = inject(Injector);
+  private readonly host: HTMLElement = inject(ElementRef).nativeElement;
   protected readonly summary = summary;
   protected readonly swipes = swipes;
   protected readonly at = computed(() => parseDate(this.date()));
@@ -37,11 +38,21 @@ export class WorkoutPage extends View implements OnInit {
   /** No lifting that day, as far as the server knows. */
   protected readonly none = signal(false);
   protected readonly cardio = computed(() => this.store.cardio().filter((e) => isoDate(e.date) === this.date()));
-  protected readonly total = computed(() => this.workout()!.exercises.reduce((a, e) => a + this.kcal(e), 0) + this.cardio().reduce((a, c) => a + cardioKcal(c.machine, c.effort, this.store.bodyWeight()), 0));
+  protected readonly total = computed(() => this.workout()!.exercises.reduce((a, e) => a + this.store.kcalOf(e), 0) + this.cardio().reduce((a, c) => a + cardioKcal(c.machine, c.effort, this.store.bodyWeight()), 0));
   protected readonly saving = signal(false);
 
   ngOnInit() {
-    void this.load().then(() => this.change() && this.workout() && this.edit());
+    void this.load().then(() => {
+      if (!this.change() || !this.workout()) return;
+      this.edit();
+      const at = this.workout()!.exercises.findIndex((e) => e.exerciseId === this.change());
+      if (at > 0) afterNextRender(() => this.host.querySelectorAll('.sortable > *')[at]?.scrollIntoView({ block: 'center' }), { injector: this.injector });
+    });
+  }
+  /** Back to the workout, or to the journal when it was opened from there to be changed. */
+  protected done() {
+    if (this.change()) this.nav.back('/journal');
+    else this.editing.set(null);
   }
 
   protected async load() {
@@ -65,10 +76,6 @@ export class WorkoutPage extends View implements OnInit {
     return this.store.exercises()?.find((e) => e.id === id)?.stepKg ?? 2.5;
   }
 
-  protected kcal(e: WorkoutExercise) {
-    const met = this.store.exercises()?.find((x) => x.id === e.exerciseId)?.met;
-    return Math.round(e.sets.reduce((a, s) => a + setKcal(met, s.reps, this.store.plan()), 0));
-  }
   protected sort(by: { from: number; to: number }) {
     this.editing.update((all) => moved(all!, by));
   }
@@ -111,11 +118,11 @@ export class WorkoutPage extends View implements OnInit {
         this.editing.set(null);
         this.workout.set(null);
         this.none.set(true);
-        if (!this.cardio().length) this.nav.back('/journal');
+        if (this.change() || !this.cardio().length) this.nav.back('/journal');
         return;
       }
       this.workout.set(saved);
-      this.editing.set(null);
+      this.done();
     });
     this.saving.set(false);
   }

@@ -88,7 +88,7 @@ GoRouter buildRouter(Auth auth) {
           GoRoute(path: '/progress', pageBuilder: (_, s) => tab(s, const StatsPage())),
         ],
       ),
-      GoRoute(path: '/log', pageBuilder: (_, s) => page(s, LogPage(startWith: s.uri.queryParameters['exercise']))),
+      GoRoute(path: '/log', pageBuilder: (_, s) => page(s, LogPage(startWith: s.uri.queryParameters['exercise'], on: DateTime.tryParse(s.uri.queryParameters['on'] ?? '')))),
       GoRoute(path: '/plan/new', pageBuilder: (_, s) => page(s, OnboardingPage(welcome: s.uri.queryParameters.containsKey('welcome')))),
       GoRoute(
         path: '/plan/day/:weekday',
@@ -109,7 +109,7 @@ GoRouter buildRouter(Auth auth) {
       GoRoute(
         path: '/workout/:date',
         redirect: (_, s) => DateTime.tryParse(s.pathParameters['date']!) == null ? '/journal' : null,
-        pageBuilder: (_, s) => page(s, WithSidebar(location: '/journal', child: WorkoutPage(date: DateTime.parse(s.pathParameters['date']!), change: s.uri.queryParameters.containsKey('change')))),
+        pageBuilder: (_, s) => page(s, WithSidebar(location: '/journal', child: WorkoutPage(date: DateTime.parse(s.pathParameters['date']!), change: s.uri.queryParameters['change']))),
       ),
       GoRoute(path: '/profile', pageBuilder: (_, s) => page(s, const WithSidebar(location: '/profile', child: ProfilePage()))),
       GoRoute(path: '/profile/claude', pageBuilder: (_, s) => page(s, const WithSidebar(location: '/profile', child: ClaudePage()))),

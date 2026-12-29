@@ -42,10 +42,13 @@ class _Draft {
 }
 
 class LogPage extends StatefulWidget {
-  const LogPage({super.key, this.startWith});
+  const LogPage({super.key, this.startWith, this.on});
 
   /// Exercise id to begin with, from "Log it".
   final String? startWith;
+
+  /// The day to begin with, from the journal.
+  final DateTime? on;
 
   @override
   State<LogPage> createState() => _LogPageState();
@@ -56,7 +59,7 @@ class _LogPageState extends State<LogPage> {
   final _focus = FocusNode();
   final _speech = SpeechToText();
   final _drafts = <_Draft>[];
-  DateTime _date = today();
+  late DateTime _date = switch (widget.on) { final d? when !d.isAfter(today()) => d, _ => today() };
   bool _reading = false, _saving = false, _listening = false;
   String? _error;
   List<LoggedExercise>? _result;

@@ -4,7 +4,7 @@ import { Auth } from './auth';
 import { CardioEntry, PlanCardio, cardioJson, readCardio } from './cardio';
 import { isoDate, kept, mondayOf, parseDate, plusDays, t, today } from './i18n';
 import { Board, Equipment, Exercise, Json, Muscle, Stats, Workout, WorkoutExercise, readDetail, readExercise, readLogged, readStats, setJson } from './models';
-import { Plan, PlanDate, PlanDraft, PlanExercise, PlannedSet, weekdayKey } from './plan';
+import { Plan, PlanDate, PlanDraft, PlanExercise, PlannedSet, setKcal, weekdayKey } from './plan';
 import { Reminders } from './reminders';
 
 const cacheKey = 'palier.cache', outboxKey = 'palier.outbox';
@@ -333,6 +333,12 @@ export class Store {
   }
 
   // ── Everything else ──────────────────────────────────────────────────────
+
+  /** What the sets of an exercise burned, about. */
+  kcalOf(e: WorkoutExercise) {
+    const met = this.exercises()?.find((x) => x.id === e.exerciseId)?.met;
+    return Math.round(e.sets.reduce((a, s) => a + setKcal(met, s.reps, this.plan()), 0));
+  }
 
   async workouts(from: Date, to: Date): Promise<Workout[]> {
     return (await this.api.get(`/api/workouts?from=${isoDate(from)}&to=${isoDate(to)}`)).map((w: Json) => new Workout(w));
