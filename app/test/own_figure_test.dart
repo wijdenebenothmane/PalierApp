@@ -122,9 +122,9 @@ void main() {
   late Uint8List good;
   late MemoryFiles kept;
 
-  // Somebody's own figure: the fighter of the anime mode, as a whole body.
+  // Somebody's own figure: the grey figure, as a whole body with colours.
   setUpAll(() async {
-    files = {for (final f in ['figure.bin', 'colour.webp', 'skin.webp', 'muscles.webp']) f: await Actor.azren.file(f)};
+    files = {for (final f in ['figure.bin', 'colour.webp', 'skin.webp', 'muscles.webp']) f: await Actor.usual.file(f == 'colour.webp' ? 'muscles.webp' : f)};
     final half = files['figure.bin']!;
     files['figure.bin'] = whole(FigureMesh.parse(ByteData.sublistView(half)), half);
     good = container(files);
@@ -138,7 +138,7 @@ void main() {
   });
 
   test('a whole body is the same as a completed half', () async {
-    final a = FigureMesh.parse(ByteData.sublistView(await Actor.azren.file('figure.bin'))), b = FigureMesh.parse(ByteData.sublistView(files['figure.bin']!));
+    final a = FigureMesh.parse(ByteData.sublistView(await Actor.usual.file('figure.bin'))), b = FigureMesh.parse(ByteData.sublistView(files['figure.bin']!));
     expect(b.points, a.points);
     expect(b.triangles, a.triangles);
     for (var i = 0; i < a.vertices.length; i++) {
@@ -156,7 +156,7 @@ void main() {
     await Performer.instance.bring(good);
     final own = Performer.instance.own!;
     expect(told, 1);
-    expect(Performer.instance.cast, Cast.anime);
+    expect(Performer.instance.cast, Cast.own);
     expect(Performer.instance.actor, own);
     expect((own.name, own.author, own.licence, own.coloured), ('Test fighter', 'Somebody', 'CC-BY-4.0', true));
     expect(mark(kept.kept.values.single), mark(good));
@@ -168,11 +168,11 @@ void main() {
     expect(await again.file('skin.webp'), files['skin.webp']);
     await Performer.instance.set(Cast.anatomy);
     expect(Performer.instance.actor, Actor.usual);
-    await Performer.instance.set(Cast.anime);
+    await Performer.instance.set(Cast.own);
     expect(Performer.instance.actor, again);
 
     await Performer.instance.dismiss();
-    expect(Performer.instance.actor, Actor.azren);
+    expect(Performer.instance.actor, Actor.man);
     expect(kept.kept, isEmpty);
     await Performer.instance.load();
     expect(Performer.instance.own, isNull);
@@ -202,13 +202,13 @@ void main() {
     expect((mark(server.figure), server.figures, mark(kept.kept.values.single)), (mark(good), 1, mark(good)));
     expect(Performer.instance.own!.version, 'v1');
 
-    // Another device has it at once, unless anime mode was turned off there.
+    // Another device has it at once, unless somebody was chosen there.
     final second = await device();
     expect((Performer.instance.own!.name, Performer.instance.actor), ('Test fighter', Performer.instance.own));
     expect(mark(kept.kept.values.single), mark(good));
     await second.signOut();
     await Performer.instance.settled;
-    expect((Performer.instance.actor, kept.kept.length, mark(server.figure)), (Actor.azren, 0, mark(good)));
+    expect((Performer.instance.actor, kept.kept.length, mark(server.figure)), (Actor.man, 0, mark(good)));
     await second.signIn('sam@example.com', 'secret');
     await Performer.instance.settled;
     expect(Performer.instance.actor, isA<OwnFigure>());
@@ -284,11 +284,11 @@ void main() {
     expect(Performer.instance.actor, isA<OwnFigure>());
     expect((mark(kept.kept.values.single), server.figures), (mark(good), 1));
 
-    // Out of reach: Azren stands in, and the next start tries again.
+    // Out of reach: the man stands in, and the next start tries again.
     final gone = await cleared();
     server.reachable = false;
     await Performer.instance.recover(gone);
-    expect(Performer.instance.actor, Actor.azren);
+    expect(Performer.instance.actor, Actor.man);
     server.reachable = true;
     await auth.signIn('sam@example.com', 'secret');
     await Performer.instance.settled;
@@ -385,7 +385,7 @@ void main() {
     await settle();
     expect(find.text('Your figure shows the exercises now.'), findsOneWidget);
     expect(find.text('Test fighter, by Somebody, CC-BY-4.0. Adapted for this app. Nobody else sees it.'), findsOneWidget);
-    expect(Performer.instance.cast, Cast.anime);
+    expect(Performer.instance.cast, Cast.own);
     expect(mark(server.figure), mark(good));
 
     // No connection: it says so, and nothing is lost.
@@ -402,7 +402,7 @@ void main() {
     await settle();
     await tester.tap(find.text('Remove'));
     await settle();
-    expect(Performer.instance.actor, Actor.azren);
+    expect(Performer.instance.actor, Actor.man);
     expect((kept.kept.length, server.figure), (0, null));
     expect(find.textContaining('Test fighter'), findsNothing);
     expect(tester.takeException(), isNull);

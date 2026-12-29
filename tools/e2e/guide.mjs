@@ -44,7 +44,7 @@ if (!software) {
   });
 }
 // The small pictures asked for, by who is on them.
-const errors = new Set(), pictures = { man: new Set(), woman: new Set(), anatomy: new Set(), anime: new Set() };
+const errors = new Set(), pictures = { man: new Set(), woman: new Set(), anatomy: new Set() };
 const forget = () => Object.values(pictures).forEach((p) => p.clear());
 const counted = () => Object.entries(pictures).map(([who, p]) => `${p.size} ${who}`).join(', ');
 const asPhone = async (page) => {
@@ -55,7 +55,7 @@ const asPhone = async (page) => {
 };
 await asPhone(page);
 page.on('request', (r) => {
-  const [, who, name] = /moves\/(?:(man|woman|anime)\/)?([a-z-]+\.webp)$/.exec(r.url()) ?? [];
+  const [, who, name] = /moves\/(?:(man|woman)\/)?([a-z-]+\.webp)$/.exec(r.url()) ?? [];
   if (name) pictures[who ?? 'anatomy'].add(name);
 });
 
@@ -147,7 +147,7 @@ try {
     const seen = new Set();
     for (let i = 0; i < 6; i++) { seen.add(await picture(row)); await wait(230); }
     assert.ok(seen.size >= 3, `the picture shows ${seen.size} different moments`);
-    assert.ok(pictures.man.size >= 5 && pictures.man.size < 30 && pictures.anatomy.size + pictures.woman.size + pictures.anime.size === 0, `pictures loaded: ${counted()}`);
+    assert.ok(pictures.man.size >= 5 && pictures.man.size < 30 && pictures.anatomy.size + pictures.woman.size === 0, `pictures loaded: ${counted()}`);
     await shot('list');
   });
 
@@ -179,7 +179,7 @@ try {
   });
 
   if (!software) {
-    await step('the woman, the grey figure and the anime fighter take over, and the man comes back', async () => {
+    await step('the woman and the grey figure take over, and the man comes back', async () => {
       const becomes = async (who, is) => {
         let look;
         for (let i = 0; i < 150; i++) {
@@ -190,7 +190,7 @@ try {
       };
       const skin = (l) => l.warm > 0.004, none = (l) => l.warm < 0.001;
       await becomes('Man', skin);
-      for (const [who, is] of [['Anatomy', none], ['Woman', skin], ['Anatomy', none], ['Anime', (l) => l.warm > 0.03], ['Anatomy', none], ['Man', skin]]) {
+      for (const [who, is] of [['Anatomy', none], ['Woman', skin], ['Anatomy', none], ['Man', skin]]) {
         const start = Date.now();
         await tap(who);
         const { warm } = await becomes(who, is);
@@ -274,8 +274,8 @@ try {
 
   if (!software) {
     await step("a figure of one's own comes from a file, follows its owner to another device, and leaves both", async () => {
-      // What tools/mannequin/own_figure.py writes. This one is Azren, but in the colours of his map of muscles, mostly green.
-      const from = (name) => readFileSync(new URL(`../../app/assets/figure/anime/${name}`, import.meta.url));
+      // What tools/mannequin/own_figure.py writes. This one is the grey figure, in the colours of its map of muscles, mostly green.
+      const from = (name) => readFileSync(new URL(`../../app/assets/figure/${name}`, import.meta.url));
       const files = { 'figure.bin': from('figure.bin'), 'colour.webp': from('muscles.webp'), 'skin.webp': from('skin.webp'), 'muscles.webp': from('muscles.webp') };
       const text = Buffer.from(JSON.stringify({ name: 'Test fighter', credits: { author: 'Somebody', license: 'CC-BY-4.0' }, files: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, v.length])) }));
       const size = Buffer.alloc(4);
@@ -291,7 +291,7 @@ try {
         const [chooser] = await Promise.all([page.waitForFileChooser({ timeout: 15000 }), tap('Your own figure')]);
         await chooser.accept([path]);
       };
-      const own = (l) => l.green > 0.02 && l.warm < 0.01, azren = (l) => l.warm > 0.03 && l.green < 0.01;
+      const own = (l) => l.green > 0.02 && l.warm < 0.01, man = (l) => l.warm > 0.004 && l.green < 0.01;
       const inGuide = async (is, what) => {
         await open('/exercises');
         await sees('Yours');
@@ -307,7 +307,7 @@ try {
       };
       try {
         writeFileSync(good, Buffer.concat([Buffer.from('PLOF'), size, text, ...Object.values(files)]));
-        writeFileSync(bad, from('colour.webp'));
+        writeFileSync(bad, from('skin.webp'));
         await open('/profile');
         await choose(bad);
         await sees('This is not a .palier figure');
@@ -331,12 +331,12 @@ try {
           await sees('Remove your figure?');
           await tap('Remove');
           await sees('Test fighter', false);
-          await inGuide(azren, 'Azren is not back');
+          await inGuide(man, 'The man is not back');
         } finally {
           await elsewhere.close();
           page = first;
         }
-        await inGuide(azren, 'Removed on the other device, but still on stage here');
+        await inGuide(man, 'Removed on the other device, but still on stage here');
         await open('/profile');
         await tap('Man');
       } finally {

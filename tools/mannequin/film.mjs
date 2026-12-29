@@ -1,5 +1,5 @@
 // Photographs every picture of every movement, drawn by the app itself in Chrome. Called by make_pictures.py.
-// node film.mjs <folder of the built page> <out folder> <slug,slug,...> <file for the face> [man|woman|anime]
+// node film.mjs <folder of the built page> <out folder> <slug,slug,...> <file for the face> [man|woman]
 import { createReadStream, existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';

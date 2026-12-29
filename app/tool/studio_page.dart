@@ -3,7 +3,7 @@
 //   /#guide:squat                         one guide, playing
 //   /#squat:1,deadlift:0:90,dip:0.5::2    a sheet of stills: slug : how far : yaw : number of a mistake : closer : joint to look at, such as shoulder
 //   /#film:squat,dip                      tiles for make_pictures.py; frame(n) in the page shows picture n of each movement
-// With man:, woman: or anime: in front of any of these, that figure shows them instead of the grey one; with own:, the figure in own.palier beside the page.
+// With man: or woman: in front of any of these, that figure shows them instead of the grey one; with own:, the figure in own.palier beside the page.
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:math';
@@ -22,14 +22,14 @@ import 'package:palier/moves/studio.dart';
 import 'package:palier/moves/theatre.dart';
 import 'package:palier/ui/theme.dart';
 
-final _asked = RegExp(r'^(?:(man|woman|anime|own):)?(.*)$').firstMatch(Uri.decodeComponent(Uri.base.fragment))!;
+final _asked = RegExp(r'^(?:(man|woman|own):)?(.*)$').firstMatch(Uri.decodeComponent(Uri.base.fragment))!;
 final what = _asked[2]!;
 Actor get actor => Performer.instance.actor;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (_asked[1] == 'own') await Performer.instance.bring(await http.readBytes(Uri.base.resolve('own.palier')));
-  await Performer.instance.set(Cast.values.asNameMap()[_asked[1] == 'own' ? 'anime' : _asked[1]] ?? Cast.anatomy);
+  await Performer.instance.set(Cast.values.asNameMap()[_asked[1]] ?? Cast.anatomy);
   runApp(MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: buildTheme(Brightness.dark),

@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, input, output, signal } from '@ang
 import { RouterLink } from '@angular/router';
 import { daysBetween, t } from '../core/i18n';
 import type { Equipment, Progression } from '../core/models';
-import { CASTS, Performer, castFolder, castLabel } from '../core/performer';
+import { Cast, Performer, castFolder, castLabel } from '../core/performer';
 import { Store } from '../core/store';
 import { moves } from '../moves/moves';
 import { Glyph, LoadVisual, plateMath } from './load';
@@ -115,11 +115,11 @@ export class Thumb extends View {
 /** Who shows the exercises: one face for each. Without `labels`, only the faces, on the dark ground of the 3D view. */
 @Component({
   selector: 'p-cast',
-  imports: [Spinner],
+  imports: [Icon, Spinner],
   template: `
-    @for (c of casts; track c) {
+    @for (c of performer.casts(); track c) {
       <button type="button" [attr.aria-pressed]="performer.cast() === c" [attr.aria-label]="name(c)" [title]="name(c)" (click)="performer.set(c)">
-        <span class="face"><img [src]="'assets/figure/' + folder[c] + 'face.webp'" alt="" />@if (busy() && performer.cast() === c) {<p-spinner [stroke]="3" />}</span>
+        <span class="face">@if (c === 'own') {<p-icon name="person" [size]="24" />} @else {<img [src]="'assets/figure/' + folder[c] + 'face.webp'" alt="" />}@if (busy() && performer.cast() === c) {<p-spinner [stroke]="3" />}</span>
         @if (labels()) {<span class="small-strong clip" [class.ink2]="performer.cast() !== c">{{ name(c) }}</span>}
       </button>
     }
@@ -131,9 +131,8 @@ export class CastPicker {
   /** The one just chosen is still on the way. */
   readonly busy = input(false);
   protected readonly performer = inject(Performer);
-  protected readonly casts = CASTS;
   protected readonly folder = castFolder;
-  protected name(c: (typeof CASTS)[number]) {
+  protected name(c: Cast) {
     return t(...castLabel[c]);
   }
 }

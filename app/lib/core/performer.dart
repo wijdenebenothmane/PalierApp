@@ -14,8 +14,8 @@ enum Cast {
   /// The grey figure, on which the muscles show best.
   anatomy('', ('Anatomy', 'Anatomie')),
 
-  /// Azren, a fighter of our own, or a figure the user brought.
-  anime('anime/', ('Anime', 'Anime'));
+  /// A figure the user brought. It has no small pictures: the grey figure is on them.
+  own('', ('Mine', 'Le mien'));
 
   const Cast(this.folder, this.label);
 
@@ -24,22 +24,27 @@ enum Cast {
   final (String, String) label;
 }
 
-/// Who shows the movements: a man, a woman, the grey figure or, in anime mode, Azren or a figure the user brought.
+/// Who shows the movements: a man, a woman, the grey figure or a figure the user brought.
 /// The choice is kept on this device. The user's figure is kept in their account: it comes along to every device where they
 /// sign in, and nobody else gets it.
 class Performer extends ChangeNotifier {
   Performer._();
   static final instance = Performer._();
-  static const _key = 'performer', _before = 'anime', _ownKey = 'ownFigure';
+  static const _key = 'performer', _ownKey = 'ownFigure';
 
   Cast _cast = Cast.man;
-  Cast get cast => _cast;
+
+  /// Whoever chose a figure of their own sees the man for as long as it is not there.
+  Cast get cast => _cast == Cast.own && _own == null ? Cast.man : _cast;
+
+  /// Everybody there is to choose from.
+  List<Cast> get casts => [for (final cast in Cast.values) if (cast != Cast.own || _own != null) cast];
 
   OwnFigure? _own;
   OwnFigure? get own => _own;
 
   /// Who is on stage now.
-  Actor get actor => switch (_cast) { Cast.man => Actor.man, Cast.woman => Actor.woman, Cast.anatomy => Actor.usual, Cast.anime => _own ?? Actor.azren };
+  Actor get actor => switch (cast) { Cast.man => Actor.man, Cast.woman => Actor.woman, Cast.anatomy => Actor.usual, Cast.own => _own! };
 
   Auth? _auth;
 
@@ -51,8 +56,9 @@ class Performer extends ChangeNotifier {
 
   Future<void> load() async {
     final kept = await SharedPreferences.getInstance();
-    // There used to be anime mode and nothing else to choose.
-    _cast = Cast.values.asNameMap()[kept.getString(_key)] ?? (kept.getBool(_before) == true ? Cast.anime : Cast.man);
+    final chosen = kept.getString(_key);
+    // There used to be an anime fighter, whose place a figure of one's own took, and before that nobody else to choose.
+    _cast = chosen == 'anime' || chosen == null && kept.getBool('anime') == true ? Cast.own : Cast.values.asNameMap()[chosen] ?? Cast.man;
     _own = OwnFigure.known(kept.getString(_ownKey));
     _last = Future.value();
   }
@@ -82,18 +88,18 @@ class Performer extends ChangeNotifier {
   Future<void> bring(Uint8List file) => _inTurn(() async {
         final figure = await OwnFigure.check(file);
         await _take(figure, file, await _auth?.keepFigure(file));
-        if (_cast != Cast.anime) return set(Cast.anime);
+        if (_cast != Cast.own) return set(Cast.own);
         notifyListeners();
       });
 
-  /// Removes the user's figure from the account, and so from all their devices; Azren is back. Throws an ApiException if the
+  /// Removes the user's figure from the account, and so from all their devices; the man is back. Throws an ApiException if the
   /// server cannot be reached, and then changes nothing.
   Future<void> dismiss() => _inTurn(() async {
         await _auth?.dropFigure();
         await _forget();
       });
 
-  /// The browser cleared the file of [gone] away. The account still has it; if that is out of reach, Azren stands in for now.
+  /// The browser cleared the file of [gone] away. The account still has it; if that is out of reach, the man stands in for now.
   Future<void> recover(OwnFigure gone) => _inTurn(() async {
         if (_own != gone) return;
         await _forget();
@@ -112,9 +118,9 @@ class Performer extends ChangeNotifier {
       final file = await auth.figure();
       await _take(await OwnFigure.check(file), file, version);
       // Where nobody has chosen yet, it goes on stage at once.
-      final kept = await SharedPreferences.getInstance(), chosen = kept.containsKey(_key) || kept.containsKey(_before);
-      if (_cast != Cast.anime && !chosen) {
-        await set(Cast.anime);
+      final kept = await SharedPreferences.getInstance(), chosen = kept.containsKey(_key) || kept.containsKey('anime');
+      if (_cast != Cast.own && !chosen) {
+        await set(Cast.own);
       } else {
         notifyListeners();
       }

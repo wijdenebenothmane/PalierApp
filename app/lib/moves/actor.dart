@@ -15,7 +15,6 @@ abstract class Actor {
 
   /// The usual figure: a grey one that shows the muscles best.
   static const Actor usual = _Ours('assets/figure', room: 1);
-  static const Actor azren = _Ours('assets/figure/anime', coloured: true, room: 1.07);
 
   /// Whether the figure brings its own colours. The app paints the others.
   final bool coloured;

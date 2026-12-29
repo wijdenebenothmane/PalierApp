@@ -31,7 +31,6 @@ export const man: Actor = new Ours('man/', true, true, 1.04, { shoulders: should
 export const woman: Actor = new Ours('woman/', true, true, 1.04, { shoulders: 0.155, front: 0.04 });
 /** A grey one that shows the muscles best. */
 export const anatomy: Actor = new Ours('', false, false, 1);
-export const azren: Actor = new Ours('anime/', true, false, 1.07);
 
 /** The browser has cleared the file away. */
 export class OwnFigureGone extends Error {}

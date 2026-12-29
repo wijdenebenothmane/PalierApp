@@ -19,7 +19,7 @@ class CastPicker extends StatelessWidget {
         builder: (context, _) => Row(
           mainAxisSize: labels ? MainAxisSize.max : MainAxisSize.min,
           children: [
-            for (final cast in Cast.values)
+            for (final cast in Performer.instance.casts)
               if (labels) Expanded(child: _face(context, cast)) else _face(context, cast),
           ],
         ),
@@ -46,7 +46,10 @@ class CastPicker extends StatelessWidget {
                 border: Border.all(width: 2.5, color: on ? (labels ? c.blue : const Color(0xFF8AB0FF)) : const Color(0x00000000)),
               ),
               child: Stack(fit: StackFit.expand, children: [
-                ClipOval(child: Image.asset('assets/figure/${cast.folder}face.webp', fit: BoxFit.cover, filterQuality: FilterQuality.medium, errorBuilder: (_, _, _) => const Icon(Icons.person, color: Colors.white))),
+                if (cast == Cast.own)
+                  const Icon(Icons.person, color: Colors.white)
+                else
+                  ClipOval(child: Image.asset('assets/figure/${cast.folder}face.webp', fit: BoxFit.cover, filterQuality: FilterQuality.medium, errorBuilder: (_, _, _) => const Icon(Icons.person, color: Colors.white))),
                 if (on && busy) const CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
               ]),
             ),

@@ -61,7 +61,7 @@ export class ProfilePage extends View {
   /** Whom the model is by, as its licence asks. */
   protected readonly credit = computed(() => {
     const own = this.performer.own();
-    if (!own) return t('Takes the place of the anime fighter in the 3D guide on all your devices. Choose a .palier file: nobody else will see it.', "Prend la place du combattant d'anime dans le guide 3D sur tous vos appareils. Choisissez un fichier .palier : personne d'autre ne le verra.");
+    if (!own) return t('Shows the exercises in the 3D guide on all your devices. Choose a .palier file: nobody else will see it.', "Montre les exercices dans le guide 3D sur tous vos appareils. Choisissez un fichier .palier : personne d'autre ne le verra.");
     const by = [own.name, own.author && t(`by ${own.author}`, `par ${own.author}`), own.licence].filter(Boolean).join(', ');
     return `${by}. ${t('Adapted for this app. Nobody else sees it.', "Adapté pour cette app. Personne d'autre ne le voit.")}`;
   });
@@ -108,7 +108,7 @@ export class ProfilePage extends View {
     });
   }
 
-  /** A figure made from a 3D model of the user's own takes Azren's place. */
+  /** Takes in a figure made from a 3D model of the user's own. */
   protected async bring(chooser: HTMLInputElement) {
     const file = chooser.files?.[0];
     chooser.value = '';
@@ -132,7 +132,7 @@ export class ProfilePage extends View {
   protected async dismiss() {
     const sure = await this.overlays.confirm(
       t('Remove your figure?', 'Retirer votre personnage ?'),
-      t('Its file is deleted from your account and your devices, and Azren takes over again.', 'Son fichier est supprimé de votre compte et de vos appareils, et Azren reprend sa place.'),
+      t('Its file is deleted from your account and your devices, and the man takes over again.', "Son fichier est supprimé de votre compte et de vos appareils, et l'homme reprend sa place."),
       t('Remove', 'Retirer'),
     );
     if (!sure) return;

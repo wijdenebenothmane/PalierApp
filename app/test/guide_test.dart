@@ -57,7 +57,7 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: SizedBox.square(dimension: 60, child: MovePicture(slug: 'squat'))));
     String shown() => ((tester.widget<Image>(find.byType(Image)).image) as AssetImage).assetName;
     expect(shown(), 'assets/moves/man/squat.webp');
-    for (final (cast, picture) in [(Cast.woman, 'woman/squat'), (Cast.anatomy, 'squat'), (Cast.anime, 'anime/squat')]) {
+    for (final (cast, picture) in [(Cast.woman, 'woman/squat'), (Cast.anatomy, 'squat')]) {
       await Performer.instance.set(cast);
       await tester.pump();
       expect(shown(), 'assets/moves/$picture.webp');
@@ -66,12 +66,12 @@ void main() {
     }
   });
 
-  test('whoever had anime mode on keeps it, everybody else starts with the man', () async {
+  test('the anime fighter is gone: whoever had chosen him sees the man', () async {
     addTearDown(() {
       SharedPreferences.setMockInitialValues({});
       return Performer.instance.load();
     });
-    for (final (kept, cast) in [(<String, Object>{}, Cast.man), ({'anime': true}, Cast.anime), ({'anime': false}, Cast.man), ({'anime': true, 'performer': 'woman'}, Cast.woman)]) {
+    for (final (kept, cast) in [(<String, Object>{}, Cast.man), ({'anime': true}, Cast.man), ({'performer': 'anime'}, Cast.man), ({'anime': false}, Cast.man), ({'anime': true, 'performer': 'woman'}, Cast.woman)]) {
       SharedPreferences.setMockInitialValues(kept);
       await Performer.instance.load();
       expect(Performer.instance.cast, cast, reason: '$kept');
@@ -84,7 +84,7 @@ void main() {
     for (final (lang, name) in [('en', 'Woman'), ('fr', 'Femme')]) {
       await I18n.instance.set(lang);
       await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: Scaffold(body: CastPicker(key: ValueKey(lang)))));
-      expect(find.byType(Image), findsNWidgets(Cast.values.length));
+      expect(find.byType(Image), findsNWidgets(3));
       await tester.tap(find.text(name));
       await tester.pump();
       expect(Performer.instance.cast, Cast.woman);

@@ -66,11 +66,9 @@ flutter:
     - assets/moves/
     - assets/moves/man/
     - assets/moves/woman/
-    - assets/moves/anime/
     - assets/figure/
     - assets/figure/man/
     - assets/figure/woman/
-    - assets/figure/anime/
     # Shaders with only the light this app uses, made by the build (dart run flutter_scene:shaders lists them).
     - flutter_scene_generated/
     - path: flutter_scene_generated/metal_ios/

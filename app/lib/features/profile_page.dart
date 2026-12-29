@@ -100,7 +100,7 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
-  /// A figure made from a 3D model of the user's own takes Azren's place.
+  /// Takes in a figure made from a 3D model of the user's own.
   Future<void> _bring() async {
     try {
       // Phones do not know this kind of file, so any may be chosen: its content shows what it is.
@@ -126,7 +126,7 @@ class _ProfilePageState extends State<ProfilePage> {
     final sure = await confirm(
       context,
       title: t('Remove your figure?', 'Retirer votre personnage ?'),
-      text: t('Its file is deleted from your account and your devices, and Azren takes over again.', 'Son fichier est supprimé de votre compte et de vos appareils, et Azren reprend sa place.'),
+      text: t('Its file is deleted from your account and your devices, and the man takes over again.', "Son fichier est supprimé de votre compte et de vos appareils, et l'homme reprend sa place."),
       action: t('Remove', 'Retirer'),
     );
     if (!sure || !mounted) return;
@@ -191,7 +191,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 t('Your own figure', 'Votre propre personnage'),
                 switch (Performer.instance.own) {
                   final own? => _credit(own),
-                  _ => t('Takes the place of the anime fighter in the 3D guide on all your devices. Choose a .palier file: nobody else will see it.', "Prend la place du combattant d'anime dans le guide 3D sur tous vos appareils. Choisissez un fichier .palier : personne d'autre ne le verra."),
+                  _ => t('Shows the exercises in the 3D guide on all your devices. Choose a .palier file: nobody else will see it.', "Montre les exercices dans le guide 3D sur tous vos appareils. Choisissez un fichier .palier : personne d'autre ne le verra."),
                 },
                 _fetching
                     ? const SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2))

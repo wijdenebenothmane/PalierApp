@@ -1,21 +1,21 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
-import { Actor, OwnFigure, anatomy, azren, man, woman } from '../moves/actor';
+import { Actor, OwnFigure, anatomy, man, woman } from '../moves/actor';
 import type { Say } from '../moves/move';
 import { Auth } from './auth';
 import { kept } from './i18n';
 
 /** Who can show the movements. */
-export const CASTS = ['man', 'woman', 'anatomy', 'anime'] as const;
+export const CASTS = ['man', 'woman', 'anatomy', 'own'] as const;
 export type Cast = (typeof CASTS)[number];
 
-/** Where the small pictures are, in assets/moves, and the face, in assets/figure. */
-export const castFolder: Record<Cast, string> = { man: 'man/', woman: 'woman/', anatomy: '', anime: 'anime/' };
-export const castLabel: Record<Cast, Say> = { man: ['Man', 'Homme'], woman: ['Woman', 'Femme'], anatomy: ['Anatomy', 'Anatomie'], anime: ['Anime', 'Anime'] };
+/** Where the small pictures are, in assets/moves, and the face, in assets/figure. A figure the user brought has none: the grey figure is on them. */
+export const castFolder: Record<Cast, string> = { man: 'man/', woman: 'woman/', anatomy: '', own: '' };
+export const castLabel: Record<Cast, Say> = { man: ['Man', 'Homme'], woman: ['Woman', 'Femme'], anatomy: ['Anatomy', 'Anatomie'], own: ['Mine', 'Le mien'] };
 
 const key = 'palier.performer', ownKey = 'palier.ownFigure';
 
 /**
- * Who shows the movements: a man, a woman, the grey figure or, in anime mode, Azren or a figure the user brought.
+ * Who shows the movements: a man, a woman, the grey figure or a figure the user brought.
  * The choice is kept on this device. The user's figure is kept in their account: it comes along to every device where they
  * sign in, and nobody else gets it.
  */
@@ -23,11 +23,17 @@ const key = 'palier.performer', ownKey = 'palier.ownFigure';
 export class Performer {
   private readonly auth = inject(Auth);
 
-  readonly cast = signal<Cast>(CASTS.find((c) => c === kept.read(key)) ?? 'man');
+  // There used to be an anime fighter, whose place a figure of one's own took.
+  private readonly chosen = signal<Cast>(kept.read(key) === 'anime' ? 'own' : (CASTS.find((c) => c === kept.read(key)) ?? 'man'));
   readonly own = signal(OwnFigure.known(kept.read(ownKey)));
 
+  /** Whoever chose a figure of their own sees the man for as long as it is not there. */
+  readonly cast = computed<Cast>(() => (this.chosen() === 'own' && !this.own() ? 'man' : this.chosen()));
+  /** Everybody there is to choose from. */
+  readonly casts = computed(() => CASTS.filter((c) => c !== 'own' || this.own()));
+
   /** Who is on stage now. */
-  readonly actor = computed<Actor>(() => ({ man, woman, anatomy, anime: this.own() ?? azren })[this.cast()]);
+  readonly actor = computed<Actor>(() => ({ man, woman, anatomy, own: this.own()! })[this.cast()]);
 
   /** Bringing, fetching and removing a figure touch the same file, so they wait for each other. */
   private last: Promise<unknown> = Promise.resolve();
@@ -42,13 +48,13 @@ export class Performer {
   }
 
   set(cast: Cast) {
-    this.cast.set(cast);
+    this.chosen.set(cast);
     kept.write(key, cast);
   }
 
   /** Whoever was chosen cannot come, perhaps for want of a connection: the grey figure stands in until the next start. */
   standIn() {
-    this.cast.set('anatomy');
+    this.chosen.set('anatomy');
   }
 
   /**
@@ -59,11 +65,11 @@ export class Performer {
     return this.inTurn(async () => {
       const figure = await OwnFigure.check(file);
       await this.take(figure, file, await this.auth.keepFigure(file));
-      this.set('anime');
+      this.set('own');
     });
   }
 
-  /** Removes the user's figure from the account, and so from all their devices; Azren is back. */
+  /** Removes the user's figure from the account, and so from all their devices; the man is back. */
   dismiss() {
     return this.inTurn(async () => {
       await this.auth.dropFigure();
@@ -71,7 +77,7 @@ export class Performer {
     });
   }
 
-  /** The browser cleared the file of `gone` away. The account still has it; if that is out of reach, Azren stands in for now. */
+  /** The browser cleared the file of `gone` away. The account still has it; if that is out of reach, the man stands in for now. */
   recover(gone: OwnFigure) {
     return this.inTurn(async () => {
       if (this.own() !== gone) return;
@@ -90,7 +96,7 @@ export class Performer {
       const file = await this.auth.figure();
       await this.take(await OwnFigure.check(file), file, version);
       // Where nobody has chosen yet, it goes on stage at once.
-      if (!kept.read(key)) this.set('anime');
+      if (!kept.read(key)) this.set('own');
     } catch (e) {
       console.warn('The figure did not come along', e); // the next start tries again
     }

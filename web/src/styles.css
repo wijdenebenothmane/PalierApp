@@ -259,6 +259,7 @@ p-cast.labels button { flex: 1; min-width: 0; }
 p-cast .face { position: relative; width: 38px; height: 38px; padding: 2px; border-radius: 50%; border: 2.5px solid transparent; background: var(--rubber); transition: border-color 0.18s; }
 p-cast.labels .face { width: 64px; height: 64px; }
 p-cast .face img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+p-cast .face > p-icon { position: absolute; inset: 0; margin: auto; color: #fff; }
 p-cast [aria-pressed='true'] .face { border-color: var(--lit-blue); }
 p-cast.labels [aria-pressed='true'] .face { border-color: var(--blue); }
 p-cast .face p-spinner { position: absolute; inset: 0; width: auto; height: auto; color: #fff; }

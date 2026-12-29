@@ -2,7 +2,7 @@
 
     python tools/mannequin/make_pictures.py            all exercises, by everybody
     python tools/mannequin/make_pictures.py squat dip  only these
-    python tools/mannequin/make_pictures.py man woman  those these two show, in app/assets/moves/man and .../woman; also anime, and
+    python tools/mannequin/make_pictures.py man woman  those these two show, in app/assets/moves/man and .../woman; also
                                                        anatomy for the grey figure, whose pictures are in app/assets/moves itself
 
 It also makes the small round faces to choose from, app/assets/figure/<who>/face.webp.
@@ -21,7 +21,7 @@ from PIL import Image
 
 SIZE, ACROSS, DOWN, COUNT = 200, 4, 3, 36
 ROOT = pathlib.Path(__file__).absolute().parents[2]  # not resolve(): Flutter needs a path without spaces, if need be a drive made by subst
-LOOKS = {"man": "man", "woman": "woman", "anatomy": "", "anime": "anime"}
+LOOKS = {"man": "man", "woman": "woman", "anatomy": ""}
 APP = ROOT / "app"
 MOVES = {}
 for file in (APP / "lib" / "moves").glob("*.dart"):
