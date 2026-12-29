@@ -1,8 +1,8 @@
 import { Mistake, Move, Shot, Take } from './move';
 import { Arm, Leg, Pose } from './pose';
 import { Gear, Paints } from './props';
-import { ahead, archedBack, flaring, foot, halfPull, lying, onToes, over, press, seated, shrugging, standing, through } from './rig';
-import { smith } from './stations';
+import { ahead, archedBack, flaring, foot, halfPull, lying, onToes, over, press, seated, shrugging, standing } from './rig';
+import { benchUnder, onBench, smith } from './stations';
 import { V3, asin, cos, lerp, mix, pi, rad, sin, tap } from './space';
 
 export const benchPress = (
@@ -14,45 +14,25 @@ export const benchPress = (
     elbow = new V3(0.25, -1, 0.15),
     dumbbells = false,
     rails = false,
-  }: { incline?: number; width?: number; touch?: number; elbow?: V3; dumbbells?: boolean; rails?: boolean } = {},
+    thumb = over,
+  }: { incline?: number; width?: number; touch?: number; elbow?: V3; dumbbells?: boolean; rails?: boolean; thumb?: V3 } = {},
 ) => {
-  const p = lying(k, { y: incline > 0 ? 0.5 : incline < 0 ? 0.62 : 0.55, incline, reach: k.by('shrug', 0.03), feet: 0.25, footZ: incline > 0 ? 0.4 : 0.36 });
+  const p = onBench(k, incline);
   const flare = k.by('flare', 1),
     bent = k.by('wrists', 1);
-  if (incline < 0) p.legs = through(p.hipJoint(1), new V3(0.13, 0.71, 0.43), new V3(0.13, 0.35, 0.64), { follow: 95 });
   const low = p.pelvis.of(new V3(width + (dumbbells ? 0.015 : 0), touch + 0.115 * flare, dumbbells ? 0.135 : 0.15));
   // The weight travels in a shallow curve, down towards the feet; on rails, straight down.
   const top = press(p, dumbbells ? 0.19 : width, rails ? low.z : p.shoulder(1).z + 0.02);
   const grip = k.move(top, low).add(new V3(0, 0, rails ? 0 : 0.03 * sin(pi * k.t)));
-  p.arms = new Arm(grip, { elbow: mix(elbow, new V3(0.7, -1, -0.75), flare), thumb: over, hand: bent > 0 ? new V3(0, 0.45, -1) : null });
+  p.arms = new Arm(grip, { elbow: mix(elbow, new V3(0.7, -1, -0.75), flare), thumb, hand: bent > 0 ? new V3(0, 0.45, -1) : null });
   const g = new Gear();
-  if (incline > 0) {
-    g.pad(new V3(0, 0.395, -0.1), new V3(0, 0.395, 0.24), V3.up)
-      .backrest(p, { to: 0.66, width: 0.28 })
-      .rod(p.pelvis.of(new V3(0, 0.5, -0.18)), new V3(0, 0.03, p.pelvis.of(new V3(0, 0.5, -0.18)).z), 0.026, Paints.frame)
-      .rod(new V3(0, 0.05, -0.8), new V3(0, 0.05, 0.22), 0.026, Paints.frame)
-      .rod(new V3(0, 0.05, 0.16), new V3(0, 0.33, 0.16), 0.026, Paints.frame)
-      .box(new V3(0, 0.025, 0.18), 0.5, 0.05, 0.07, Paints.frame);
-  } else if (incline < 0) {
-    const head = p.pelvis.of(new V3(0, 0.5, -0.18)),
-      seat = p.pelvis.of(new V3(0, 0, -0.18));
-    g.backrest(p, { from: -0.12, to: 0.68, width: 0.28 })
-      .rod(head, new V3(0, 0.03, head.z), 0.026, Paints.frame)
-      .rod(seat, new V3(0, 0.03, seat.z), 0.026, Paints.frame)
-      .rod(new V3(0, 0.04, head.z - 0.1), new V3(0, 0.04, 0.5), 0.026, Paints.frame)
-      .rod(new V3(0, 0.04, 0.46), new V3(0, 0.56, 0.4), 0.026, Paints.frame)
-      .rod(new V3(0, 0.42, 0.42), new V3(0, 0.44, 0.7), 0.02, Paints.frame)
-      .roller(new V3(0, 0.57, 0.4), { half: 0.24 })
-      .roller(new V3(0, 0.45, 0.7), { half: 0.24 });
-  } else {
-    g.bench(0.445, -0.86, 0.2);
-  }
+  benchUnder(g, p, incline);
   dumbbells ? g.dumbbells(p) : g.bar(p, k);
   if (rails) smith(g, p.grip(1), { post: p.grip(1).z - 0.5 });
   return new Shot(p, g);
 };
 
-const _machinePress = (k: Take, { y = 0.88, way = new V3(0, 0.02, 1), travel = 0.4 }: { y?: number; way?: V3; travel?: number } = {}) => {
+export const machinePress = (k: Take, { y = 0.88, way = new V3(0, 0.02, 1), travel = 0.4 }: { y?: number; way?: V3; travel?: number } = {}) => {
   const p = seated(k, { y: 0.53, lean: -10, reach: k.at(-0.02, 0.02), feet: 0.22, footZ: 0.4 });
   const from = new V3(0.36, y + k.by('flare', 0.09), 0.14);
   p.arms = new Arm(from.add(way.unit.mul(k.at(0, travel))).sub(new V3(k.at(0, 0.09), 0, 0)), { elbow: mix(new V3(0.55, -0.55, -1), new V3(1, 0.55, -0.6), k.by('flare', 1)), thumb: over });
@@ -176,7 +156,7 @@ export const chestMoves = [
     yaw: 52,
     works: ['chest'],
     helps: ['triceps', 'frontDelt'],
-    act: _machinePress,
+    act: machinePress,
     setup: ['Seat height so the handles are level with mid-chest. Back flat on the pad.', 'Siège réglé pour avoir les poignées à mi-poitrine. Dos plaqué au dossier.'],
     go: ['Push the handles forward until the arms are almost straight.', "Poussez les poignées vers l'avant jusqu'à presque tendre les bras."],
     back: ['Come back slowly until you feel the chest stretch.', "Revenez lentement jusqu'à sentir les pectoraux s'étirer."],
@@ -187,7 +167,7 @@ export const chestMoves = [
     yaw: 52,
     works: ['chest', 'frontDelt'],
     helps: ['triceps'],
-    act: (k) => _machinePress(k, { y: 0.94, way: new V3(0, 0.62, 1), travel: 0.43 }),
+    act: (k) => machinePress(k, { y: 0.94, way: new V3(0, 0.62, 1), travel: 0.43 }),
     setup: ['Handles level with the upper chest, shoulder blades pinched on the pad.', 'Poignées à hauteur du haut de la poitrine, omoplates serrées contre le dossier.'],
     go: ['Push up and forward, along the path of the machine.', "Poussez vers le haut et l'avant, en suivant la machine."],
     back: ['Return under control, without letting the plates touch.', 'Revenez en contrôlant, sans laisser les plaques se toucher.'],

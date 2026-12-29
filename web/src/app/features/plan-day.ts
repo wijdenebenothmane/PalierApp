@@ -88,7 +88,7 @@ export class PlanDayPage extends View {
     const known = plan.days.flatMap((d) => d.exercises).find((x) => x.exerciseId === e.id);
     if (known) return known;
     const last = store.progressionOf(e.id)?.currentWeightKg ?? 0;
-    return editPlanExercise(overlays, new PlanExercise(e.id, e.name, e.muscle, e.equipment, Array(plan.sets).fill(last), plan.reps, e.slug === 'assisted-pull-up' ? -e.stepKg : e.stepKg));
+    return editPlanExercise(overlays, new PlanExercise(e.id, e.name, e.muscle, e.equipment, Array(plan.sets).fill(last), plan.reps, e.slug?.startsWith('assisted-') ? -e.stepKg : e.stepKg));
   }
 
   protected async save() {

@@ -383,7 +383,7 @@ class _PlanDayPageState extends State<PlanDayPage> {
     final last = store.progressionOf(e.id)?.currentWeightKg ?? 0;
     return editPlanExercise(
       context,
-      PlanExercise(exerciseId: e.id, name: e.name, muscle: e.muscle, equipment: e.equipment, reps: plan.reps, step: e.slug == 'assisted-pull-up' ? -e.stepKg : e.stepKg, weights: [for (var i = 0; i < plan.sets; i++) last]),
+      PlanExercise(exerciseId: e.id, name: e.name, muscle: e.muscle, equipment: e.equipment, reps: plan.reps, step: e.slug?.startsWith('assisted-') == true ? -e.stepKg : e.stepKg, weights: [for (var i = 0; i < plan.sets; i++) last]),
     );
   }
 

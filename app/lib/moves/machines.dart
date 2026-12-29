@@ -9,29 +9,35 @@ import 'rig.dart';
 import 'space.dart';
 import 'stage.dart';
 
+/// Pulling two levers down from above, or only the left one.
+Shot highRow(Take k, {bool one = false}) {
+  final p = seated(k, y: 0.53, lean: k.at(6, -2) - k.by(Flaw.swing, 24 * k.t), reach: k.at(0.035, -0.02), shrug: k.at(0.02, -0.01), feet: 0.22, footZ: 0.38, neck: -6);
+  p.arms = Arm(k.move(V3(0.26, 1.4, 0.52), V3(0.31, 0.96, 0.2 - k.by(Flaw.swing, 0.12))), elbow: V3(0.35, -1, k.at(-0.2, -0.8)), thumb: V3(-1, 0.35, 0));
+  if (one) p.rightArm = Arm(V3(-0.16, 0.68, 0.2), elbow: V3(-0.7, -0.5, -1), thumb: V3(1, 0, 0.3));
+
+  final right = one ? V3(-0.26, 1.4, 0.52) : p.grip(-1);
+  final g = Gear()
+    ..stool(p.hip)
+    ..roller(V3(0, 0.685, 0.27), half: 0.22)
+    ..rod(V3(0, 0.685, 0.27), V3(0, 0.685, 0.78), 0.02, Paints.frame)
+    ..box(V3(0, 0.98, 0.82), 0.09, 1.96, 0.09, Paints.frame)
+    ..rod(V3(-0.36, 1.9, 0.8), V3(0.36, 1.9, 0.8), 0.024, Paints.frame)
+    ..grab(p, 1)
+    ..rod(right - V3(0.065, 0, 0), right + V3(0.065, 0, 0), 0.015, Paints.dark)
+    ..stack(V3(0, 0, 1), k.t * 0.36);
+  for (final s in [1, -1]) {
+    g.rod(s > 0 ? p.grip(1) : right, V3(s * 0.36, 1.9, 0.8), 0.018, Paints.dark);
+  }
+  return Shot(p, g);
+}
+
 final machineMoves = <Move>[
   Move(
     'machine-high-row',
     yaw: 132,
     works: const [Region.lats, Region.midBack],
     helps: const [Region.biceps, Region.rearDelt],
-    act: (k) {
-      final p = seated(k, y: 0.53, lean: k.at(6, -2) - k.by(Flaw.swing, 24 * k.t), reach: k.at(0.035, -0.02), shrug: k.at(0.02, -0.01), feet: 0.22, footZ: 0.38, neck: -6);
-      p.arms = Arm(k.move(V3(0.26, 1.4, 0.52), V3(0.31, 0.96, 0.2 - k.by(Flaw.swing, 0.12))), elbow: V3(0.35, -1, k.at(-0.2, -0.8)), thumb: V3(-1, 0.35, 0));
-      final g = Gear()
-        ..stool(p.hip)
-        ..roller(V3(0, 0.685, 0.27), half: 0.22)
-        ..rod(V3(0, 0.685, 0.27), V3(0, 0.685, 0.78), 0.02, Paints.frame)
-        ..box(V3(0, 0.98, 0.82), 0.09, 1.96, 0.09, Paints.frame)
-        ..rod(V3(-0.36, 1.9, 0.8), V3(0.36, 1.9, 0.8), 0.024, Paints.frame)
-        ..grab(p, 1)
-        ..grab(p, -1)
-        ..stack(V3(0, 0, 1), k.t * 0.36);
-      for (final s in [1, -1]) {
-        g.rod(p.grip(s), V3(s * 0.36, 1.9, 0.8), 0.018, Paints.dark);
-      }
-      return Shot(p, g);
-    },
+    act: (k) => highRow(k),
     setup: ('Thighs under the pad, handles high in front of you, arms long.', 'Cuisses sous le boudin, poignées hautes devant vous, bras longs.'),
     go: ('Pull the elbows down and back until the hands reach the shoulders.', 'Tirez les coudes vers le bas et l\'arrière jusqu\'à amener les mains aux épaules.'),
     back: ('Let the handles climb slowly and the back stretch.', 'Laissez remonter les poignées lentement et le dos s\'étirer.'),

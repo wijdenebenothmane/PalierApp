@@ -318,6 +318,18 @@ public class PlanTests
         Assert.Equal([40, 40], await Weights(Start.AddDays(28)));
     }
 
+    [Fact]
+    public void Every_assisted_exercise_progresses_with_less_help()
+    {
+        var assisted = ExerciseCatalog.All.Where(e => e.NameEn.StartsWith("Assisted")).ToList();
+        Assert.Equal(6, assisted.Count);
+        Assert.All(assisted, e =>
+        {
+            Assert.Equal(-e.StepKg, StartingWeights.Step(e, new ProgressionRules(e.RepMin, e.RepMax, e.StepKg, 14, e.Equipment), false));
+            Assert.True(StartingWeights.Suggest(e, -e.StepKg, TrainingLevel.Advanced, 80, 10) < StartingWeights.Suggest(e, -e.StepKg, TrainingLevel.Beginner, 80, 10));
+        });
+    }
+
     // ── Another session than planned ───────────────────────────────────────
 
     private static readonly Guid Row = ExerciseCatalog.IdFor("barbell-row"), Press = ExerciseCatalog.IdFor("overhead-press"), Pulldown = ExerciseCatalog.IdFor("lat-pulldown");

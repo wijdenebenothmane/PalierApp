@@ -4,7 +4,7 @@ import { Gear, Paints } from './props';
 import { foot, onChest, over, swing, through } from './rig';
 import { V3, cos, lerp, max, min, part, rad, sin, sqrt, tap } from './space';
 
-const _kneeling = (angle: number, { lean = 0, round = 0, neck = 0, shrug = 0 }: { lean?: number; round?: number; neck?: number; shrug?: number } = {}) => {
+export const kneeling = (angle: number, { lean = 0, round = 0, neck = 0, shrug = 0 }: { lean?: number; round?: number; neck?: number; shrug?: number } = {}) => {
   const knee = new V3(0.1, 0.065, 0);
   const hip = new V3(0, knee.y + thighLength * cos(rad(angle)), thighLength * sin(rad(angle)));
   const p = new Pose({ hip, lean, round, neck, shrug });
@@ -12,7 +12,7 @@ const _kneeling = (angle: number, { lean = 0, round = 0, neck = 0, shrug = 0 }: 
   return p;
 };
 
-const _mat = (g: Gear, from: number, to: number) => g.box(new V3(0, 0.008, (from + to) / 2), 0.62, 0.016, to - from, Paints.pad, { round: 0.005 });
+export const mat = (g: Gear, from: number, to: number) => g.box(new V3(0, 0.008, (from + to) / 2), 0.62, 0.016, to - from, Paints.pad, { round: 0.005 });
 
 export const coreMoves = [
   new Move('cable-crunch', {
@@ -22,14 +22,14 @@ export const coreMoves = [
     helps: ['obliques'],
     act: (k) => {
       const hinge = k.by('swing', 1) * k.t;
-      const p = _kneeling(lerp(-6, -22, k.t) - 34 * hinge, { lean: lerp(14, 30, k.t) + 46 * hinge, round: lerp(6, 74, k.t) - 62 * hinge, neck: k.at(4, 18) });
+      const p = kneeling(lerp(-6, -22, k.t) - 34 * hinge, { lean: lerp(14, 30, k.t) + 46 * hinge, round: lerp(6, 74, k.t) - 62 * hinge, neck: k.at(4, 18) });
       p.arms = new Arm(p.head.of(new V3(0.115, 0.1, 0.075)), { elbow: p.chest.r.of(new V3(0.35, -0.3, 1)), thumb: p.head.r.of(new V3(0.1, -1, 0)) });
       const link = p.head.of(new V3(0, 0.3, 0.05));
       const g = new Gear()
         .cable(link, new V3(0, 2.02, 0.52))
         .column(new V3(0, 2.02, 0.52), { back: 0.12 })
         .stack(new V3(0, 0, 0.8), k.t * 0.26);
-      _mat(g, -0.55, 0.26);
+      mat(g, -0.55, 0.26);
       for (const s of [1, -1]) {
         g.rod(p.grip(s), link, 0.012, Paints.pad).rod(p.grip(s).sub(p.handle(s).mul(s * 0.055)), p.grip(s).add(p.handle(s).mul(s * 0.055)), 0.016, Paints.dark);
       }
@@ -71,7 +71,7 @@ export const coreMoves = [
         p.arms = onChest(p);
       }
       const g = new Gear();
-      _mat(g, -0.82, 0.5);
+      mat(g, -0.82, 0.5);
       return new Shot(p, g);
     },
     setup: ['Lying down, knees bent, lower back pressed into the floor.', 'Allongé, genoux pliés, bas du dos plaqué au sol.'],
@@ -141,7 +141,7 @@ export const coreMoves = [
     helps: ['lats', 'obliques'],
     act: (k) => {
       const sag = k.by('arch', 1) * k.t;
-      const p = _kneeling(k.at(-4, 60) + 6 * sag, { lean: k.at(60, 70) + 14 * sag, round: k.at(26, 10) - 40 * sag, neck: k.at(-8, -14) });
+      const p = kneeling(k.at(-4, 60) + 6 * sag, { lean: k.at(60, 70) + 14 * sag, round: k.at(26, 10) - 40 * sag, neck: k.at(-8, -14) });
       const height = 0.1;
       const s = p.shoulder(1),
         reach = 0.6;
@@ -152,7 +152,7 @@ export const coreMoves = [
         .rod(c.sub(new V3(0.17, 0, 0)), c.add(new V3(0.17, 0, 0)), 0.015, Paints.dark)
         .disc(c, V3.left, 0.1, 0.055, Paints.iron)
         .disc(c, V3.left, 0.045, 0.075, Paints.steel);
-      _mat(g, -0.55, 0.2);
+      mat(g, -0.55, 0.2);
       return new Shot(p, g);
     },
     setup: ['On your knees, wheel under the shoulders, back slightly rounded, glutes tight.', 'À genoux, roue sous les épaules, dos légèrement rond, fessiers serrés.'],

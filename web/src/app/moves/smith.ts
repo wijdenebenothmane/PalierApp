@@ -8,20 +8,20 @@ import { V3, cos, lerp, part, pi, rad, sin } from './space';
 import { smith } from './stations';
 
 /** The bar on the upper back, exactly over `z`: the hips move so that it stays on its rails. */
-const _under = (y: number, lean: number, z: number, neck: number) => {
+export const underBar = (y: number, lean: number, z: number, neck: number, { round = 0 }: { round?: number } = {}) => {
   const bar = new V3(0, 0.235, -0.135);
-  const off = new Pose({ hip: new V3(0, y, 0), lean }).chest.of(bar).z;
-  const p = new Pose({ hip: new V3(0, y, z - off), lean, neck });
+  const off = new Pose({ hip: new V3(0, y, 0), lean, round }).chest.of(bar).z;
+  const p = new Pose({ hip: new V3(0, y, z - off), lean, neck, round });
   const at = p.chest.of(bar);
   p.arms = new Arm(new V3(0.37, at.y, at.z), { elbow: p.chest.r.of(new V3(0.15, -1, -0.45)), thumb: over });
   return p;
 };
 
 /** One foot in front of the other. `stepping`: the back foot leaves from beside the front one. */
-const _split = (k: Take, { stepping = false }: { stepping?: boolean } = {}) => {
+const split = (k: Take, { stepping = false }: { stepping?: boolean } = {}) => {
   const step = part(k.t, 0, 0.7),
     drop = stepping ? part(k.t, 0.2, 1) : k.t;
-  const p = _under(lerp(stepping ? 0.92 : 0.83, 0.535, drop), lerp(2, 12, drop) + k.by('swing', 28 * drop), -0.1, -4);
+  const p = underBar(lerp(stepping ? 0.92 : 0.83, 0.535, drop), lerp(2, 12, drop) + k.by('swing', 28 * drop), -0.1, -4);
   const front = stepping ? 0.22 : 0.3;
   p.leftLeg = new Leg(new V3(0.1, ankleHeight, front), { knee: new V3(0.1 + k.by('kneesIn', -0.75), 0, 1), toes: new V3(0.06, 0, 1) });
   const rear = stepping
@@ -40,20 +40,26 @@ const _folding = new Mistake(
   ['Keep the chest open. The hips go straight down, along the rails.', 'Gardez la poitrine ouverte. Le bassin descend à la verticale, le long des rails.'],
 );
 
+/** Bent over, pulling the bar of a Smith machine up to `high`. */
+export const railRow = (
+  k: Take,
+  { width = 0.29, high = 0.875, lean = 55, thumb = over, elbow = new V3(0.4, -0.2, -1) }: { width?: number; high?: number; lean?: number; thumb?: V3; elbow?: V3 } = {},
+) => {
+  const p = new Pose({ hip: new V3(0, 0.865, -0.19), lean: lean - k.by('swing', 30 * k.t), round: k.by('roundBack', 50), neck: -18, reach: k.at(0.035, -0.015) });
+  p.legs = foot(0.13, 0, { kneeOut: 0.1 });
+  p.arms = new Arm(k.move(hang(p, width, 0.13), new V3(width, high + k.by('swing', 0.12), 0.13)), { elbow: p.chest.r.of(elbow), thumb });
+  const g = new Gear().bar(p, k);
+  smith(g, p.grip(1));
+  return new Shot(p, g);
+};
+
 export const smithMoves = [
   new Move('smith-row', {
     yaw: 62,
     bar: true,
     works: ['lats', 'midBack'],
     helps: ['biceps', 'rearDelt', 'lowerBack'],
-    act: (k) => {
-      const p = new Pose({ hip: new V3(0, 0.865, -0.19), lean: 55 - k.by('swing', 30 * k.t), round: k.by('roundBack', 50), neck: -18, reach: k.at(0.035, -0.015) });
-      p.legs = foot(0.13, 0, { kneeOut: 0.1 });
-      p.arms = new Arm(k.move(hang(p, 0.29, 0.13), new V3(0.29, 0.875 + k.by('swing', 0.12), 0.13)), { elbow: p.chest.r.of(new V3(0.4, -0.2, -1)), thumb: over });
-      const g = new Gear().bar(p, k);
-      smith(g, p.grip(1));
-      return new Shot(p, g);
-    },
+    act: (k) => railRow(k),
     setup: ['Bar low on its rails, soft knees, hips back, torso well forward, arms long.', 'Barre basse sur ses rails, genoux souples, hanches en arrière, buste bien penché, bras longs.'],
     go: ['Pull the bar up to the lower ribs, elbows going up and back.', "Tirez la barre vers le bas des côtes, coudes vers le haut et l'arrière."],
     back: ['Let it slide down slowly until the arms are straight.', "Laissez-la redescendre lentement jusqu'aux bras tendus."],
@@ -187,7 +193,7 @@ export const smithMoves = [
     near: 1,
     works: ['quads', 'glutes'],
     helps: ['hamstrings', 'adductors'],
-    act: (k) => _split(k, { stepping: true }),
+    act: (k) => split(k, { stepping: true }),
     setup: ['Bar on the upper back, both feet a little ahead of it, belly tight.', 'Barre sur le haut du dos, les deux pieds un peu devant, ventre gainé.'],
     go: ['Step one foot far back and lower until the knee almost touches the floor.', "Reculez un pied loin derrière et descendez jusqu'à ce que le genou frôle le sol."],
     back: ['Push on the front foot and bring the back foot home.', "Poussez sur le pied avant et ramenez l'autre pied."],
@@ -202,7 +208,7 @@ export const smithMoves = [
     near: 1,
     works: ['quads', 'glutes'],
     helps: ['hamstrings', 'adductors'],
-    act: (k) => _split(k),
+    act: (k) => split(k),
     setup: ['One foot ahead, one behind on its toes. They stay there for the whole set.', "Un pied devant, l'autre derrière sur la pointe. Ils ne bougent plus de la série."],
     go: ['Drop straight down until both knees are at right angles.', "Descendez à la verticale jusqu'à avoir les deux genoux à angle droit."],
     back: ['Push through the whole front foot.', 'Poussez avec tout le pied avant.'],
@@ -275,7 +281,7 @@ export const smithMoves = [
     act: (k) => {
       const leg = onToes(0.1, 0.06, k.at(-20, 38), { y: 0.125 });
       const bend = k.by('lock', 1) * (1 - k.t);
-      const p = _under(leg.ankle.y + 0.863 - 0.1 * bend, 2, -0.165, 0);
+      const p = underBar(leg.ankle.y + 0.863 - 0.1 * bend, 2, -0.165, 0);
       p.legs = new Leg(leg.ankle, { knee: new V3(0.05, 0, 1), toes: leg.toes, sole: leg.sole });
       const g = new Gear().box(new V3(0, 0.0625, 0.11), 0.7, 0.125, 0.18, Paints.frame).bar(p, k);
       smith(g, p.grip(1));

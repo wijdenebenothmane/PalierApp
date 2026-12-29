@@ -9,7 +9,7 @@ import 'space.dart';
 import 'stage.dart';
 
 /// On the knees, the thighs leaning forward by [angle].
-Pose _kneeling(double angle, {double lean = 0, double round = 0, double neck = 0, double shrug = 0}) {
+Pose kneeling(double angle, {double lean = 0, double round = 0, double neck = 0, double shrug = 0}) {
   const knee = V3(0.10, 0.065, 0);
   final hip = V3(0, knee.y + thighLength * cos(rad(angle)), thighLength * sin(rad(angle)));
   final p = Pose(hip: hip, lean: lean, round: round, neck: neck, shrug: shrug);
@@ -17,7 +17,7 @@ Pose _kneeling(double angle, {double lean = 0, double round = 0, double neck = 0
   return p;
 }
 
-void _mat(Gear g, double from, double to) => g.box(V3(0, 0.008, (from + to) / 2), 0.62, 0.016, to - from, Paints.pad, round: 0.005);
+void mat(Gear g, double from, double to) => g.box(V3(0, 0.008, (from + to) / 2), 0.62, 0.016, to - from, Paints.pad, round: 0.005);
 
 final coreMoves = <Move>[
   Move(
@@ -28,14 +28,14 @@ final coreMoves = <Move>[
     helps: const [Region.obliques],
     act: (k) {
       final hinge = k.by(Flaw.swing, 1) * k.t;
-      final p = _kneeling(lerp(-6, -22, k.t) - 34 * hinge, lean: lerp(14, 30, k.t) + 46 * hinge, round: lerp(6, 74, k.t) - 62 * hinge, neck: k.at(4, 18));
+      final p = kneeling(lerp(-6, -22, k.t) - 34 * hinge, lean: lerp(14, 30, k.t) + 46 * hinge, round: lerp(6, 74, k.t) - 62 * hinge, neck: k.at(4, 18));
       p.arms = Arm(p.head(const V3(0.115, 0.10, 0.075)), elbow: p.chest.r(const V3(0.35, -0.3, 1)), thumb: p.head.r(const V3(0.1, -1, 0)));
       final link = p.head(const V3(0, 0.30, 0.05));
       final g = Gear()
         ..cable(link, const V3(0, 2.02, 0.52))
         ..column(const V3(0, 2.02, 0.52), back: 0.12)
         ..stack(const V3(0, 0, 0.80), k.t * 0.26);
-      _mat(g, -0.55, 0.26);
+      mat(g, -0.55, 0.26);
       for (final s in [1, -1]) {
         g
           ..rod(p.grip(s), link, 0.012, Paints.pad)
@@ -67,7 +67,7 @@ final coreMoves = <Move>[
         p.arms = onChest(p);
       }
       final g = Gear();
-      _mat(g, -0.82, 0.50);
+      mat(g, -0.82, 0.50);
       return Shot(p, g);
     },
     setup: ('Lying down, knees bent, lower back pressed into the floor.', 'Allongé, genoux pliés, bas du dos plaqué au sol.'),
@@ -120,7 +120,7 @@ final coreMoves = <Move>[
     helps: const [Region.lats, Region.obliques],
     act: (k) {
       final sag = k.by(Flaw.arch, 1) * k.t;
-      final p = _kneeling(k.at(-4, 60) + 6 * sag, lean: k.at(60, 70) + 14 * sag, round: k.at(26, 10) - 40 * sag, neck: k.at(-8, -14));
+      final p = kneeling(k.at(-4, 60) + 6 * sag, lean: k.at(60, 70) + 14 * sag, round: k.at(26, 10) - 40 * sag, neck: k.at(-8, -14));
       const height = 0.10;
       final s = p.shoulder(1), reach = 0.60;
       final z = s.z + sqrt(max(0.0, reach * reach - (s.y - height) * (s.y - height) - 0.01));
@@ -130,7 +130,7 @@ final coreMoves = <Move>[
         ..rod(c - const V3(0.17, 0, 0), c + const V3(0.17, 0, 0), 0.015, Paints.dark)
         ..disc(c, V3.left, 0.10, 0.055, Paints.iron)
         ..disc(c, V3.left, 0.045, 0.075, Paints.steel);
-      _mat(g, -0.55, 0.20);
+      mat(g, -0.55, 0.20);
       return Shot(p, g);
     },
     setup: ('On your knees, wheel under the shoulders, back slightly rounded, glutes tight.', 'À genoux, roue sous les épaules, dos légèrement rond, fessiers serrés.'),

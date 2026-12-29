@@ -5,7 +5,7 @@ import { ahead, foot, halfPull, hang, onChest, over, press, roundedBack, rushed,
 import { V3, lerp, part, tap } from './space';
 import { pulldown, rowing } from './stations';
 
-const _pullUp = (k: Take, { assisted = false }: { assisted?: boolean } = {}) => {
+export const pullUp = (k: Take, { assisted = false, width = 0.33, thumb = over }: { assisted?: boolean; width?: number; thumb?: V3 } = {}) => {
   const p = new Pose({
     hip: new V3(0, k.at(1.158, 1.6), k.at(-0.01, -0.13)),
     lean: k.at(-2, -14) - k.by('swing', 16 * (1 - k.t)),
@@ -19,7 +19,7 @@ const _pullUp = (k: Take, { assisted = false }: { assisted?: boolean } = {}) => 
   } else {
     p.legs = new Leg(hip.add(new V3(0.09, -0.74, -0.3 + forth)), { knee: new V3(0.1, 0, 1), follow: 125 });
   }
-  p.arms = new Arm(new V3(0.33, 2.25, 0.02), { elbow: new V3(0.35, -1, -0.15), thumb: over });
+  p.arms = new Arm(new V3(width, 2.25, 0.02), { elbow: new V3(0.35, -1, -0.15), thumb });
   const g = new Gear().rod(new V3(-0.62, 2.25, 0.02), new V3(0.62, 2.25, 0.02), 0.017, Paints.steel);
   for (const s of [1, -1]) {
     g.box(new V3(s * 0.64, 1.15, 0.02), 0.07, 2.3, 0.07, Paints.frame);
@@ -39,6 +39,32 @@ const _bent = (k: Take, { lean = 55, hip = 0.865, z = -0.19 }: { lean?: number; 
   tap(new Pose({ hip: new V3(0, hip, z), lean: lean - k.by('swing', 30 * k.t), round: k.by('roundBack', 50), neck: -18, shrug: k.by('shrug', 0.05), reach: k.at(0.035, -0.015) }), (it) => {
     it.legs = foot(0.13, 0, { kneeOut: 0.1 });
   });
+
+/** A bar fixed to the floor at one end, pulled up between the legs. */
+export const tBarRow = (k: Take, { width = 0.05, thumb = ahead }: { width?: number; thumb?: V3 } = {}) => {
+  const p = tap(_bent(k, { lean: 48, hip: 0.85, z: -0.18 }), (it) => {
+    it.legs = foot(0.21, 0, { out: 20, kneeOut: 0.2 });
+  });
+  p.arms = new Arm(k.move(hang(p, width, 0.16), new V3(width, 0.79 + k.by('swing', 0.12), 0.115)), { elbow: p.chest.r.of(new V3(0.3, -0.3, -1)), thumb });
+  const g = p.grip(1),
+    under = new V3(0, g.y - 0.06, g.z);
+  const pivot = new V3(0, 0.05, -0.8);
+  const way = under.sub(pivot).unit,
+    tip = under.add(way.mul(0.42));
+  const gear = new Gear()
+    .rod(pivot, tip, 0.016, Paints.steel)
+    .rod(under.add(way.mul(0.18)), tip, 0.025, Paints.steel)
+    .rod(p.grip(1), p.grip(-1), 0.012, Paints.dark)
+    .grab(p, 1)
+    .grab(p, -1)
+    .box(new V3(0, 0.03, -0.82), 0.24, 0.06, 0.16, Paints.frame);
+  let at = 0.24;
+  for (const kg of k.plates!.slice(0, 4)) {
+    gear.disc(under.add(way.mul(at)), way, Paints.plateRadius(kg) * 0.86, 0.045, Paints.plate(kg));
+    at += 0.05;
+  }
+  return new Shot(p, gear);
+};
 
 export const backMoves = [
   new Move('lat-pulldown', {
@@ -142,7 +168,7 @@ export const backMoves = [
     pitch: 4,
     works: ['lats'],
     helps: ['biceps', 'midBack', 'forearms'],
-    act: _pullUp,
+    act: pullUp,
     setup: ['Hang with long arms, hands wider than the shoulders, ribs in, glutes tight.', 'Suspendu bras longs, mains plus larges que les épaules, côtes rentrées, fessiers serrés.'],
     go: [
       'Pull the shoulders down first, then drive the elbows to your ribs until the chin passes the bar.',
@@ -170,7 +196,7 @@ export const backMoves = [
     pitch: 4,
     works: ['lats'],
     helps: ['biceps', 'midBack'],
-    act: (k) => _pullUp(k, { assisted: true }),
+    act: (k) => pullUp(k, { assisted: true }),
     setup: ['Knees on the pad, arms long, chest up. More weight on the stack means more help.', 'Genoux sur le coussin, bras longs, poitrine sortie. Plus la charge est lourde, plus la machine aide.'],
     go: ['Drive the elbows down to your ribs until the chin passes the handles.', "Tirez les coudes vers les côtes jusqu'à passer le menton au-dessus des poignées."],
     back: ['Resist the way down for two seconds, to fully straight arms.', "Freinez la descente deux secondes, jusqu'aux bras tendus."],
@@ -249,30 +275,7 @@ export const backMoves = [
     bar: true,
     works: ['midBack', 'lats'],
     helps: ['biceps', 'rearDelt', 'lowerBack'],
-    act: (k) => {
-      const p = tap(_bent(k, { lean: 48, hip: 0.85, z: -0.18 }), (it) => {
-        it.legs = foot(0.21, 0, { out: 20, kneeOut: 0.2 });
-      });
-      p.arms = new Arm(k.move(hang(p, 0.05, 0.16), new V3(0.05, 0.79 + k.by('swing', 0.12), 0.115)), { elbow: p.chest.r.of(new V3(0.3, -0.3, -1)), thumb: ahead });
-      const g = p.grip(1),
-        under = new V3(0, g.y - 0.06, g.z);
-      const pivot = new V3(0, 0.05, -0.8);
-      const way = under.sub(pivot).unit,
-        tip = under.add(way.mul(0.42));
-      const gear = new Gear()
-        .rod(pivot, tip, 0.016, Paints.steel)
-        .rod(under.add(way.mul(0.18)), tip, 0.025, Paints.steel)
-        .rod(p.grip(1), p.grip(-1), 0.012, Paints.dark)
-        .grab(p, 1)
-        .grab(p, -1)
-        .box(new V3(0, 0.03, -0.82), 0.24, 0.06, 0.16, Paints.frame);
-      let at = 0.24;
-      for (const kg of k.plates!.slice(0, 4)) {
-        gear.disc(under.add(way.mul(at)), way, Paints.plateRadius(kg) * 0.86, 0.045, Paints.plate(kg));
-        at += 0.05;
-      }
-      return new Shot(p, gear);
-    },
+    act: (k) => tBarRow(k),
     setup: ['Straddle the bar, hips back, chest proud, hands on the close handle.', 'À cheval sur la barre, hanches en arrière, poitrine sortie, mains sur la poignée serrée.'],
     go: ['Pull the handle to your belly and pinch the shoulder blades together.', 'Tirez la poignée vers le ventre et serrez les omoplates.'],
     back: ['Lower slowly until the arms are straight and the back is stretched.', 'Redescendez lentement, bras tendus, dos étiré.'],

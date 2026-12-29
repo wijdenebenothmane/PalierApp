@@ -5,28 +5,33 @@ import { Gear, Paints } from './props';
 import { ahead, archedBack, folded, foot, halfPull, hang, onChest, over, rushed, seated, shrugging, standing, swing, through } from './rig';
 import { V3, cos, rad, sin } from './space';
 
+/** Pulling two levers down from above, or only the left one. */
+export const highRow = (k: Take, { one = false }: { one?: boolean } = {}) => {
+  const p = seated(k, { y: 0.53, lean: k.at(6, -2) - k.by('swing', 24 * k.t), reach: k.at(0.035, -0.02), shrug: k.at(0.02, -0.01), feet: 0.22, footZ: 0.38, neck: -6 });
+  p.arms = new Arm(k.move(new V3(0.26, 1.4, 0.52), new V3(0.31, 0.96, 0.2 - k.by('swing', 0.12))), { elbow: new V3(0.35, -1, k.at(-0.2, -0.8)), thumb: new V3(-1, 0.35, 0) });
+  if (one) p.rightArm = new Arm(new V3(-0.16, 0.68, 0.2), { elbow: new V3(-0.7, -0.5, -1), thumb: new V3(1, 0, 0.3) });
+  const right = one ? new V3(-0.26, 1.4, 0.52) : p.grip(-1);
+  const g = new Gear()
+    .stool(p.hip)
+    .roller(new V3(0, 0.685, 0.27), { half: 0.22 })
+    .rod(new V3(0, 0.685, 0.27), new V3(0, 0.685, 0.78), 0.02, Paints.frame)
+    .box(new V3(0, 0.98, 0.82), 0.09, 1.96, 0.09, Paints.frame)
+    .rod(new V3(-0.36, 1.9, 0.8), new V3(0.36, 1.9, 0.8), 0.024, Paints.frame)
+    .grab(p, 1)
+    .rod(right.sub(new V3(0.065, 0, 0)), right.add(new V3(0.065, 0, 0)), 0.015, Paints.dark)
+    .stack(new V3(0, 0, 1), k.t * 0.36);
+  for (const s of [1, -1]) {
+    g.rod(s > 0 ? p.grip(1) : right, new V3(s * 0.36, 1.9, 0.8), 0.018, Paints.dark);
+  }
+  return new Shot(p, g);
+};
+
 export const machineMoves = [
   new Move('machine-high-row', {
     yaw: 132,
     works: ['lats', 'midBack'],
     helps: ['biceps', 'rearDelt'],
-    act: (k) => {
-      const p = seated(k, { y: 0.53, lean: k.at(6, -2) - k.by('swing', 24 * k.t), reach: k.at(0.035, -0.02), shrug: k.at(0.02, -0.01), feet: 0.22, footZ: 0.38, neck: -6 });
-      p.arms = new Arm(k.move(new V3(0.26, 1.4, 0.52), new V3(0.31, 0.96, 0.2 - k.by('swing', 0.12))), { elbow: new V3(0.35, -1, k.at(-0.2, -0.8)), thumb: new V3(-1, 0.35, 0) });
-      const g = new Gear()
-        .stool(p.hip)
-        .roller(new V3(0, 0.685, 0.27), { half: 0.22 })
-        .rod(new V3(0, 0.685, 0.27), new V3(0, 0.685, 0.78), 0.02, Paints.frame)
-        .box(new V3(0, 0.98, 0.82), 0.09, 1.96, 0.09, Paints.frame)
-        .rod(new V3(-0.36, 1.9, 0.8), new V3(0.36, 1.9, 0.8), 0.024, Paints.frame)
-        .grab(p, 1)
-        .grab(p, -1)
-        .stack(new V3(0, 0, 1), k.t * 0.36);
-      for (const s of [1, -1]) {
-        g.rod(p.grip(s), new V3(s * 0.36, 1.9, 0.8), 0.018, Paints.dark);
-      }
-      return new Shot(p, g);
-    },
+    act: (k) => highRow(k),
     setup: ['Thighs under the pad, handles high in front of you, arms long.', 'Cuisses sous le boudin, poignées hautes devant vous, bras longs.'],
     go: ['Pull the elbows down and back until the hands reach the shoulders.', "Tirez les coudes vers le bas et l'arrière jusqu'à amener les mains aux épaules."],
     back: ['Let the handles climb slowly and the back stretch.', "Laissez remonter les poignées lentement et le dos s'étirer."],

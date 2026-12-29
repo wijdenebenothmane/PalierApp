@@ -1,7 +1,11 @@
 import type { Take } from './move';
-import type { Pose } from './pose';
+import { Arm, Pose } from './pose';
 import { Gear, Paints } from './props';
+import { ahead, hang, lying, through } from './rig';
 import { M3, V3, rad } from './space';
+
+/** Where the thumbs point when the palms face each other over the head. */
+export const behind = new V3(0, 0, -1);
 
 /** The frame of a Smith machine around a bar that slides at `bar`. The posts stand at `post`, along z. */
 export function smith(g: Gear, bar: V3, { post = -0.46 }: { post?: number } = {}) {
@@ -71,3 +75,55 @@ export function rowing(g: Gear, k: Take, link: V3) {
     .box(new V3(0, 0.8, 1.22), 0.09, 1.6, 0.09, Paints.frame)
     .stack(new V3(0, 0, 1.38), k.t * 0.36);
 }
+
+/** Lying on a flat bench, or one tilted by `incline`; below zero, the knees hook over the rollers. */
+export function onBench(k: Take, incline: number) {
+  const p = lying(k, { y: incline > 0 ? 0.5 : incline < 0 ? 0.62 : 0.55, incline, reach: k.by('shrug', 0.03), feet: 0.25, footZ: incline > 0 ? 0.4 : 0.36 });
+  if (incline < 0) p.legs = through(p.hipJoint(1), new V3(0.13, 0.71, 0.43), new V3(0.13, 0.35, 0.64), { follow: 95 });
+  return p;
+}
+
+/** The bench under the pose made by `onBench`. */
+export function benchUnder(g: Gear, p: Pose, incline: number) {
+  const head = p.pelvis.of(new V3(0, 0.5, -0.18)),
+    seat = p.pelvis.of(new V3(0, 0, -0.18));
+  if (incline > 0) {
+    g.pad(new V3(0, 0.395, -0.1), new V3(0, 0.395, 0.24), V3.up)
+      .backrest(p, { to: 0.66, width: 0.28 })
+      .rod(head, new V3(0, 0.03, head.z), 0.026, Paints.frame)
+      .rod(new V3(0, 0.05, -0.8), new V3(0, 0.05, 0.22), 0.026, Paints.frame)
+      .rod(new V3(0, 0.05, 0.16), new V3(0, 0.33, 0.16), 0.026, Paints.frame)
+      .box(new V3(0, 0.025, 0.18), 0.5, 0.05, 0.07, Paints.frame);
+  } else if (incline < 0) {
+    g.backrest(p, { from: -0.12, to: 0.68, width: 0.28 })
+      .rod(head, new V3(0, 0.03, head.z), 0.026, Paints.frame)
+      .rod(seat, new V3(0, 0.03, seat.z), 0.026, Paints.frame)
+      .rod(new V3(0, 0.04, head.z - 0.1), new V3(0, 0.04, 0.5), 0.026, Paints.frame)
+      .rod(new V3(0, 0.04, 0.46), new V3(0, 0.56, 0.4), 0.026, Paints.frame)
+      .rod(new V3(0, 0.42, 0.42), new V3(0, 0.44, 0.7), 0.02, Paints.frame)
+      .roller(new V3(0, 0.57, 0.4), { half: 0.24 })
+      .roller(new V3(0, 0.45, 0.7), { half: 0.24 });
+  } else {
+    g.bench(0.445, -0.86, 0.2);
+  }
+}
+
+/** A column in front (or behind, when `z` is negative) whose pulley at the top sends a cable down to `link`. */
+export function tall(g: Gear, k: Take, link: V3, { z = 0.44, y = 2.02 }: { z?: number; y?: number } = {}) {
+  const way = z > 0 ? 1 : -1;
+  g.cable(link, new V3(0, y, z))
+    .column(new V3(0, y, z), { back: 0.12 * way })
+    .stack(new V3(0, 0, z + 0.3 * way), k.t * 0.32);
+}
+
+/** The arm that does not work, hanging along the body. */
+export const idle = (p: Pose, side: number) => new Arm(hang(p, side * 0.27, p.shoulder(side).z + 0.03, { side, slack: 0.02 }), { elbow: new V3(side * 0.4, 0, -1), thumb: ahead });
+
+/** The right hand resting at `at`, on a thigh. */
+export const resting = (at: V3) => new Arm(at, { elbow: new V3(-0.7, -0.5, -1), thumb: new V3(1, 0, 0.3) });
+
+/** The two hands on one short handle, at `at`. */
+export const clasp = (p: Pose, at: V3, elbow: V3) => {
+  p.leftArm = new Arm(at.add(new V3(0.012, 0.035, 0)), { elbow, thumb: V3.up });
+  p.rightArm = new Arm(at.add(new V3(-0.012, -0.035, 0)), { elbow: elbow.mirrored, thumb: V3.up });
+};

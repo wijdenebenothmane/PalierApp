@@ -12,19 +12,19 @@ import 'stage.dart';
 import 'stations.dart';
 
 /// The bar on the upper back, exactly over [z]: the hips move so that it stays on its rails.
-Pose _under(double y, double lean, double z, double neck) {
+Pose underBar(double y, double lean, double z, double neck, {double round = 0}) {
   final bar = V3(0, 0.235, -0.135);
-  final off = Pose(hip: V3(0, y, 0), lean: lean).chest(bar).z;
-  final p = Pose(hip: V3(0, y, z - off), lean: lean, neck: neck);
+  final off = Pose(hip: V3(0, y, 0), lean: lean, round: round).chest(bar).z;
+  final p = Pose(hip: V3(0, y, z - off), lean: lean, neck: neck, round: round);
   final at = p.chest(bar);
   p.arms = Arm(V3(0.37, at.y, at.z), elbow: p.chest.r(V3(0.15, -1, -0.45)), thumb: over);
   return p;
 }
 
 /// One foot in front of the other. [stepping]: the back foot leaves from beside the front one.
-Shot _split(Take k, {bool stepping = false}) {
+Shot split(Take k, {bool stepping = false}) {
   final step = part(k.t, 0, 0.7), drop = stepping ? part(k.t, 0.2, 1) : k.t;
-  final p = _under(lerp(stepping ? 0.92 : 0.83, 0.535, drop), lerp(2, 12, drop) + k.by(Flaw.swing, 28 * drop), -0.1, -4);
+  final p = underBar(lerp(stepping ? 0.92 : 0.83, 0.535, drop), lerp(2, 12, drop) + k.by(Flaw.swing, 28 * drop), -0.1, -4);
   final front = stepping ? 0.22 : 0.3;
   p.leftLeg = Leg(V3(0.1, ankleHeight, front), knee: V3(0.1 + k.by(Flaw.kneesIn, -0.75), 0, 1), toes: V3(0.06, 0, 1));
   final rear = stepping ? onToes(0.1, lerp(front + 0.115, -0.5, step), lerp(0, 62, step), y: 0.09 * sin(pi * step), knee: V3(0, -0.5, 1)) : onToes(0.1, -0.5, lerp(46, 62, k.t), knee: V3(0, -0.5, 1));
@@ -41,6 +41,16 @@ const _folding = Mistake(
   ('Keep the chest open. The hips go straight down, along the rails.', 'Gardez la poitrine ouverte. Le bassin descend à la verticale, le long des rails.'),
 );
 
+/// Bent over, pulling the bar of a Smith machine up to [high].
+Shot railRow(Take k, {double width = 0.29, double high = 0.875, double lean = 55, V3 thumb = over, V3 elbow = const V3(0.4, -0.2, -1)}) {
+  final p = Pose(hip: V3(0, 0.865, -0.19), lean: lean - k.by(Flaw.swing, 30 * k.t), round: k.by(Flaw.roundBack, 50), neck: -18, reach: k.at(0.035, -0.015));
+  p.legs = foot(0.13, 0, kneeOut: 0.1);
+  p.arms = Arm(k.move(hang(p, width, 0.13), V3(width, high + k.by(Flaw.swing, 0.12), 0.13)), elbow: p.chest.r(elbow), thumb: thumb);
+  final g = Gear()..bar(p, k);
+  smith(g, p.grip(1));
+  return Shot(p, g);
+}
+
 final smithMoves = <Move>[
   Move(
     'smith-row',
@@ -48,14 +58,7 @@ final smithMoves = <Move>[
     bar: true,
     works: const [Region.lats, Region.midBack],
     helps: const [Region.biceps, Region.rearDelt, Region.lowerBack],
-    act: (k) {
-      final p = Pose(hip: V3(0, 0.865, -0.19), lean: 55 - k.by(Flaw.swing, 30 * k.t), round: k.by(Flaw.roundBack, 50), neck: -18, reach: k.at(0.035, -0.015));
-      p.legs = foot(0.13, 0, kneeOut: 0.1);
-      p.arms = Arm(k.move(hang(p, 0.29, 0.13), V3(0.29, 0.875 + k.by(Flaw.swing, 0.12), 0.13)), elbow: p.chest.r(V3(0.4, -0.2, -1)), thumb: over);
-      final g = Gear()..bar(p, k);
-      smith(g, p.grip(1));
-      return Shot(p, g);
-    },
+    act: (k) => railRow(k),
     setup: ('Bar low on its rails, soft knees, hips back, torso well forward, arms long.', 'Barre basse sur ses rails, genoux souples, hanches en arrière, buste bien penché, bras longs.'),
     go: ('Pull the bar up to the lower ribs, elbows going up and back.', 'Tirez la barre vers le bas des côtes, coudes vers le haut et l\'arrière.'),
     back: ('Let it slide down slowly until the arms are straight.', 'Laissez-la redescendre lentement jusqu\'aux bras tendus.'),
@@ -188,7 +191,7 @@ final smithMoves = <Move>[
     near: 1,
     works: const [Region.quads, Region.glutes],
     helps: const [Region.hamstrings, Region.adductors],
-    act: (k) => _split(k, stepping: true),
+    act: (k) => split(k, stepping: true),
     setup: ('Bar on the upper back, both feet a little ahead of it, belly tight.', 'Barre sur le haut du dos, les deux pieds un peu devant, ventre gainé.'),
     go: ('Step one foot far back and lower until the knee almost touches the floor.', 'Reculez un pied loin derrière et descendez jusqu\'à ce que le genou frôle le sol.'),
     back: ('Push on the front foot and bring the back foot home.', 'Poussez sur le pied avant et ramenez l\'autre pied.'),
@@ -203,7 +206,7 @@ final smithMoves = <Move>[
     near: 1,
     works: const [Region.quads, Region.glutes],
     helps: const [Region.hamstrings, Region.adductors],
-    act: (k) => _split(k),
+    act: (k) => split(k),
     setup: ('One foot ahead, one behind on its toes. They stay there for the whole set.', 'Un pied devant, l\'autre derrière sur la pointe. Ils ne bougent plus de la série.'),
     go: ('Drop straight down until both knees are at right angles.', 'Descendez à la verticale jusqu\'à avoir les deux genoux à angle droit.'),
     back: ('Push through the whole front foot.', 'Poussez avec tout le pied avant.'),
@@ -276,7 +279,7 @@ final smithMoves = <Move>[
     act: (k) {
       final leg = onToes(0.1, 0.06, k.at(-20, 38), y: 0.125);
       final bend = k.by(Flaw.lock, 1) * (1 - k.t);
-      final p = _under(leg.ankle.y + 0.863 - 0.1 * bend, 2, -0.165, 0);
+      final p = underBar(leg.ankle.y + 0.863 - 0.1 * bend, 2, -0.165, 0);
       p.legs = Leg(leg.ankle, knee: V3(0.05, 0, 1), toes: leg.toes, sole: leg.sole);
       final g = Gear()
         ..box(V3(0, 0.0625, 0.11), 0.7, 0.125, 0.18, Paints.frame)

@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'body.dart';
 import 'chest.dart';
+import 'faults.dart';
 import 'move.dart';
 import 'pose.dart';
 import 'props.dart';
@@ -10,49 +11,29 @@ import 'space.dart';
 import 'stage.dart';
 import 'stations.dart';
 
-const _behind = V3(0, 0, -1);
-
-/// The arm that does not work, hanging along the body.
-Arm _idle(Pose p, int side) => Arm(
-  hang(p, side * 0.27, p.shoulder(side).z + 0.03, side: side, slack: 0.02),
-  elbow: V3(side * 0.4, 0, -1),
-  thumb: ahead,
-);
-
-Pose _pulling(Take k) => seated(k, lean: k.at(-4, -20) - k.by(Flaw.swing, 28 * k.t), shrug: k.at(0.035, -0.012), neck: -4);
-
-const _throwing = Mistake(
-  Flaw.swing,
-  Spot.back,
-  ('Throwing the body back', 'Se jeter en arrière'),
-  ('Lean back a touch, then stop moving. Only the arms travel.', 'Penchez-vous à peine, puis ne bougez plus. Seuls les bras travaillent.'),
-);
-
-const _elbowsLeaving = Mistake(
-  Flaw.elbows,
-  Spot.elbows,
-  ('Elbows moving', 'Coudes qui bougent'),
-  ('Fix the upper arms in place. The elbow is a hinge, nothing else.', 'Fixez le haut des bras. Le coude est une charnière, rien de plus.'),
-);
-
-const _turning = Mistake(
-  Flaw.swing,
-  Spot.back,
-  ('Leaning to help', 'S\'aider en se penchant'),
-  ('Stand tall and brace the belly. Take one plate off if you must lean.', 'Restez droit, ventre gainé. Retirez une plaque s\'il faut se pencher.'),
-);
+/// Sitting at a pulldown, leaning back a touch on the way down.
+Pose pulling(Take k) => seated(k, lean: k.at(-4, -20) - k.by(Flaw.swing, 28 * k.t), shrug: k.at(0.035, -0.012), neck: -4);
 
 /// Standing at a low pulley, only the elbows bend.
-Pose _curling(Take k) {
+Pose curling(Take k) {
   final p = standing(k, lean: 2 + k.by(Flaw.swing, 16 - 40 * k.t));
   p.legs = foot(0.12, 0);
   return p;
 }
 
-/// The two hands on one short handle, at [at].
-void _clasp(Pose p, V3 at, V3 elbow) {
-  p.leftArm = Arm(at + V3(0.012, 0.035, 0), elbow: elbow, thumb: V3.up);
-  p.rightArm = Arm(at + V3(-0.012, -0.035, 0), elbow: elbow.mirrored, thumb: V3.up);
+/// Lying between two low pulleys, on a bench tilted by [incline]: the arms open wide and close over the chest.
+Shot benchFly(Take k, double incline) {
+  final p = onBench(k, incline);
+  final a = rad(k.at(6 - k.by(Flaw.sag, 26), 98));
+  final bent = k.by(Flaw.elbows, 1);
+  p.arms = Arm(p.shoulder(1) + p.chest.r(V3(cos(a), 0, sin(a))) * lerp(0.6, 0.42, bent), elbow: p.chest.r(V3(sin(a) + 0.3 * bent, -0.25, -cos(a) - 0.1)), thumb: p.chest.r(V3.up));
+  final g = Gear()
+    ..grab(p, 1)
+    ..grab(p, -1);
+  benchUnder(g, p, incline);
+  tower(g, p.grip(1), V3(1.05, 0.16, -0.36));
+  tower(g, p.grip(-1), V3(-1.05, 0.16, -0.36));
+  return Shot(p, g);
 }
 
 final cableMoves = <Move>[
@@ -62,8 +43,8 @@ final cableMoves = <Move>[
     works: const [Region.lats],
     helps: const [Region.biceps, Region.midBack, Region.rearDelt],
     act: (k) {
-      final p = _pulling(k);
-      p.arms = Arm(k.move(press(p, 0.06, 0.12), V3(0.06, 0.92, 0.13 - k.by(Flaw.swing, 0.12))), elbow: V3(0.3, -1, k.at(0.2, -0.2)), thumb: _behind);
+      final p = pulling(k);
+      p.arms = Arm(k.move(press(p, 0.06, 0.12), V3(0.06, 0.92, 0.13 - k.by(Flaw.swing, 0.12))), elbow: V3(0.3, -1, k.at(0.2, -0.2)), thumb: behind);
       final link = (p.grip(1) + p.grip(-1)) * 0.5 + V3(0, 0.1, 0);
       final g = Gear()
         ..grab(p, 1)
@@ -76,7 +57,7 @@ final cableMoves = <Move>[
     setup: ('Close handle, palms facing each other, thighs locked under the pads.', 'Poignée serrée, paumes face à face, cuisses calées sous les boudins.'),
     go: ('Pull the handle to the top of the chest, elbows sliding along the ribs.', 'Tirez la poignée vers le haut de la poitrine, coudes le long des côtes.'),
     back: ('Let it rise slowly until the arms are long.', 'Laissez remonter lentement jusqu\'aux bras tendus.'),
-    wrong: const [_throwing, halfPull],
+    wrong: const [throwing, halfPull],
   ),
   Move(
     'underhand-pulldown',
@@ -84,7 +65,7 @@ final cableMoves = <Move>[
     works: const [Region.lats],
     helps: const [Region.biceps, Region.midBack],
     act: (k) {
-      final p = _pulling(k);
+      final p = pulling(k);
       p.arms = Arm(k.move(press(p, 0.2, 0.12), V3(0.2, 0.92, 0.1 - k.by(Flaw.swing, 0.12))), elbow: V3(0.1, -1, k.at(0.2, -0.3)), thumb: under);
       final g = Gear();
       pulldown(g, k, p, handlebar(g, p, 0.36));
@@ -93,7 +74,7 @@ final cableMoves = <Move>[
     setup: ('Palms towards you, hands at shoulder width, chest up.', 'Paumes vers vous, mains à largeur d\'épaules, poitrine sortie.'),
     go: ('Drive the elbows down in front of the ribs until the bar reaches the chest.', 'Tirez les coudes vers le bas, devant les côtes, jusqu\'à amener la barre à la poitrine.'),
     back: ('Straighten the arms slowly and feel the back stretch.', 'Tendez les bras lentement et sentez le dos s\'étirer.'),
-    wrong: const [_throwing, halfPull],
+    wrong: const [throwing, halfPull],
   ),
   Move(
     'neutral-grip-pulldown',
@@ -101,8 +82,8 @@ final cableMoves = <Move>[
     works: const [Region.lats],
     helps: const [Region.biceps, Region.midBack, Region.rearDelt],
     act: (k) {
-      final p = _pulling(k);
-      p.arms = Arm(k.move(press(p, 0.25, 0.1), V3(0.25, 0.92, 0.08 - k.by(Flaw.swing, 0.12))), elbow: V3(0.25, -1, k.at(0.1, -0.3)), thumb: _behind);
+      final p = pulling(k);
+      p.arms = Arm(k.move(press(p, 0.25, 0.1), V3(0.25, 0.92, 0.08 - k.by(Flaw.swing, 0.12))), elbow: V3(0.25, -1, k.at(0.1, -0.3)), thumb: behind);
       final mid = (p.grip(1) + p.grip(-1)) * 0.5;
       final bar = mid + V3(0, 0.06, 0);
       final g = Gear()..rod(bar - V3(0.32, 0, 0), bar + V3(0.32, 0, 0), 0.015, Paints.steel);
@@ -120,7 +101,7 @@ final cableMoves = <Move>[
     ),
     go: ('Pull the elbows down to your sides until the handles reach the chest.', 'Tirez les coudes vers les flancs jusqu\'à amener les poignées à la poitrine.'),
     back: ('Resist on the way up, shoulders last.', 'Freinez la remontée, les épaules en dernier.'),
-    wrong: const [_throwing, halfPull],
+    wrong: const [throwing, halfPull],
   ),
   Move(
     'one-arm-pulldown',
@@ -129,8 +110,8 @@ final cableMoves = <Move>[
     works: const [Region.lats],
     helps: const [Region.biceps, Region.midBack, Region.rearDelt],
     act: (k) {
-      final p = _pulling(k);
-      p.leftArm = Arm(k.move(press(p, 0.15, 0.12), V3(0.25, 0.92, 0.08 - k.by(Flaw.swing, 0.12))), elbow: V3(0.25, -1, k.at(0.1, -0.3)), thumb: _behind);
+      final p = pulling(k);
+      p.leftArm = Arm(k.move(press(p, 0.15, 0.12), V3(0.25, 0.92, 0.08 - k.by(Flaw.swing, 0.12))), elbow: V3(0.25, -1, k.at(0.1, -0.3)), thumb: behind);
       p.rightArm = Arm(V3(-0.15, 0.68, 0.18), elbow: V3(-0.6, -0.4, -1), thumb: ahead);
       final link = p.grip(1) + V3(0, 0.1, 0);
       final g = Gear()
@@ -142,7 +123,7 @@ final cableMoves = <Move>[
     setup: ('One handle in one hand, the other hand on the thigh, torso facing the machine.', 'Une poignée dans une main, l\'autre main sur la cuisse, buste face à la machine.'),
     go: ('Pull the elbow down to the hip without turning the torso.', 'Tirez le coude vers la hanche sans tourner le buste.'),
     back: ('Let the arm go long until the side of the back stretches.', 'Laissez le bras s\'allonger jusqu\'à étirer le côté du dos.'),
-    wrong: const [_throwing, halfPull],
+    wrong: const [throwing, halfPull],
   ),
   Move(
     'wide-grip-cable-row',
@@ -251,24 +232,7 @@ final cableMoves = <Move>[
     yaw: 40,
     pitch: 16,
     works: const [Region.chest, Region.frontDelt],
-    act: (k) {
-      final p = lying(k, y: 0.5, incline: 32, feet: 0.25, footZ: 0.4);
-      final a = rad(k.at(6 - k.by(Flaw.sag, 26), 98));
-      final bent = k.by(Flaw.elbows, 1);
-      p.arms = Arm(p.shoulder(1) + p.chest.r(V3(cos(a), 0, sin(a))) * lerp(0.6, 0.42, bent), elbow: p.chest.r(V3(sin(a) + 0.3 * bent, -0.25, -cos(a) - 0.1)), thumb: p.chest.r(V3.up));
-      final g = Gear()
-        ..pad(V3(0, 0.395, -0.1), V3(0, 0.395, 0.24), V3.up)
-        ..backrest(p, to: 0.66, width: 0.28)
-        ..rod(p.pelvis(V3(0, 0.5, -0.18)), V3(0, 0.03, p.pelvis(V3(0, 0.5, -0.18)).z), 0.026, Paints.frame)
-        ..rod(V3(0, 0.05, -0.7), V3(0, 0.05, 0.22), 0.026, Paints.frame)
-        ..rod(V3(0, 0.05, 0.16), V3(0, 0.33, 0.16), 0.026, Paints.frame)
-        ..box(V3(0, 0.025, 0.18), 0.5, 0.05, 0.07, Paints.frame)
-        ..grab(p, 1)
-        ..grab(p, -1);
-      tower(g, p.grip(1), V3(1.05, 0.16, -0.36));
-      tower(g, p.grip(-1), V3(-1.05, 0.16, -0.36));
-      return Shot(p, g);
-    },
+    act: (k) => benchFly(k, 32),
     setup: ('Bench at 30 degrees between two low pulleys, one handle in each hand.', 'Banc à 30 degrés entre deux poulies basses, une poignée dans chaque main.'),
     go: ('Close the arms in a wide arc above the upper chest.', 'Refermez les bras en un grand arc au-dessus du haut de la poitrine.'),
     back: ('Open slowly until you feel the chest stretch.', 'Ouvrez lentement jusqu\'à sentir les pectoraux s\'étirer.'),
@@ -304,7 +268,7 @@ final cableMoves = <Move>[
     setup: ('Back to the pulleys, handles beside the chest, one foot forward.', 'Dos aux poulies, poignées de chaque côté de la poitrine, un pied devant.'),
     go: ('Push both hands forward and bring them closer together.', 'Poussez les deux mains vers l\'avant en les rapprochant.'),
     back: ('Come back slowly until the chest stretches.', 'Revenez lentement jusqu\'à étirer les pectoraux.'),
-    wrong: const [Mistake(Flaw.flare, Spot.elbows, ('Elbows too high', 'Coudes trop hauts'), ('Keep them a little below the shoulders.', 'Gardez-les un peu plus bas que les épaules.')), _turning],
+    wrong: const [Mistake(Flaw.flare, Spot.elbows, ('Elbows too high', 'Coudes trop hauts'), ('Keep them a little below the shoulders.', 'Gardez-les un peu plus bas que les épaules.')), leaning],
   ),
   Move(
     'cable-shoulder-press',
@@ -420,7 +384,7 @@ final cableMoves = <Move>[
       p.legs = foot(0.12, 0);
       final b = rad(k.at(-42, 50)), lift = k.by(Flaw.elbows, k.t);
       p.leftArm = folded(p, V3(0.1 + 0.8 * lift, -1, 0.06), V3(sin(b), 0, cos(b)), thumb: V3.up);
-      p.rightArm = _idle(p, -1);
+      p.rightArm = idle(p, -1);
       final g = Gear()..grab(p, 1);
       tower(g, p.grip(1), V3(-0.85, 1.12, 0.3));
       return Shot(p, g);
@@ -435,7 +399,7 @@ final cableMoves = <Move>[
         ('Elbow leaving the side', 'Coude qui décolle du corps'),
         ('Hold a folded towel under the arm to keep it there.', 'Calez une serviette pliée sous le bras pour le garder en place.'),
       ),
-      _turning,
+      leaning,
     ],
   ),
   Move(
@@ -443,7 +407,7 @@ final cableMoves = <Move>[
     yaw: 60,
     works: const [Region.biceps, Region.forearms],
     act: (k) {
-      final p = _curling(k);
+      final p = curling(k);
       p.arms = folded(p, swing(10 + k.by(Flaw.elbows, 46 * k.t), 3), swing(k.at(24, 134), k.at(-4, -8)), thumb: swing(k.at(114, 224)));
       final link = (p.grip(1) + p.grip(-1)) * 0.5 + V3(0, k.at(-0.1, -0.06), k.at(0.06, 0.1));
       final g = Gear();
@@ -454,7 +418,7 @@ final cableMoves = <Move>[
     setup: ('Rope on the low pulley, palms facing each other, elbows at your sides.', 'Corde à la poulie basse, paumes face à face, coudes le long du corps.'),
     go: ('Curl without turning the wrists, up to the chest.', 'Montez sans tourner les poignets, jusqu\'à la poitrine.'),
     back: ('Lower slowly until the arms are straight.', 'Redescendez lentement jusqu\'aux bras tendus.'),
-    wrong: const [_elbowsLeaving, swinging],
+    wrong: const [elbowsLeaving, swinging],
   ),
   Move(
     'bayesian-curl',
@@ -467,7 +431,7 @@ final cableMoves = <Move>[
       p.rightLeg = foot(0.1, 0.26, out: 6).mirrored;
       p.leftLeg = foot(0.1, -0.24, out: 16);
       p.leftArm = folded(p, swing(-20 + k.by(Flaw.elbows, 58 * k.t), 8), swing(k.at(-12, 116), 4), thumb: under);
-      p.rightArm = _idle(p, -1);
+      p.rightArm = idle(p, -1);
       final g = Gear()..grab(p, 1);
       pulley(g, k, p.grip(1), y: 0.3, z: -0.85);
       return Shot(p, g);
@@ -475,7 +439,7 @@ final cableMoves = <Move>[
     setup: ('Back to the low pulley, one step away, the arm pulled behind you.', 'Dos à la poulie basse, à un pas, le bras tiré vers l\'arrière.'),
     go: ('Curl without letting the elbow come forward.', 'Montez la main sans laisser le coude avancer.'),
     back: ('Go back to a long arm: the stretch is the whole point.', 'Revenez bras long : c\'est l\'étirement qui fait tout l\'intérêt.'),
-    wrong: const [_elbowsLeaving, _turning],
+    wrong: const [elbowsLeaving, leaning],
   ),
   Move(
     'high-cable-curl',
@@ -485,7 +449,7 @@ final cableMoves = <Move>[
       final p = standing(k, lean: 2);
       p.legs = foot(0.15, 0);
       final drop = k.by(Flaw.elbows, k.t), b = rad(k.at(6, 132));
-      p.arms = folded(p, V3(1, 0.04 - 0.7 * drop, 0.12), V3(cos(b), sin(b), 0.1), thumb: _behind);
+      p.arms = folded(p, V3(1, 0.04 - 0.7 * drop, 0.12), V3(cos(b), sin(b), 0.1), thumb: behind);
       final g = Gear()
         ..grab(p, 1)
         ..grab(p, -1);
@@ -521,7 +485,7 @@ final cableMoves = <Move>[
     go: ('Push the bar down to the thighs and lock the triceps for a second.', 'Poussez la barre jusqu\'aux cuisses et contractez les triceps une seconde.'),
     back: ('Let it rise until the forearms are just above level.', 'Laissez remonter jusqu\'à avoir les avant-bras juste au-dessus de l\'horizontale.'),
     wrong: const [
-      _elbowsLeaving,
+      elbowsLeaving,
       Mistake(Flaw.swing, Spot.shoulders, ('Pushing with the body weight', 'Pousser avec le poids du corps'), ('Stand up straight and take a plate off.', 'Redressez-vous et retirez une plaque.')),
     ],
   ),
@@ -534,7 +498,7 @@ final cableMoves = <Move>[
       final p = standing(k, hip: 0.944, z: -0.02, lean: 7 + k.by(Flaw.swing, 24 * k.t), neck: -4);
       p.legs = foot(0.12, 0);
       p.leftArm = folded(p, swing(4 + k.by(Flaw.elbows, 52 * (1 - k.t)), 3), swing(k.at(116, 10), k.at(-10, 0)), thumb: over);
-      p.rightArm = _idle(p, -1);
+      p.rightArm = idle(p, -1);
       final link = p.grip(1) + V3(0, 0.1, 0.02);
       final g = Gear()
         ..grab(p, 1)
@@ -548,7 +512,7 @@ final cableMoves = <Move>[
     setup: ('One handle on the high pulley, elbow against the ribs.', 'Une poignée à la poulie haute, coude contre les côtes.'),
     go: ('Straighten the arm down without moving the elbow.', 'Tendez le bras vers le bas sans bouger le coude.'),
     back: ('Come back up slowly, just past a right angle.', 'Remontez lentement, juste au-delà de l\'angle droit.'),
-    wrong: const [_elbowsLeaving, _turning],
+    wrong: const [elbowsLeaving, leaning],
   ),
   Move(
     'cable-goblet-squat',
@@ -648,7 +612,7 @@ final cableMoves = <Move>[
       final hip = p.hipJoint(1);
       p.leftLeg = through(hip, hip + V3(sin(a), -cos(a), 0.14).unit * 0.44, hip + V3(sin(a), -cos(a), 0.14).unit * 0.862, follow: 90);
       p.leftArm = Arm(V3(0.62, 1.08, 0.04), elbow: V3(0, -1, -0.5), thumb: V3.up);
-      p.rightArm = _idle(p, -1);
+      p.rightArm = idle(p, -1);
       final ankle = p.legFrames[0].foot.o;
       final g = Gear()
         ..disc(ankle + p.legFrames[0].shin.r.y * 0.035, p.legFrames[0].shin.r.y, 0.056, 0.05, Paints.dark)
@@ -678,7 +642,7 @@ final cableMoves = <Move>[
       p.legs = foot(0.24, 0, out: 14, kneeOut: 0.2);
       final turn = rad(k.at(50, -46)), rise = rad(k.at(30, -44));
       final mid = (p.shoulder(1) + p.shoulder(-1)) * 0.5;
-      _clasp(p, mid + V3(cos(rise) * sin(turn), sin(rise), cos(rise) * cos(turn)) * 0.52, V3(0.5, -1, 0));
+      clasp(p, mid + V3(cos(rise) * sin(turn), sin(rise), cos(rise) * cos(turn)) * 0.52, V3(0.5, -1, 0));
       final g = Gear()..rod(p.grip(1), p.grip(-1), 0.016, Paints.dark);
       tower(g, p.grip(1), V3(1.02, 1.92, 0.42));
       return Shot(p, g);
@@ -705,7 +669,7 @@ final cableMoves = <Move>[
     act: (k) {
       final p = standing(k, hip: 0.915, turn: k.by(Flaw.swing, 38 * k.t), lean: 2);
       p.legs = foot(0.19, 0, kneeOut: 0.2);
-      _clasp(p, p.chest(V3(0, 0.1, k.at(0.2, 0.55))), V3(1, -0.7, -0.4));
+      clasp(p, p.chest(V3(0, 0.1, k.at(0.2, 0.55))), V3(1, -0.7, -0.4));
       final g = Gear()..rod(p.grip(1), p.grip(-1), 0.016, Paints.dark);
       tower(g, p.grip(1), V3(1.02, p.chest(V3(0, 0.1, 0)).y, 0.2));
       return Shot(p, g);

@@ -126,6 +126,37 @@ Shot legPress(Take k, {double feet = 0.15, double knees = 0.42, bool calves = fa
   return Shot(p, g);
 }
 
+/// On the sled of a hack squat, the feet at [feet]. With [calves], only the ankles move, on the edge of the plate.
+Shot hackSquat(Take k, {double feet = 0.16, double knees = 0.34, bool calves = false}) {
+  const lean = -32.0;
+  final slide = M3.pitch(rad(lean)).y; // the sled runs along the back
+  final tip = M3.pitch(rad(k.at(-30, 22)));
+  final ankle = const V3(0, 0.205, 0.47) + tip(const V3(0, ankleHeight, -0.115));
+  final hip = calves ? ankle + slide * (0.855 - k.by(Flaw.lock, 0.1 * (1 - k.t))) : const V3(0, 1.03, -0.12) - slide * k.at(0.05, 0.47);
+  final heels = k.by(Flaw.heels, k.t);
+  final p = Pose(hip: hip + V3(0, 0, k.by(Flaw.sag, 0.10 * k.t)), lean: lean, round: k.by(Flaw.sag, 34 * k.t), neck: 12);
+  final r = M3.pitch(rad(-14 + 24 * heels));
+  p.legs = Leg(V3(feet, 0.30 + 0.035 * heels, 0.425), knee: V3(knees + k.by(Flaw.kneesIn, -1.5), 0.6, 1), toes: r(const V3(0.25, 0, 1)), sole: r(const V3(0, -1, 0)));
+  if (calves) p.legs = Leg(V3(feet, ankle.y, ankle.z), knee: const V3(0.05, 0.6, 1), toes: tip(const V3(0.1, 0, 1)), sole: tip(const V3(0, -1, 0)));
+  p.arms = Arm(p.fromShoulders(0.215, 0.045, 0.175), elbow: p.chest.r(const V3(0.4, -1, 0.25)), thumb: p.chest.r(const V3(0, 1, 0)));
+  final back = Pose(hip: hip, lean: lean);
+  final g = Gear()
+    ..backrest(back, from: -0.08, to: 0.62, width: 0.34)
+    ..box(V3(0, calves ? 0.15 : 0.175, calves ? 0.63 : 0.50), 0.60, 0.04, 0.50, Paints.dark, r: M3.pitch(rad(-14)))
+    ..box(const V3(0, 0.08, 0.46), 0.5, 0.16, 0.06, Paints.frame);
+  for (final s in [1.0, -1.0]) {
+    final low = const V3(0, 1.03, -0.12) - slide * 0.80 + M3.pitch(rad(lean)).z * -0.24;
+    g
+      ..box(back.fromShoulders(s * 0.155, 0.075, 0.02), 0.11, 0.06, 0.20, Paints.pad, r: back.chest.r, round: 0.02)
+      ..rod(back.fromShoulders(s * 0.21, 0.09, 0.0), back.fromShoulders(s * 0.21, 0.0, 0.22), 0.016, Paints.dark)
+      ..rod(low + V3(s * 0.22, 0, 0), low + V3(s * 0.22, 0, 0) + slide * 1.62, 0.022, Paints.steel)
+      ..rod(low + V3(s * 0.22, 0, 0) + slide * 1.5, V3(s * 0.22, 0.03, (low + slide * 1.5).z), 0.024, Paints.frame)
+      ..disc(back.pelvis(V3(s * 0.33, 0.12, -0.24)), V3.left, 0.20, 0.05, Paints.plate(20))
+      ..rod(back.pelvis(V3(s * 0.20, 0.12, -0.24)), back.pelvis(V3(s * 0.42, 0.12, -0.24)), 0.022, Paints.steel);
+  }
+  return Shot(p, g);
+}
+
 final legMoves = <Move>[
   Move(
     'squat',
@@ -175,32 +206,7 @@ final legMoves = <Move>[
     path: false,
     works: const [Region.quads],
     helps: const [Region.glutes],
-    act: (k) {
-      const lean = -32.0;
-      final slide = M3.pitch(rad(lean)).y; // the sled runs along the back
-      final hip = const V3(0, 1.03, -0.12) - slide * k.at(0.05, 0.47);
-      final heels = k.by(Flaw.heels, k.t);
-      final p = Pose(hip: hip + V3(0, 0, k.by(Flaw.sag, 0.10 * k.t)), lean: lean, round: k.by(Flaw.sag, 34 * k.t), neck: 12);
-      final r = M3.pitch(rad(-14 + 24 * heels));
-      p.legs = Leg(V3(0.16, 0.30 + 0.035 * heels, 0.425), knee: V3(0.34 + k.by(Flaw.kneesIn, -1.5), 0.6, 1), toes: r(const V3(0.25, 0, 1)), sole: r(const V3(0, -1, 0)));
-      p.arms = Arm(p.fromShoulders(0.215, 0.045, 0.175), elbow: p.chest.r(const V3(0.4, -1, 0.25)), thumb: p.chest.r(const V3(0, 1, 0)));
-      final back = Pose(hip: hip, lean: lean);
-      final g = Gear()
-        ..backrest(back, from: -0.08, to: 0.62, width: 0.34)
-        ..box(const V3(0, 0.175, 0.50), 0.60, 0.04, 0.50, Paints.dark, r: M3.pitch(rad(-14)))
-        ..box(const V3(0, 0.08, 0.46), 0.5, 0.16, 0.06, Paints.frame);
-      for (final s in [1.0, -1.0]) {
-        final low = const V3(0, 1.03, -0.12) - slide * 0.80 + M3.pitch(rad(lean)).z * -0.24;
-        g
-          ..box(back.fromShoulders(s * 0.155, 0.075, 0.02), 0.11, 0.06, 0.20, Paints.pad, r: back.chest.r, round: 0.02)
-          ..rod(back.fromShoulders(s * 0.21, 0.09, 0.0), back.fromShoulders(s * 0.21, 0.0, 0.22), 0.016, Paints.dark)
-          ..rod(low + V3(s * 0.22, 0, 0), low + V3(s * 0.22, 0, 0) + slide * 1.62, 0.022, Paints.steel)
-          ..rod(low + V3(s * 0.22, 0, 0) + slide * 1.5, V3(s * 0.22, 0.03, (low + slide * 1.5).z), 0.024, Paints.frame)
-          ..disc(back.pelvis(V3(s * 0.33, 0.12, -0.24)), V3.left, 0.20, 0.05, Paints.plate(20))
-          ..rod(back.pelvis(V3(s * 0.20, 0.12, -0.24)), back.pelvis(V3(s * 0.42, 0.12, -0.24)), 0.022, Paints.steel);
-      }
-      return Shot(p, g);
-    },
+    act: hackSquat,
     setup: ('Back and hips flat on the pad, feet in the middle of the plate, shoulder width.', 'Dos et bassin plaqués, pieds au milieu du plateau, à largeur d\'épaules.'),
     go: ('Lower under control until the knees reach a right angle, or deeper if the hips stay on the pad.', 'Descendez en contrôlant jusqu\'à l\'angle droit des genoux, ou plus bas si le bassin reste plaqué.'),
     back: ('Push through the whole foot, without snapping the knees straight.', 'Poussez avec tout le pied, sans claquer les genoux en haut.'),

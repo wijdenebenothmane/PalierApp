@@ -11,45 +11,23 @@ import 'stations.dart';
 
 /// Lying presses. t = 0 with the arms straight, 1 with the weight on the chest.
 /// [touch] is how far up the torso the weight comes down; on [rails], in a Smith machine.
-Shot benchPress(Take k, {double incline = 0, double width = 0.40, double touch = 0.31, V3 elbow = const V3(0.25, -1, 0.15), bool dumbbells = false, bool rails = false}) {
-  final p = lying(k, y: incline > 0 ? 0.50 : incline < 0 ? 0.62 : 0.55, incline: incline, reach: k.by(Flaw.shrug, 0.03), feet: 0.25, footZ: incline > 0 ? 0.40 : 0.36);
+Shot benchPress(Take k, {double incline = 0, double width = 0.40, double touch = 0.31, V3 elbow = const V3(0.25, -1, 0.15), bool dumbbells = false, bool rails = false, V3 thumb = over}) {
+  final p = onBench(k, incline);
   final flare = k.by(Flaw.flare, 1), bent = k.by(Flaw.wrists, 1);
-  if (incline < 0) p.legs = through(p.hipJoint(1), const V3(0.13, 0.71, 0.43), const V3(0.13, 0.35, 0.64), follow: 95);
   final low = p.pelvis(V3(width + (dumbbells ? 0.015 : 0), touch + 0.115 * flare, dumbbells ? 0.135 : 0.150));
   // The weight travels in a shallow curve, down towards the feet; on rails, straight down.
   final top = press(p, dumbbells ? 0.19 : width, rails ? low.z : p.shoulder(1).z + 0.02);
   final grip = k.move(top, low) + V3(0, 0, rails ? 0 : 0.03 * sin(pi * k.t));
-  p.arms = Arm(grip, elbow: mix(elbow, const V3(0.7, -1, -0.75), flare), thumb: over, hand: bent > 0 ? const V3(0, 0.45, -1) : null);
+  p.arms = Arm(grip, elbow: mix(elbow, const V3(0.7, -1, -0.75), flare), thumb: thumb, hand: bent > 0 ? const V3(0, 0.45, -1) : null);
   final g = Gear();
-  if (incline > 0) {
-    g
-      ..pad(const V3(0, 0.395, -0.10), const V3(0, 0.395, 0.24), V3.up)
-      ..backrest(p, to: 0.66, width: 0.28)
-      ..rod(p.pelvis(const V3(0, 0.50, -0.18)), V3(0, 0.03, p.pelvis(const V3(0, 0.50, -0.18)).z), 0.026, Paints.frame)
-      ..rod(const V3(0, 0.05, -0.80), const V3(0, 0.05, 0.22), 0.026, Paints.frame)
-      ..rod(const V3(0, 0.05, 0.16), const V3(0, 0.33, 0.16), 0.026, Paints.frame)
-      ..box(const V3(0, 0.025, 0.18), 0.5, 0.05, 0.07, Paints.frame);
-  } else if (incline < 0) {
-    final head = p.pelvis(const V3(0, 0.50, -0.18)), seat = p.pelvis(const V3(0, 0, -0.18));
-    g
-      ..backrest(p, from: -0.12, to: 0.68, width: 0.28)
-      ..rod(head, V3(0, 0.03, head.z), 0.026, Paints.frame)
-      ..rod(seat, V3(0, 0.03, seat.z), 0.026, Paints.frame)
-      ..rod(V3(0, 0.04, head.z - 0.10), const V3(0, 0.04, 0.50), 0.026, Paints.frame)
-      ..rod(const V3(0, 0.04, 0.46), const V3(0, 0.56, 0.40), 0.026, Paints.frame)
-      ..rod(const V3(0, 0.42, 0.42), const V3(0, 0.44, 0.70), 0.02, Paints.frame)
-      ..roller(const V3(0, 0.57, 0.40), half: 0.24)
-      ..roller(const V3(0, 0.45, 0.70), half: 0.24);
-  } else {
-    g.bench(0.445, -0.86, 0.20);
-  }
+  benchUnder(g, p, incline);
   dumbbells ? g.dumbbells(p) : g.bar(p, k);
   if (rails) smith(g, p.grip(1), post: p.grip(1).z - 0.50);
   return Shot(p, g);
 }
 
 /// Seated machine presses, pushing along [way].
-Shot _machinePress(Take k, {double y = 0.88, V3 way = const V3(0, 0.02, 1), double travel = 0.40}) {
+Shot machinePress(Take k, {double y = 0.88, V3 way = const V3(0, 0.02, 1), double travel = 0.40}) {
   final p = seated(k, y: 0.53, lean: -10, reach: k.at(-0.02, 0.02), feet: 0.22, footZ: 0.40);
   final from = V3(0.36, y + k.by(Flaw.flare, 0.09), 0.14);
   p.arms = Arm(from + way.unit * k.at(0, travel) - V3(k.at(0, 0.09), 0, 0), elbow: mix(const V3(0.55, -0.55, -1), const V3(1, 0.55, -0.6), k.by(Flaw.flare, 1)), thumb: over);
@@ -162,7 +140,7 @@ final chestMoves = <Move>[
     yaw: 52,
     works: const [Region.chest],
     helps: const [Region.triceps, Region.frontDelt],
-    act: _machinePress,
+    act: machinePress,
     setup: ('Seat height so the handles are level with mid-chest. Back flat on the pad.', 'Siège réglé pour avoir les poignées à mi-poitrine. Dos plaqué au dossier.'),
     go: ('Push the handles forward until the arms are almost straight.', 'Poussez les poignées vers l\'avant jusqu\'à presque tendre les bras.'),
     back: ('Come back slowly until you feel the chest stretch.', 'Revenez lentement jusqu\'à sentir les pectoraux s\'étirer.'),
@@ -173,7 +151,7 @@ final chestMoves = <Move>[
     yaw: 52,
     works: const [Region.chest, Region.frontDelt],
     helps: const [Region.triceps],
-    act: (k) => _machinePress(k, y: 0.94, way: const V3(0, 0.62, 1), travel: 0.43),
+    act: (k) => machinePress(k, y: 0.94, way: const V3(0, 0.62, 1), travel: 0.43),
     setup: ('Handles level with the upper chest, shoulder blades pinched on the pad.', 'Poignées à hauteur du haut de la poitrine, omoplates serrées contre le dossier.'),
     go: ('Push up and forward, along the path of the machine.', 'Poussez vers le haut et l\'avant, en suivant la machine.'),
     back: ('Return under control, without letting the plates touch.', 'Revenez en contrôlant, sans laisser les plaques se toucher.'),

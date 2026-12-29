@@ -187,6 +187,37 @@ export const legPress = (k: Take, { feet = 0.15, knees = 0.42, calves = false }:
   return new Shot(p, g);
 };
 
+/** On the sled of a hack squat, the feet at `feet`. With `calves`, only the ankles move, on the edge of the plate. */
+export const hackSquat = (k: Take, { feet = 0.16, knees = 0.34, calves = false }: { feet?: number; knees?: number; calves?: boolean } = {}) => {
+  const lean = -32;
+  const slide = M3.pitch(rad(lean)).y;
+  // the sled runs along the back
+  const tip = M3.pitch(rad(k.at(-30, 22)));
+  const ankle = new V3(0, 0.205, 0.47).add(tip.of(new V3(0, ankleHeight, -0.115)));
+  const hip = calves ? ankle.add(slide.mul(0.855 - k.by('lock', 0.1 * (1 - k.t)))) : new V3(0, 1.03, -0.12).sub(slide.mul(k.at(0.05, 0.47)));
+  const heels = k.by('heels', k.t);
+  const p = new Pose({ hip: hip.add(new V3(0, 0, k.by('sag', 0.1 * k.t))), lean, round: k.by('sag', 34 * k.t), neck: 12 });
+  const r = M3.pitch(rad(-14 + 24 * heels));
+  p.legs = new Leg(new V3(feet, 0.3 + 0.035 * heels, 0.425), { knee: new V3(knees + k.by('kneesIn', -1.5), 0.6, 1), toes: r.of(new V3(0.25, 0, 1)), sole: r.of(new V3(0, -1, 0)) });
+  if (calves) p.legs = new Leg(new V3(feet, ankle.y, ankle.z), { knee: new V3(0.05, 0.6, 1), toes: tip.of(new V3(0.1, 0, 1)), sole: tip.of(new V3(0, -1, 0)) });
+  p.arms = new Arm(p.fromShoulders(0.215, 0.045, 0.175), { elbow: p.chest.r.of(new V3(0.4, -1, 0.25)), thumb: p.chest.r.of(new V3(0, 1, 0)) });
+  const back = new Pose({ hip, lean });
+  const g = new Gear()
+    .backrest(back, { from: -0.08, to: 0.62, width: 0.34 })
+    .box(new V3(0, calves ? 0.15 : 0.175, calves ? 0.63 : 0.5), 0.6, 0.04, 0.5, Paints.dark, { r: M3.pitch(rad(-14)) })
+    .box(new V3(0, 0.08, 0.46), 0.5, 0.16, 0.06, Paints.frame);
+  for (const s of [1, -1]) {
+    const low = new V3(0, 1.03, -0.12).sub(slide.mul(0.8)).add(M3.pitch(rad(lean)).z.mul(-0.24));
+    g.box(back.fromShoulders(s * 0.155, 0.075, 0.02), 0.11, 0.06, 0.2, Paints.pad, { r: back.chest.r, round: 0.02 })
+      .rod(back.fromShoulders(s * 0.21, 0.09, 0), back.fromShoulders(s * 0.21, 0, 0.22), 0.016, Paints.dark)
+      .rod(low.add(new V3(s * 0.22, 0, 0)), low.add(new V3(s * 0.22, 0, 0)).add(slide.mul(1.62)), 0.022, Paints.steel)
+      .rod(low.add(new V3(s * 0.22, 0, 0)).add(slide.mul(1.5)), new V3(s * 0.22, 0.03, low.add(slide.mul(1.5)).z), 0.024, Paints.frame)
+      .disc(back.pelvis.of(new V3(s * 0.33, 0.12, -0.24)), V3.left, 0.2, 0.05, Paints.plate(20))
+      .rod(back.pelvis.of(new V3(s * 0.2, 0.12, -0.24)), back.pelvis.of(new V3(s * 0.42, 0.12, -0.24)), 0.022, Paints.steel);
+  }
+  return new Shot(p, g);
+};
+
 export const legMoves = [
   new Move('squat', {
     yaw: 48,
@@ -243,32 +274,7 @@ export const legMoves = [
     path: false,
     works: ['quads'],
     helps: ['glutes'],
-    act: (k) => {
-      const lean = -32;
-      const slide = M3.pitch(rad(lean)).y;
-      // the sled runs along the back
-      const hip = new V3(0, 1.03, -0.12).sub(slide.mul(k.at(0.05, 0.47)));
-      const heels = k.by('heels', k.t);
-      const p = new Pose({ hip: hip.add(new V3(0, 0, k.by('sag', 0.1 * k.t))), lean, round: k.by('sag', 34 * k.t), neck: 12 });
-      const r = M3.pitch(rad(-14 + 24 * heels));
-      p.legs = new Leg(new V3(0.16, 0.3 + 0.035 * heels, 0.425), { knee: new V3(0.34 + k.by('kneesIn', -1.5), 0.6, 1), toes: r.of(new V3(0.25, 0, 1)), sole: r.of(new V3(0, -1, 0)) });
-      p.arms = new Arm(p.fromShoulders(0.215, 0.045, 0.175), { elbow: p.chest.r.of(new V3(0.4, -1, 0.25)), thumb: p.chest.r.of(new V3(0, 1, 0)) });
-      const back = new Pose({ hip, lean });
-      const g = new Gear()
-        .backrest(back, { from: -0.08, to: 0.62, width: 0.34 })
-        .box(new V3(0, 0.175, 0.5), 0.6, 0.04, 0.5, Paints.dark, { r: M3.pitch(rad(-14)) })
-        .box(new V3(0, 0.08, 0.46), 0.5, 0.16, 0.06, Paints.frame);
-      for (const s of [1, -1]) {
-        const low = new V3(0, 1.03, -0.12).sub(slide.mul(0.8)).add(M3.pitch(rad(lean)).z.mul(-0.24));
-        g.box(back.fromShoulders(s * 0.155, 0.075, 0.02), 0.11, 0.06, 0.2, Paints.pad, { r: back.chest.r, round: 0.02 })
-          .rod(back.fromShoulders(s * 0.21, 0.09, 0), back.fromShoulders(s * 0.21, 0, 0.22), 0.016, Paints.dark)
-          .rod(low.add(new V3(s * 0.22, 0, 0)), low.add(new V3(s * 0.22, 0, 0)).add(slide.mul(1.62)), 0.022, Paints.steel)
-          .rod(low.add(new V3(s * 0.22, 0, 0)).add(slide.mul(1.5)), new V3(s * 0.22, 0.03, low.add(slide.mul(1.5)).z), 0.024, Paints.frame)
-          .disc(back.pelvis.of(new V3(s * 0.33, 0.12, -0.24)), V3.left, 0.2, 0.05, Paints.plate(20))
-          .rod(back.pelvis.of(new V3(s * 0.2, 0.12, -0.24)), back.pelvis.of(new V3(s * 0.42, 0.12, -0.24)), 0.022, Paints.steel);
-      }
-      return new Shot(p, g);
-    },
+    act: (k) => hackSquat(k),
     setup: ['Back and hips flat on the pad, feet in the middle of the plate, shoulder width.', "Dos et bassin plaqués, pieds au milieu du plateau, à largeur d'épaules."],
     go: [
       'Lower under control until the knees reach a right angle, or deeper if the hips stay on the pad.',

@@ -104,7 +104,7 @@ web                         the site, in Angular (see web/README.md)
 tools                       local database, start script, end-to-end checks, icons, the 3D figure and the small pictures
 ```
 
-The rules in the table above live in `Progression/ProgressionEngine.cs`, a pure function. Those of the plan are in `Planning`: its sessions are computed, and only the week and the ticks are stored. The exercise list, with French and English names and nicknames, is in `Catalog/ExerciseCatalog.cs`. The choice of machine, cable and Smith machine exercises follows the names in [GymBells](https://github.com/gellyfish-ai/gymbells-exercises) (CC BY-NC 4.0); their guides, movements and pictures are Palier's own.
+The rules in the table above live in `Progression/ProgressionEngine.cs`, a pure function. Those of the plan are in `Planning`: its sessions are computed, and only the week and the ticks are stored. The exercise list, with French and English names and nicknames, is in `Catalog/ExerciseCatalog.cs`. The choice of machine, cable and Smith machine exercises follows the names in [GymBells](https://github.com/gellyfish-ai/gymbells-exercises) (CC BY-NC 4.0) and in the [open dataset](https://github.com/hasaneyldrm/exercises-dataset) above; their guides, movements and pictures are Palier's own.
 
 ```
 dotnet test --project tests/Palier.Tests/Palier.Tests.csproj
