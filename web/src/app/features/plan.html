@@ -45,8 +45,8 @@
                 <span class="strong" style="display: block">{{ day.name }}</span>
                 <p-facts class="ink2" style="margin: 3px 0 8px" [facts]="factsOf(day)" />
                 @for (i of day.items; track $index) {
-                  @if (i.cardio; as c) {<span class="row top small" style="padding: 2px 0"><span class="grow" [class.ink3]="c.entryId">{{ machineName(c.machine) }}</span><span class="ink2" style="margin-left: 10px">{{ durationLabel(c.effort.minutes) }}</span></span>}
-                  @else if (i.exercise; as e) {<span class="row top small" style="padding: 2px 0"><span class="grow" [class.ink3]="e.done">{{ e.name }}</span>@if (e.raised) {<p-icon name="arrow_upward" class="heavier" [size]="14" style="margin: 2px 0 0 10px" />}<span class="ink2" [style.margin-left.px]="e.raised ? 0 : 10">{{ weights(e) }}</span></span>}
+                  @if (i.cardio; as c) {<span class="row top small" style="padding: 2px 0"><span class="grow" [class.ink3]="c.entryId || c.skipped">{{ machineName(c.machine) }}</span><span class="ink2" style="margin-left: 10px">{{ isLeftOut(c) ? t('Skipped', 'Non fait') : durationLabel(c.effort.minutes) }}</span></span>}
+                  @else if (i.exercise; as e) {<span class="row top small" style="padding: 2px 0"><span class="grow" [class.ink3]="e.done || e.skipped">{{ e.name }}</span>@if (e.raised) {<p-icon name="arrow_upward" class="heavier" [size]="14" style="margin: 2px 0 0 10px" />}<span class="ink2" [style.margin-left.px]="e.raised ? 0 : 10">{{ e.leftOut ?? weights(e) }}</span></span>}
                 }
               </span>
               <p-dot style="margin-left: 10px" [status]="day.status" [size]="24" />

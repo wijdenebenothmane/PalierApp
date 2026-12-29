@@ -59,6 +59,7 @@ A new account starts with a few questions: the weekly routine (push pull legs, o
 - **Limits:** a weight never goes past twice where it began. Exercises without weight gain one rep per period instead, 10 at most.
 - **Ticking off:** a set ticked in the plan is an ordinary set in the journal, so records, charts and Claude see it too.
 - **Another session than planned:** log pull on a push day and Claude makes that day pull, and moves push to where pull was that week. The other weeks stay as they are. "Legs tomorrow instead" and "no training on Friday" work too.
+- **Finished without all of it:** tell Claude "I'm done, I skipped the wrist curl" and the day counts as done, with that exercise marked as skipped. It does not count towards its next weight. This also works for this week and last week.
 - **Changes:** exercises can be added, swapped, changed or removed at any time. Sessions already past keep what was planned then.
 - **Calories:** estimated from body weight and the time a session takes, rests included. An order of magnitude, not a measurement.
 

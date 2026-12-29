@@ -111,7 +111,7 @@ public sealed class PlanRepository(AppDbContext db) : IPlanRepository
 
     public Task<Plan?> GetAsync(Guid userId, CancellationToken ct) =>
         db.Plans.Include(p => p.Days).ThenInclude(d => d.Exercises).ThenInclude(e => e.Exercise)
-            .Include(p => p.Days).ThenInclude(d => d.Cardio).Include(p => p.Moves)
+            .Include(p => p.Days).ThenInclude(d => d.Cardio).Include(p => p.Moves).Include(p => p.Skips)
             .AsSplitQuery().FirstOrDefaultAsync(p => p.UserId == userId, ct);
 }
 

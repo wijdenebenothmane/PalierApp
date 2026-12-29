@@ -162,7 +162,10 @@ export interface PlannedCardio {
   readonly at: number;
   readonly kcal: number;
   readonly note: string | null;
+  /** The day was closed without it. */
+  readonly skipped?: boolean;
 }
+export const isLeftOut = (c: PlannedCardio) => !!c.skipped && !c.entryId;
 
 /** The exercises of a day with its cardio at its places among them. */
 export function interleave<E, C extends { readonly at: number }>(exercises: readonly E[], cardio: readonly C[]) {

@@ -1,7 +1,7 @@
 import { Component, computed, effect, inject, input, linkedSignal, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { messageOf } from '../core/api';
-import { PlannedCardio, describeEffort, machineName } from '../core/cardio';
+import { PlannedCardio, describeEffort, isLeftOut, machineName } from '../core/cardio';
 import { isoDate, parseDate, t, today } from '../core/i18n';
 import { PlannedExercise, PlannedSet } from '../core/plan';
 import { Store } from '../core/store';
@@ -67,6 +67,7 @@ export class SessionPage extends View {
   protected readonly swipes = swipes;
   protected readonly machineName = machineName;
   protected readonly describeEffort = describeEffort;
+  protected readonly isLeftOut = isLeftOut;
   protected readonly factsOf = factsOf;
   protected readonly now = today();
   protected readonly plan = this.store.plan;
@@ -74,8 +75,8 @@ export class SessionPage extends View {
   protected readonly day = computed(() => this.store.dates().get(this.date()) ?? null);
   protected readonly known = computed(() => this.store.datesKnown(this.at(), this.at()));
   protected readonly error = signal<string | null>(null);
-  protected readonly open = computed(() => this.day()?.exercises.filter((e) => e.planned && !e.done) ?? []);
-  protected readonly openCardio = computed(() => this.day()?.cardio.filter((c) => c.planCardioId && !c.entryId) ?? []);
+  protected readonly open = computed(() => this.day()?.exercises.filter((e) => e.planned && !e.done && !e.skipped) ?? []);
+  protected readonly openCardio = computed(() => this.day()?.cardio.filter((c) => c.planCardioId && !c.entryId && !c.skipped) ?? []);
   protected readonly subtitle = computed(() => {
     const day = this.day()!, plan = this.plan();
     return this.fullDay(day.date) + (day.focus && plan ? t(`, week ${day.week} of ${plan.weeks}`, `, semaine ${day.week} sur ${plan.weeks}`) : '');

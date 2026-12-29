@@ -20,9 +20,9 @@ import { View } from './view';
       <p-facts class="quiet" [facts]="facts()" />
       <div class="chips mt16 mb16">
         @for (i of day().items; track $index) {
-          @if (i.cardio; as c) {<a class="one" [routerLink]="['/cardio', c.machine]" [attr.aria-label]="name(c.machine)"><p-machine [class.past]="c.entryId" [slug]="c.machine" [size]="64" />@if (c.entryId) {<p-icon name="check_circle" class="lit-green" [size]="28" />}</a>}
+          @if (i.cardio; as c) {<a class="one" [routerLink]="['/cardio', c.machine]" [attr.aria-label]="name(c.machine)"><p-machine [class.past]="c.entryId || c.skipped" [slug]="c.machine" [size]="64" />@if (c.entryId) {<p-icon name="check_circle" class="lit-green" [size]="28" />}</a>}
           @else if (i.exercise; as e) {
-          <span class="one"><p-thumb [class.past]="e.done" [exerciseId]="e.exerciseId" [name]="e.name" [equipment]="e.equipment" [size]="64" [heavier]="e.raised && !e.done" />@if (e.done) {<p-icon name="check_circle" class="lit-green" [size]="28" />}</span>
+          <span class="one"><p-thumb [class.past]="e.done || e.skipped" [exerciseId]="e.exerciseId" [name]="e.name" [equipment]="e.equipment" [size]="64" [heavier]="e.raised && !e.done" />@if (e.done) {<p-icon name="check_circle" class="lit-green" [size]="28" />}</span>
           }
         }
       </div>

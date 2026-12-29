@@ -19,6 +19,7 @@
                 <a class="grow" [routerLink]="['/exercise', e.exerciseId]">
                   <span class="strong" style="display: block">{{ e.name }}</span><span class="small ink2" style="display: block">{{ muscleLabel(e.muscle) }}, {{ energy(e) }}</span>
                   @if (!e.planned) {<span class="tiny ink3" style="display: block">{{ t('Not in the plan', 'Hors planning') }}</span>}
+                  @if (e.leftOut; as why) {<span class="tiny ink3" style="display: block">{{ why }}</span>}
                   @if (e.raised) {<span class="tiny heavier" style="display: block">{{ t('New step: heavier than last period', 'Nouveau palier : plus dur que la période précédente') }}</span>}
                 </a>
                 @if (d.canTick && e.planned) {
@@ -42,7 +43,7 @@
               <a [routerLink]="['/cardio', c.machine]" [attr.aria-label]="machineName(c.machine)"><p-machine [slug]="c.machine" [size]="60" /></a>
               <button class="grow" [disabled]="!d.canTick" (click)="log.adjust(d, c)">
                 <span class="strong" style="display: block">{{ machineName(c.machine) }}</span><span class="small ink2" style="display: block">{{ describeEffort(c.machine, c.effort) }}</span>
-                <span class="tiny ink3" style="display: block">{{ c.kcal }} kcal{{ c.planCardioId ? '' : t(', not in the plan', ', hors planning') }}{{ c.note ? ' · ' + c.note : '' }}</span>
+                <span class="tiny ink3" style="display: block">{{ c.kcal }} kcal{{ c.planCardioId ? '' : t(', not in the plan', ', hors planning') }}{{ isLeftOut(c) ? t(', skipped', ', non fait') : '' }}{{ c.note ? ' · ' + c.note : '' }}</span>
               </button>
               @if (c.planCardioId) {
                 <button class="tick" role="checkbox" [disabled]="!d.canTick" [attr.aria-checked]="!!c.entryId" [attr.aria-label]="machineName(c.machine)" (click)="log.tick(d, c)"><i>@if (c.entryId) {<p-icon name="check" />}</i></button>

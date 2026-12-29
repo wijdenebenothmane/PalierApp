@@ -214,7 +214,7 @@ class PlanCardio {
 
 /// Cardio on one date: [effort] is what was done or, until then, what is [asked].
 class PlannedCardio {
-  const PlannedCardio({this.planCardioId, this.entryId, required this.machine, this.asked, required this.effort, required this.at, required this.kcal, this.note});
+  const PlannedCardio({this.planCardioId, this.entryId, required this.machine, this.asked, required this.effort, required this.at, required this.kcal, this.note, this.skipped = false});
 
   PlannedCardio.fromJson(Json j)
       : planCardioId = j['planCardioId'],
@@ -224,7 +224,8 @@ class PlannedCardio {
         effort = CardioEffort.fromJson(j['effort']),
         at = j['at'],
         kcal = j['kcal'],
-        note = j['note'];
+        note = j['note'],
+        skipped = j['skipped'] ?? false;
 
   final String? planCardioId, entryId, note;
   final String machine;
@@ -232,7 +233,11 @@ class PlannedCardio {
   final CardioEffort effort;
   final int at, kcal;
 
+  /// The day was closed without it.
+  final bool skipped;
+
   bool get planned => planCardioId != null;
+  bool get leftOut => skipped && !done;
   bool get done => entryId != null;
   String get name => machineOf(machine).name;
   CardioEntry entryOn(DateTime date) => CardioEntry(id: entryId ?? newId(), date: date, machine: machine, effort: effort, note: note, planCardioId: planCardioId);

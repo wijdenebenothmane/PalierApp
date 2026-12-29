@@ -30,7 +30,7 @@ public static class McpSetup
 
         "What should I lift today?": call get_plan_day. If the user has a training plan it answers with the session, and what they log that day ticks it off. Without a plan, or for "is it time to go heavier?", call whats_next.
 
-        Keeping the plan true. When an answer to log_workout holds `planMismatch`, the user did another session than the one planned, say pull on a push day. Call adjust_plan with that date straight away: it makes that day a pull day and moves push to where pull was. Then say in one sentence what moved. If it answers with `leftOver`, ask whether to put that session on one of `freeDays` or to skip it. To undo, call adjust_plan again with the session that was there. adjust_plan changes single dates only. When the user wants other exercises in a session from now on, use change_plan_exercises; do not do that just because they did something different once.
+        Keeping the plan true. When an answer to log_workout holds `planMismatch`, the user did another session than the one planned, say pull on a push day. Call adjust_plan with that date straight away: it makes that day a pull day and moves push to where pull was. Then say in one sentence what moved. If it answers with `leftOver`, ask whether to put that session on one of `freeDays` or to skip it. To undo, call adjust_plan again with the session that was there. adjust_plan changes single dates only. When the user is finished without having done everything, on that day or since last week ("I'm done, I skipped the wrist curl", "mark yesterday as complete"), call close_session: the day then counts as done and what they left out is marked as skipped. Never log sets they did not do to complete a day. When the user wants other exercises in a session from now on, use change_plan_exercises; do not do that just because they did something different once.
 
         Cardio (treadmill, bikes, elliptical, stairs, rower, ski) is not an exercise with sets: call log_cardio, never log_workout, with the minutes and whatever else they said. Pass on the calories and any record.
 
@@ -202,10 +202,10 @@ public sealed class PalierTools(
                     found.Focus, planDay = found.PlanDay, found.Status, restBetweenSetsSeconds = plan.RestSeconds, pauseBetweenRepsSeconds = plan.RepPauseSeconds,
                     kcalPlanned = Math.Round(found.Exercises.Where(e => e.Planned).Sum(e => e.KcalPerSet * e.Sets.Count) + found.Cardio.Where(c => c.PlanCardioId is not null).Sum(c => c.Kcal)),
                     kcalBurned = Math.Round(found.Exercises.Sum(e => e.KcalPerSet * e.Sets.Count(s => s.Done)) + found.Cardio.Where(c => c.EntryId is not null).Sum(c => c.Kcal)),
-                    cardio = found.Cardio.Select(c => new { machine = CardioService.NameOf(c.Machine), done = c.EntryId is not null, c.Effort, c.Kcal }),
+                    cardio = found.Cardio.Select(c => new { machine = CardioService.NameOf(c.Machine), done = c.EntryId is not null, skipped = c.Skipped ? true : (bool?)null, c.Effort, c.Kcal }),
                     exercises = found.Exercises.Select(e => new
                     {
-                        e.Name, weightWentUp = e.Raised ? true : (bool?)null, machineNote = e.Note,
+                        e.Name, skipped = e.Skipped ? true : (bool?)null, weightWentUp = e.Raised ? true : (bool?)null, machineNote = e.Note,
                         toDo = Describe([.. e.Sets.Where(s => !s.Done).Select(s => new SetDto(s.WeightKg, s.Reps))]),
                         done = Describe([.. e.Sets.Where(s => s.Done).Select(s => new SetDto(s.WeightKg, s.Reps))])
                     })
@@ -232,6 +232,24 @@ public sealed class PalierTools(
                 r.Changed, r.Message, r.Date, r.LeftOver, r.LeftOverPlanDay, freeDays = r.FreeDays.Count > 0 ? r.FreeDays : null,
                 week = r.Week.Select(s => new { s.Date, weekday = s.Date.DayOfWeek, session = s.Focus, s.Status })
             };
+        });
+
+    [McpServerTool(Name = "close_session", Title = "Finish a session without all of it", Destructive = false, Idempotent = true)]
+    [Description("Calls the session of one date finished although some of it was not done: the day counts as done, and what was left out shows as skipped. For today, this week and last week. " +
+                 "Logged sets, records and other weeks stay as they are, and a skipped exercise does not count towards its next weight. Can be taken back with reopen.")]
+    public Task<object> CloseSession(
+        [Description("yyyy-MM-dd. Omit for today.")] DateOnly? date = null,
+        [Description("The exercises or cardio machines left out, in the user's words. Omit for everything that is still open.")] string[]? skipped = null,
+        [Description("True to take it back.")] bool reopen = false,
+        CancellationToken ct = default) =>
+        Run(async () =>
+        {
+            var (ids, machines) = (new List<Guid>(), new List<string>());
+            foreach (var name in skipped ?? [])
+                if (CardioCatalog.Match(name) is { } machine) machines.Add(machine.Slug);
+                else ids.Add((await exercises.FindAsync(user.RequireId(), name, ct)).Id);
+            var r = await plans.CloseAsync(user.RequireId(), date, ids, machines, reopen, ct);
+            return new { r.Message, r.Date, r.Status, r.Skipped, r.StillOpen };
         });
 
     [McpServerTool(Name = "change_plan_exercises", Title = "Change the exercises of a plan day", Destructive = true, Idempotent = true)]

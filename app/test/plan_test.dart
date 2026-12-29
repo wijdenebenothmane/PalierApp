@@ -37,6 +37,14 @@ void main() {
     expect(PlanDate.fromJson({..._curls(), 'date': '2026-03-02'}).planDay, DateTime.monday);
   });
 
+  test('a day closed without an exercise is done, and does not count on it any more', () {
+    final curls = _curls(done: [true, true, true]), one = (curls['exercises'] as List).single as Json;
+    final skipped = {...one, 'exerciseId': 'wrist', 'skipped': true, 'sets': [for (final s in one['sets'] as List) {...s as Json, 'done': false}]};
+    final day = PlanDate.fromJson({...curls, 'status': 'done', 'exercises': [one, skipped]});
+    expect((day.status, day.tasks, day.tasksDone, day.kcal), (SessionStatus.done, 3, 3, 30));
+    expect(day.exercises.map((e) => e.leftOut), [null, 'Skipped']);
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
   late FakeServer server;
   final key = isoDate(today());

@@ -21,4 +21,4 @@ public sealed record PlanCardioDto(Guid Id, string Machine, CardioEffort Effort,
 /// <param name="EntryId">Null while it is not done.</param>
 /// <param name="Asked">What the plan says, null when it says nothing.</param>
 /// <param name="Effort">What was done or, until then, what is asked.</param>
-public sealed record PlannedCardioDto(Guid? PlanCardioId, Guid? EntryId, string Machine, CardioEffort? Asked, CardioEffort Effort, int At, int Kcal, string? Note);
+public sealed record PlannedCardioDto(Guid? PlanCardioId, Guid? EntryId, string Machine, CardioEffort? Asked, CardioEffort Effort, int At, int Kcal, string? Note, bool Skipped = false);

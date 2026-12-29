@@ -218,12 +218,7 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
     {
         var context = await loader.LoadAsync(userId, ct);
         var schedule = Require(context);
-        var date = on ?? context.Today;
-        if (date < schedule.Plan.StartsOn || date > schedule.EndsOn)
-            throw new ValidationException("date", T("Your plan does not cover this date.", "Votre planning ne couvre pas cette date."));
-        // Older sessions have already decided the weights of today.
-        if (date < PlanSchedule.Monday(context.Today).AddDays(-7))
-            throw new ValidationException("date", T("Only this week, last week and what is to come can be changed.", "Seules cette semaine, la semaine dernière et la suite peuvent être modifiées."));
+        var date = Changeable(context, schedule, on);
 
         var before = schedule.DayOn(date);
         PlanDay? wanted;
@@ -271,6 +266,60 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
         PlanMoveDto Result(bool changed, string message, PlanDay? left) => new(changed, message, date, left?.Focus, left?.Weekday,
             left is null ? [] : [.. Week().Where(d => d >= context.Today && d >= schedule.Plan.StartsOn && d <= schedule.EndsOn && schedule.DayOn(d) is null && !context.HasTrained(d))],
             [.. Week().Where(d => schedule.DayOn(d) is not null).Select(d => Session(context, schedule, d, schedule.DayOn(d)!))]);
+    }
+
+    private static DateOnly Changeable(TrainingContext context, PlanSchedule schedule, DateOnly? on)
+    {
+        var date = on ?? context.Today;
+        if (date < schedule.Plan.StartsOn || date > schedule.EndsOn)
+            throw new ValidationException("date", T("Your plan does not cover this date.", "Votre planning ne couvre pas cette date."));
+        // Older sessions have already decided the weights of today.
+        if (date < PlanSchedule.Monday(context.Today).AddDays(-7))
+            throw new ValidationException("date", T("Only this week, last week and what is to come can be changed.", "Seules cette semaine, la semaine dernière et la suite peuvent être modifiées."));
+        return date;
+    }
+
+    /// <summary>
+    /// Calls a day finished without some of what it asked for: these exercises and machines, or everything still open when none is named.
+    /// What was logged stays as it is, and what was left out does not count as done. <paramref name="reopen"/> takes it back.
+    /// </summary>
+    public async Task<PlanCloseDto> CloseAsync(Guid userId, DateOnly? on, IReadOnlyList<Guid> exercises, IReadOnlyList<string> machines, bool reopen, CancellationToken ct)
+    {
+        var context = await loader.LoadAsync(userId, ct);
+        var schedule = Require(context);
+        var date = Changeable(context, schedule, on);
+        if (date > context.Today) throw new ValidationException("date", T("This session is still to come.", "Cette séance est encore à venir."));
+        var day = schedule.DayOn(date) ?? throw new NotFoundException(T("There is no session on that day.", "Il n'y a pas de séance ce jour-là."));
+
+        var cardio = PlanSchedule.Cardio(day, date);
+        var ticks = MatchCardio(cardio, context.Cardio.Where(c => c.Date == date)).Ticks;
+        List<(Guid Id, string Name, bool Named, bool Done)> items =
+        [
+            .. PlanSchedule.Exercises(day, date).Select(e => (e.Id, e.Exercise!.Name(Current), exercises.Contains(e.ExerciseId), context.SetsDone(e.ExerciseId, date) >= e.WeightsKg.Length)),
+            .. cardio.Select(c => (c.Id, CardioService.NameOf(c.Machine), machines.Contains(c.Machine), ticks.ContainsKey(c.Id)))
+        ];
+        foreach (var id in exercises.Where(id => PlanSchedule.Exercises(day, date).All(e => e.ExerciseId != id)))
+            throw new NotFoundException(T($"{context.Require(id).Name(Current)} is not in that session.", $"{context.Require(id).Name(Current)} n'est pas dans cette séance."));
+        foreach (var machine in machines.Where(m => cardio.All(c => c.Machine != m)))
+            throw new NotFoundException(T($"{CardioService.NameOf(machine)} is not in that session.", $"{CardioService.NameOf(machine)} n'est pas dans cette séance."));
+
+        var chosen = items.Where(i => i.Named || exercises.Count + machines.Count == 0).ToList();
+        if (reopen) schedule.Plan.Skips.RemoveAll(s => s.Date == date && chosen.Any(i => i.Id == s.ItemId));
+        else
+        {
+            if (!context.HasTrained(date) && context.Cardio.All(c => c.Date != date))
+                throw new ConflictException(T("Nothing is logged on that day. Make it a rest day instead.", "Rien n'est noté ce jour-là. Faites-en plutôt un jour de repos."));
+            foreach (var item in chosen.Where(i => !i.Done && !schedule.IsSkipped(i.Id, date)))
+                schedule.Plan.Skips.Add(new() { PlanId = schedule.Plan.Id, Plan = schedule.Plan, Date = date, ItemId = item.Id });
+        }
+        await unitOfWork.SaveChangesAsync(ct);
+
+        string[] skipped = [.. items.Where(i => !i.Done && schedule.IsSkipped(i.Id, date)).Select(i => i.Name)];
+        string[] open = [.. items.Where(i => !i.Done && !schedule.IsSkipped(i.Id, date)).Select(i => i.Name)];
+        var status = Status(context, schedule, date);
+        var said = status == SessionStatus.Done ? T($"{On(date)}: session done.", $"{On(date)} : séance terminée.") : T($"{On(date)}: session still open.", $"{On(date)} : séance encore ouverte.");
+        if (skipped.Length > 0) said += T($" Left out: {string.Join(", ", skipped)}.", $" Non fait : {string.Join(", ", skipped)}.");
+        return new(said, date, status, skipped, open);
     }
 
     /// <summary>Null when the workout of that date is the one planned, or fits no other session clearly better.</summary>
@@ -452,14 +501,14 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
             {
                 var done = context.SetsDone(e.ExerciseId, date);
                 any |= done > 0;
-                all &= done >= e.WeightsKg.Length;
+                all &= done >= e.WeightsKg.Length || schedule.IsSkipped(e.Id, date);
             }
             var asked = PlanSchedule.Cardio(day, date);
             if (asked.Count > 0)
             {
-                var ticked = MatchCardio(asked, context.Cardio.Where(c => c.Date == date)).Ticks.Count;
-                any |= ticked > 0;
-                all &= ticked == asked.Count;
+                var ticked = MatchCardio(asked, context.Cardio.Where(c => c.Date == date)).Ticks;
+                any |= ticked.Count > 0;
+                all &= asked.All(c => ticked.ContainsKey(c.Id) || schedule.IsSkipped(c.Id, date));
             }
         }
         return Status(context.Today, date, any, all);
@@ -551,9 +600,10 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
             var target = schedule.Target(e, date);
             var rows = Match(workout?.Exercises.FirstOrDefault(x => x.ExerciseId == e.ExerciseId)?.Sets ?? [], target.WeightsKg.Count);
             any |= rows.Any(r => r is not null);
-            all &= rows.All(r => r is not null);
+            var skipped = schedule.IsSkipped(e.Id, date) && rows.Any(r => r is null);
+            all &= skipped || rows.All(r => r is not null);
             return Exercise(e.Exercise!, true, target.Reps, e.StepKg, schedule.IsRaised(e, date),
-                [.. rows.Select((r, i) => r is null ? new PlannedSetDto(target.WeightsKg[i], target.Reps, false) : new(r.WeightKg, r.Reps, true))]);
+                [.. rows.Select((r, i) => r is null ? new PlannedSetDto(target.WeightsKg[i], target.Reps, false) : new(r.WeightKg, r.Reps, true))]) with { Skipped = skipped };
         }).ToList();
 
         foreach (var extra in (workout?.Exercises ?? []).Where(x => asked.All(e => e.ExerciseId != x.ExerciseId)).OrderBy(x => x.Position))
@@ -568,7 +618,7 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
         var (ticks, more) = MatchCardio([.. askedCardio.Select(c => c.Cardio)], context.Cardio.Where(c => c.Date == date));
         var cardio = askedCardio.Select(c => Cardio(c.Cardio, ticks.GetValueOrDefault(c.Cardio.Id), c.At)).ToList();
         any |= ticks.Count > 0;
-        all &= ticks.Count == askedCardio.Count;
+        all &= cardio.All(c => c.EntryId is not null || c.Skipped);
         foreach (var extra in more) cardio.Add(Cardio(null, extra, list.Count + cardio.Count));
 
         var status = asked.Count + askedCardio.Count == 0 ? SessionStatus.Done : Status(context.Today, date, any, all);
@@ -577,7 +627,8 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
         PlannedCardioDto Cardio(PlanCardio? planned, CardioEntry? done, int at)
         {
             var (machine, effort) = (done?.Machine ?? planned!.Machine, done?.Effort ?? planned!.Effort);
-            return new(planned?.Id, done?.Id, machine, planned?.Effort, effort, at, CardioEnergy.Kcal(machine, effort, plan.BodyWeightKg), done?.Note);
+            return new(planned?.Id, done?.Id, machine, planned?.Effort, effort, at, CardioEnergy.Kcal(machine, effort, plan.BodyWeightKg), done?.Note,
+                done is null && schedule.IsSkipped(planned!.Id, date));
         }
 
         PlannedExerciseDto Exercise(Exercise e, bool planned, int reps, decimal step, bool raised, IReadOnlyList<PlannedSetDto> sets) =>

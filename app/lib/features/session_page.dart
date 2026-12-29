@@ -101,7 +101,7 @@ class _SessionPageState extends State<SessionPage> {
       );
     }
 
-    final open = day.exercises.where((e) => e.planned && !e.done), openCardio = day.cardio.where((m) => m.planned && !m.done);
+    final open = day.exercises.where((e) => e.planned && !e.done && !e.skipped), openCardio = day.cardio.where((m) => m.planned && !m.done && !m.skipped);
     return Scaffold(
       bottomNavigationBar: _restEnds == null ? null : _RestBar(key: ValueKey(_restEnds), ends: _restEnds!, total: plan?.restSeconds ?? 90, onEnd: () => setState(() => _restEnds = null), onMore: () => setState(() => _restEnds = _restEnds!.add(const Duration(seconds: 15)))),
       body: PageBody(
@@ -208,7 +208,7 @@ class _CardioCard extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(m.name, style: Type.strong),
                 Text(describeEffort(m.machine, m.effort), style: Type.small.copyWith(color: c.ink2)),
-                Text(['${m.kcal} kcal', if (!m.planned) t('not in the plan', 'hors planning'), ?m.note].join(' · '), style: Type.tiny.copyWith(color: c.ink3)),
+                Text(['${m.kcal} kcal', if (!m.planned) t('not in the plan', 'hors planning'), if (m.leftOut) t('skipped', 'non fait'), ?m.note].join(' · '), style: Type.tiny.copyWith(color: c.ink3)),
               ]),
             ),
           ),
@@ -247,6 +247,7 @@ class _ExerciseCard extends StatelessWidget {
                 Text(e.name, style: Type.strong),
                 Text('${e.muscle.label}, $kcal', style: Type.small.copyWith(color: c.ink2)),
                 if (!e.planned) Text(t('Not in the plan', 'Hors planning'), style: Type.tiny.copyWith(color: c.ink3)),
+                if (e.leftOut case final why?) Text(why, style: Type.tiny.copyWith(color: c.ink3)),
                 if (e.raised) Text(t('New step: heavier than last period', 'Nouveau palier : plus dur que la période précédente'), style: Type.tiny.copyWith(color: c.heavierInk)),
               ]),
             ),

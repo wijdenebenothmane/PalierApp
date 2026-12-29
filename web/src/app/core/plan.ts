@@ -1,4 +1,4 @@
-import { CardioEntry, PlanCardio, PlannedCardio, cardioKcal, interleave } from './cardio';
+import { CardioEntry, PlanCardio, PlannedCardio, cardioKcal, interleave, isLeftOut } from './cardio';
 import { cap, dayName, isoDate, kg, mondayOf, parseDate, plusDays, t, today, weekday } from './i18n';
 import { EQUIPMENT, Equipment, Exercise, Json, MUSCLES, Muscle, muscleLabel, oneOf } from './models';
 
@@ -266,6 +266,8 @@ export class PlannedExercise {
   readonly kcalPerSet!: number;
   readonly secondsPerSet!: number;
   readonly note!: string | null;
+  /** The day was closed without the sets that are not done. */
+  readonly skipped?: boolean;
 
   constructor(j: Json) {
     Object.assign(this, j, { muscle: oneOf(MUSCLES, j['muscle']), equipment: oneOf(EQUIPMENT, j['equipment']) });
@@ -276,6 +278,14 @@ export class PlannedExercise {
   }
   get done() {
     return this.setsDone === this.sets.length;
+  }
+  /** Sets the day still counts on: without those that were left out. */
+  get asked() {
+    return this.skipped ? this.setsDone : this.sets.length;
+  }
+  /** Null unless something of it was left out. */
+  get leftOut() {
+    return !this.skipped || this.done ? null : this.setsDone > 0 ? t('Stopped early', 'Arrêté avant la fin') : t('Skipped', 'Non fait');
   }
   withSets(sets: readonly PlannedSet[]) {
     return new PlannedExercise({ ...this, sets });
@@ -317,7 +327,7 @@ export class PlanDate {
     return this.exercises.filter((e) => e.planned);
   }
   get sets() {
-    return this.planned.reduce((a, e) => a + e.sets.length, 0);
+    return this.planned.reduce((a, e) => a + e.asked, 0);
   }
   get setsDone() {
     return this.planned.reduce((a, e) => a + e.setsDone, 0);
@@ -329,7 +339,7 @@ export class PlanDate {
   }
   /** What there is to tick: each set, and each cardio as one. */
   get tasks() {
-    return this.sets + this.cardio.filter((c) => c.planCardioId).length;
+    return this.sets + this.cardio.filter((c) => c.planCardioId && !isLeftOut(c)).length;
   }
   get tasksDone() {
     return this.setsDone + this.cardio.filter((c) => c.planCardioId && c.entryId).length;
@@ -337,13 +347,13 @@ export class PlanDate {
 
   /** What the day comes to once finished: the plan, and whatever was done on top of it. */
   get kcal() {
-    return Math.round(this.exercises.reduce((a, e) => a + e.kcalPerSet * e.sets.length, 0) + this.cardio.reduce((a, c) => a + c.kcal, 0));
+    return Math.round(this.exercises.reduce((a, e) => a + e.kcalPerSet * e.asked, 0) + this.cardio.reduce((a, c) => a + (isLeftOut(c) ? 0 : c.kcal), 0));
   }
   get kcalBurned() {
     return Math.round(this.exercises.reduce((a, e) => a + e.kcalPerSet * e.setsDone, 0) + this.cardio.reduce((a, c) => a + (c.entryId ? c.kcal : 0), 0));
   }
   get minutes() {
-    return Math.round(this.planned.reduce((a, e) => a + e.secondsPerSet * e.sets.length, 0) / 60 + this.cardio.reduce((a, c) => a + (c.planCardioId ? c.effort.minutes : 0), 0));
+    return Math.round(this.planned.reduce((a, e) => a + e.secondsPerSet * e.asked, 0) / 60 + this.cardio.reduce((a, c) => a + (c.planCardioId && !isLeftOut(c) ? c.effort.minutes : 0), 0));
   }
   get canTick() {
     return this.told !== 'upcoming';

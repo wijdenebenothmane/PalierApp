@@ -311,18 +311,18 @@ class _DayCard extends StatelessWidget {
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 2),
                       child: Row(children: [
-                        Expanded(child: Text(m.name, style: Type.small.copyWith(color: m.done ? c.ink3 : c.ink))),
+                        Expanded(child: Text(m.name, style: Type.small.copyWith(color: m.done || m.skipped ? c.ink3 : c.ink))),
                         const SizedBox(width: 10),
-                        Text(durationLabel(m.effort.minutes), style: Type.small.copyWith(color: c.ink2)),
+                        Text(m.leftOut ? t('Skipped', 'Non fait') : durationLabel(m.effort.minutes), style: Type.small.copyWith(color: c.ink2)),
                       ]),
                     )
                   else if (e != null) Padding(
                     padding: const EdgeInsets.symmetric(vertical: 2),
                     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Expanded(child: Text(e.name, style: Type.small.copyWith(color: e.done ? c.ink3 : c.ink))),
+                      Expanded(child: Text(e.name, style: Type.small.copyWith(color: e.done || e.skipped ? c.ink3 : c.ink))),
                       const SizedBox(width: 10),
                       if (e.raised) Padding(padding: const EdgeInsets.only(top: 2), child: Icon(Icons.arrow_upward, size: 14, color: c.heavierInk)),
-                      Text(describeWeights([for (final s in e.sets) s.weightKg], e.sets.first.reps), style: Type.small.copyWith(color: c.ink2)),
+                      Text(e.leftOut ?? describeWeights([for (final s in e.sets) s.weightKg], e.sets.first.reps), style: Type.small.copyWith(color: c.ink2)),
                     ]),
                   ),
               ]),

@@ -67,7 +67,9 @@ public sealed record PlannedExerciseDto(
     IReadOnlyList<PlannedSetDto> Sets,
     /// <summary>The weight, or the reps, went up with this period.</summary>
     bool Raised, decimal StepKg,
-    decimal KcalPerSet, int SecondsPerSet, string? Note);
+    decimal KcalPerSet, int SecondsPerSet, string? Note,
+    /// <summary>The user closed the day without the sets that are not done.</summary>
+    bool Skipped = false);
 
 /// <summary>One date: what the plan asks for and what was done. Focus is null on a rest day with a workout.</summary>
 public sealed record PlanDateDto(
@@ -83,6 +85,11 @@ public sealed record PlanDateDto(
 /// <param name="Week">Every session of that week, as it stands.</param>
 public sealed record PlanMoveDto(
     bool Changed, string Message, DateOnly Date, PlanFocus? LeftOver, DayOfWeek? LeftOverPlanDay, IReadOnlyList<DateOnly> FreeDays, IReadOnlyList<PlanSessionDto> Week);
+
+/// <summary>A day closed without everything it asked for, or opened again.</summary>
+/// <param name="Skipped">What was left out, by name.</param>
+/// <param name="StillOpen">What is neither done nor left out.</param>
+public sealed record PlanCloseDto(string Message, DateOnly Date, SessionStatus Status, IReadOnlyList<string> Skipped, IReadOnlyList<string> StillOpen);
 
 /// <summary>What was logged fits another session of the plan better than the one of that date.</summary>
 public sealed record PlanMismatchDto(DateOnly Date, PlanFocus? Planned, PlanFocus LooksLike, DayOfWeek PlanDay);

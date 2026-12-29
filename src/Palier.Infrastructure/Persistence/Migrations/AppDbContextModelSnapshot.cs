@@ -17,7 +17,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229194740_Cardio";
+    public override string LastMigrationId => "20261229204044_PlanSkips";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -689,6 +689,42 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("plan_moves", "palier");
             });
 
+        modelBuilder.Entity("Palier.Domain.Entities.PlanSkip", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<DateOnly>("Date")
+                    .HasColumnType("date")
+                    .HasColumnName("date");
+
+                b.Property<Guid>("ItemId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("item_id");
+
+                b.Property<Guid>("PlanId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("plan_id");
+
+                b.Property<DateTime?>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.HasKey("Id")
+                    .HasName("pk_plan_skips");
+
+                b.HasIndex("PlanId", "Date", "ItemId")
+                    .IsUnique()
+                    .HasDatabaseName("ix_plan_skips_plan_id_date_item_id");
+
+                b.ToTable("plan_skips", "palier");
+            });
+
         modelBuilder.Entity("Palier.Domain.Entities.PushSubscription", b =>
             {
                 b.Property<Guid>("Id")
@@ -1225,6 +1261,18 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("PlanDay");
             });
 
+        modelBuilder.Entity("Palier.Domain.Entities.PlanSkip", b =>
+            {
+                b.HasOne("Palier.Domain.Entities.Plan", "Plan")
+                    .WithMany("Skips")
+                    .HasForeignKey("PlanId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_plan_skips_plans_plan_id");
+
+                b.Navigation("Plan");
+            });
+
         modelBuilder.Entity("Palier.Domain.Entities.PushSubscription", b =>
             {
                 b.HasOne("Palier.Domain.Entities.User", "User")
@@ -1320,6 +1368,8 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Days");
 
                 b.Navigation("Moves");
+
+                b.Navigation("Skips");
             });
 
         modelBuilder.Entity("Palier.Domain.Entities.PlanDay", b =>

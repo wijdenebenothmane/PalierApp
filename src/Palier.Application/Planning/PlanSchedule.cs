@@ -57,6 +57,8 @@ public sealed class PlanSchedule(Plan plan, DateOnly today, Func<Guid, IReadOnly
         _moves[date] = day?.Id;
     }
 
+    public bool IsSkipped(Guid itemId, DateOnly date) => plan.Skips.Any(s => s.ItemId == itemId && s.Date == date);
+
     public static List<PlanExercise> Exercises(PlanDay day, DateOnly date) =>
         [.. day.Exercises.Where(e => e.IsActive(date)).OrderBy(e => e.Position)];
 

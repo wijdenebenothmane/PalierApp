@@ -525,6 +525,77 @@ public class PlanTests
         await Assert.ThrowsAsync<ValidationException>(() => Did(Start.AddDays(3), "treadmill", Walk));
     }
 
+    // ── Finished without all of it ─────────────────────────────────────────
+
+    private Task<PlanCloseDto> Close(DateOnly? date = null, bool reopen = false, params Guid[] exercises) => _plans.CloseAsync(_db.Sam.Id, date, exercises, [], reopen, Ct);
+
+    [Fact]
+    public async Task A_day_can_be_closed_without_what_was_skipped_and_opened_again()
+    {
+        await Ppl();
+        _db.Log(Start.AddDays(2), (PullUp, [(0, 10), (0, 10)]));
+        // The day after.
+        _db.Today = Start.AddDays(3);
+        Assert.Equal(SessionStatus.Partial, (await Day(Start.AddDays(2))).Status);
+
+        var closed = await Close(Start.AddDays(2));
+        Assert.Equal(("Wednesday: session done. Left out: Dumbbell curl.", SessionStatus.Done), (closed.Message, closed.Status));
+        var day = await Day(Start.AddDays(2));
+        Assert.Equal((SessionStatus.Done, false, true), (day.Status, day.Exercises[0].Skipped, day.Exercises[1].Skipped));
+        Assert.Contains("Wed:Pull:Done", await Week());
+        Assert.Contains("Wed:Pull:Upcoming", await Week(1));
+        Assert.Single(_db.Workouts.Single().Exercises);
+        Assert.Equal(closed.Message, (await Close(Start.AddDays(2))).Message);
+        Assert.Single(_db.Plan!.Skips);
+
+        Assert.Equal(["Dumbbell curl"], (await Close(Start.AddDays(2), reopen: true)).StillOpen);
+        Assert.Equal(SessionStatus.Partial, (await Day(Start.AddDays(2))).Status);
+        Assert.Empty(_db.Plan!.Skips);
+    }
+
+    [Fact]
+    public async Task Only_what_is_named_is_left_out()
+    {
+        await _plans.CreateAsync(_db.Sam.Id, Request(On(DayOfWeek.Monday, Ask(Curl, 2, 8), Ask(Hammer, 2, 8), Ask(Bench, 2.5m, 40))), Ct);
+        _db.Log(Start, (Curl, [(8, 10)]));
+        var r = await Close(null, false, Hammer);
+        Assert.Equal((SessionStatus.Today, "Hammer curl", "Bench press"), (r.Status, r.Skipped.Single(), r.StillOpen.Single()));
+        // Done after all: that is what counts.
+        _db.Log(Start.AddDays(-30));
+        await _plans.TickAsync(_db.Sam.Id, Start, new([new(Hammer, [new(8, 10, true)]), new(Bench, [new(40, 10, true)])]), Ct);
+        var day = await Day(Start);
+        Assert.Equal((SessionStatus.Done, false), (day.Status, day.Exercises[1].Skipped));
+        await Assert.ThrowsAsync<NotFoundException>(() => Close(null, false, Squat));
+    }
+
+    [Fact]
+    public async Task What_was_skipped_does_not_earn_its_step()
+    {
+        await _plans.CreateAsync(_db.Sam.Id, Request(On(DayOfWeek.Monday, Ask(Curl, 2, 8), Ask(Bench, 2.5m, 40))), Ct);
+        for (var week = 0; week < 4; week++)
+        {
+            _db.Today = Start.AddDays(7 * week);
+            _db.Log(_db.Today, (Curl, [(8, 10)]));
+            await Close();
+        }
+        _db.Today = Start.AddDays(28);
+        Assert.Equal([10], await Weights(_db.Today));
+        Assert.Equal([40], await Weights(_db.Today, 1));
+    }
+
+    [Fact]
+    public async Task An_empty_a_coming_and_an_old_day_cannot_be_closed()
+    {
+        await Ppl();
+        await Assert.ThrowsAsync<ConflictException>(() => Close());
+        await Assert.ThrowsAsync<ValidationException>(() => Close(Start.AddDays(2)));
+        _db.Today = Start.AddDays(1);
+        await Assert.ThrowsAsync<NotFoundException>(() => Close());
+        _db.Log(Start, (Bench, [(40, 10)]));
+        _db.Today = Start.AddDays(14);
+        await Assert.ThrowsAsync<ValidationException>(() => Close(Start));
+    }
+
     private sealed class PlanDb(DateOnly today) : TimeProvider, IUserRepository, IExerciseRepository, IWorkoutRepository, IPlanRepository, ICardioRepository, IUnitOfWork
     {
         public DateOnly Today { get; set; } = today;

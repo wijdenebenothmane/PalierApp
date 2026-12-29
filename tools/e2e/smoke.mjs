@@ -326,6 +326,16 @@ await check('a training plan is drafted, started, ticked off, changed and replac
   assert.deepEqual(swapped.exercises.map((e) => [e.name, e.sets]), [['Barbell row', '2 x 10 @ 50 kg']]);
   assert.match((await tool(planKey, 'change_plan_exercises', { planDay: 'Tuesday', remove: ['barbell row'] })).error, /at least one exercise/);
 
+  // Finished without all of it: the day counts as done, what was left out does not.
+  await must('POST', '/api/plan', { ...request, days: days.map((weekday) => ({ weekday, focus: 'custom', muscles: ['chest', 'back', 'biceps'], exercises: ['bench-press', 'lat-pulldown', 'wrist-curl'].map((slug) => ({ ...curl, exerciseId: id(slug) })) })) }, as);
+  assert.equal((await tool(planKey, 'get_plan_day')).session.status, 'Today');
+  const closed = await tool(planKey, 'close_session');
+  assert.deepEqual([closed.status, closed.stillOpen, closed.skipped.length], ['Done', [], 2]);
+  const [shut] = await dates(today);
+  assert.deepEqual([shut.status, shut.exercises.filter((e) => e.skipped).length], ['done', 2]);
+  assert.deepEqual((await tool(planKey, 'close_session', { reopen: true, skipped: ['wrist curl'] })).stillOpen, ['Wrist curl']);
+  assert.equal((await tool(planKey, 'close_session', { skipped: ['wrist curl'] })).status, 'Done');
+
   const second = await must('POST', '/api/plan', { ...request, days: request.days.slice(0, 2), weeks: 12 }, as);
   assert.equal(second.days.length, 2);
   assert.equal((await http('DELETE', '/api/plan', undefined, as)).status, 204);

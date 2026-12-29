@@ -125,8 +125,8 @@ class SessionTile extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: Stack(clipBehavior: Clip.none, children: [
-                  if (e != null) Opacity(opacity: e.done ? 0.45 : 1, child: ExerciseThumb(exerciseId: e.exerciseId, name: e.name, equipment: e.equipment, size: 64, heavier: e.raised && !e.done)),
-                  if (m != null) Semantics(label: m.name, button: true, child: GestureDetector(onTap: () => context.push('/cardio/${m.machine}'), child: Opacity(opacity: m.done ? 0.45 : 1, child: MachinePicture(slug: m.machine, size: 64)))),
+                  if (e != null) Opacity(opacity: e.done || e.skipped ? 0.45 : 1, child: ExerciseThumb(exerciseId: e.exerciseId, name: e.name, equipment: e.equipment, size: 64, heavier: e.raised && !e.done)),
+                  if (m != null) Semantics(label: m.name, button: true, child: GestureDetector(onTap: () => context.push('/cardio/${m.machine}'), child: Opacity(opacity: m.done || m.skipped ? 0.45 : 1, child: MachinePicture(slug: m.machine, size: 64)))),
                   if (e?.done ?? m!.done) const Positioned.fill(child: IgnorePointer(child: Center(child: Icon(Icons.check_circle, color: Color(0xFF4CC98A), size: 28)))),
                 ]),
               ),

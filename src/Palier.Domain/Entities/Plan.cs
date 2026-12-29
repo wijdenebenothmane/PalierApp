@@ -30,6 +30,17 @@ public class Plan : BaseEntity
     public List<PlanDay> Days { get; set; } = [];
     /// <summary>Dates that differ from the fixed week.</summary>
     public List<PlanMove> Moves { get; set; } = [];
+    public List<PlanSkip> Skips { get; set; } = [];
+}
+
+/// <summary>On this one date the user left something of the session out and calls it finished. It was not done, and never counts as done.</summary>
+public class PlanSkip : BaseEntity
+{
+    public Guid PlanId { get; set; }
+    public Plan? Plan { get; set; }
+    public DateOnly Date { get; set; }
+    /// <summary>The <see cref="PlanExercise"/> or <see cref="PlanCardio"/>.</summary>
+    public Guid ItemId { get; set; }
 }
 
 /// <summary>On this one date the session of another day is done, or none at all.</summary>
