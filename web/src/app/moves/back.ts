@@ -2,7 +2,8 @@ import { Mistake, Move, Shot, Take } from './move';
 import { Arm, Leg, Pose } from './pose';
 import { Gear, Paints } from './props';
 import { ahead, foot, halfPull, hang, onChest, over, press, roundedBack, rushed, seated, shrugging, standing, stretched, swing, through } from './rig';
-import { M3, V3, lerp, part, rad, tap } from './space';
+import { V3, lerp, part, tap } from './space';
+import { pulldown, rowing } from './stations';
 
 const _pullUp = (k: Take, { assisted = false }: { assisted?: boolean } = {}) => {
   const p = new Pose({
@@ -48,20 +49,11 @@ export const backMoves = [
       const p = seated(k, { lean: k.at(-4, -20) - k.by('swing', 28 * k.t), shrug: k.at(0.035, -0.012), neck: -4 });
       p.arms = new Arm(k.move(press(p, 0.38, 0.09), new V3(0.38, 0.93, 0.03 - k.by('swing', 0.12))), { elbow: new V3(0.25, -1, k.at(0, -0.35)), thumb: over });
       const bar = p.grip(1).add(p.grip(-1)).mul(0.5);
-      const g = new Gear()
-        .stool(p.hip)
-        .roller(new V3(0, 0.665, 0.27), { half: 0.22 })
-        .rod(new V3(0, 0.665, 0.27), new V3(0, 0.665, 0.66), 0.02, Paints.frame)
-        .rod(bar.add(new V3(-0.36, 0.012, 0)), bar.add(new V3(0.36, 0.012, 0)), 0.015, Paints.steel)
-        .cable(bar, new V3(0, 2.02, 0.12))
-        .rod(new V3(0, 2.05, 0.1), new V3(0, 2.05, 0.68), 0.03, Paints.frame)
-        .disc(new V3(0, 2.03, 0.12), V3.left, 0.05, 0.03, Paints.dark)
-        .box(new V3(0, 1.04, 0.7), 0.09, 2.08, 0.09, Paints.frame)
-        .stack(new V3(0, 0, 0.84), k.t * 0.4);
+      const g = new Gear().rod(bar.add(new V3(-0.36, 0.012, 0)), bar.add(new V3(0.36, 0.012, 0)), 0.015, Paints.steel);
+      pulldown(g, k, p, bar);
       for (const s of [1, -1]) {
         g.rod(bar.add(new V3(s * 0.35, 0.012, 0)), bar.add(new V3(s * 0.5, -0.045, 0)), 0.015, Paints.steel);
       }
-      g.outline.push(new V3(0, 1.95, 0.1));
       return new Shot(p, g);
     },
     setup: ['Thighs locked under the pads, hands a little wider than the shoulders, chest up.', 'Cuisses calées sous les boudins, mains un peu plus larges que les épaules, poitrine sortie.'],
@@ -89,16 +81,8 @@ export const backMoves = [
       p.arms = new Arm(k.move(new V3(0.055, 0.78, 0.755 + k.by('swing', 0.12)), new V3(0.055, 0.665, 0.215 - k.by('swing', 0.14))), { elbow: new V3(0.22, -0.55, -1), thumb: new V3(0, 1, 0.25) });
       const mid = p.grip(1).add(p.grip(-1)).mul(0.5),
         link = mid.add(new V3(0, 0, 0.11));
-      const g = new Gear()
-        .pad(new V3(0, 0.35, -0.3), new V3(0, 0.35, 0.32), V3.up, { width: 0.34 })
-        .legs(new V3(0, 0.28, -0.2))
-        .box(new V3(0, 0.36, 0.9), 0.52, 0.34, 0.04, Paints.dark, { r: M3.pitch(rad(8)) })
-        .grab(p, 1)
-        .grab(p, -1)
-        .cable(link, new V3(0, 0.62, 1.12))
-        .disc(new V3(0, 0.6, 1.14), V3.left, 0.05, 0.03, Paints.dark)
-        .box(new V3(0, 0.8, 1.22), 0.09, 1.6, 0.09, Paints.frame)
-        .stack(new V3(0, 0, 1.38), k.t * 0.36);
+      const g = new Gear().grab(p, 1).grab(p, -1);
+      rowing(g, k, link);
       for (const s of [1, -1]) {
         g.rod(p.grip(s), link, 0.01, Paints.steel);
       }

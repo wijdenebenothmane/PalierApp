@@ -1,20 +1,29 @@
 import { Mistake, Move, Shot, Take } from './move';
 import { Arm, Leg, Pose } from './pose';
 import { Gear, Paints } from './props';
-import { ahead, archedBack, flaring, foot, halfPull, lying, onToes, over, press, seated, shrugging, standing } from './rig';
+import { ahead, archedBack, flaring, foot, halfPull, lying, onToes, over, press, seated, shrugging, standing, through } from './rig';
+import { smith } from './stations';
 import { V3, asin, cos, lerp, mix, pi, rad, sin, tap } from './space';
 
 export const benchPress = (
   k: Take,
-  { incline = 0, width = 0.4, touch = 0.31, elbow = new V3(0.25, -1, 0.15), dumbbells = false }: { incline?: number; width?: number; touch?: number; elbow?: V3; dumbbells?: boolean } = {},
+  {
+    incline = 0,
+    width = 0.4,
+    touch = 0.31,
+    elbow = new V3(0.25, -1, 0.15),
+    dumbbells = false,
+    rails = false,
+  }: { incline?: number; width?: number; touch?: number; elbow?: V3; dumbbells?: boolean; rails?: boolean } = {},
 ) => {
-  const p = lying(k, { y: incline > 0 ? 0.5 : 0.55, incline, reach: k.by('shrug', 0.03), feet: 0.25, footZ: incline > 0 ? 0.4 : 0.36 });
+  const p = lying(k, { y: incline > 0 ? 0.5 : incline < 0 ? 0.62 : 0.55, incline, reach: k.by('shrug', 0.03), feet: 0.25, footZ: incline > 0 ? 0.4 : 0.36 });
   const flare = k.by('flare', 1),
     bent = k.by('wrists', 1);
-  const top = press(p, dumbbells ? 0.19 : width, p.shoulder(1).z + 0.02);
+  if (incline < 0) p.legs = through(p.hipJoint(1), new V3(0.13, 0.71, 0.43), new V3(0.13, 0.35, 0.64), { follow: 95 });
   const low = p.pelvis.of(new V3(width + (dumbbells ? 0.015 : 0), touch + 0.115 * flare, dumbbells ? 0.135 : 0.15));
-  // The weight travels in a shallow curve, down towards the feet.
-  const grip = k.move(top, low).add(new V3(0, 0, 0.03 * sin(pi * k.t)));
+  // The weight travels in a shallow curve, down towards the feet; on rails, straight down.
+  const top = press(p, dumbbells ? 0.19 : width, rails ? low.z : p.shoulder(1).z + 0.02);
+  const grip = k.move(top, low).add(new V3(0, 0, rails ? 0 : 0.03 * sin(pi * k.t)));
   p.arms = new Arm(grip, { elbow: mix(elbow, new V3(0.7, -1, -0.75), flare), thumb: over, hand: bent > 0 ? new V3(0, 0.45, -1) : null });
   const g = new Gear();
   if (incline > 0) {
@@ -24,10 +33,22 @@ export const benchPress = (
       .rod(new V3(0, 0.05, -0.8), new V3(0, 0.05, 0.22), 0.026, Paints.frame)
       .rod(new V3(0, 0.05, 0.16), new V3(0, 0.33, 0.16), 0.026, Paints.frame)
       .box(new V3(0, 0.025, 0.18), 0.5, 0.05, 0.07, Paints.frame);
+  } else if (incline < 0) {
+    const head = p.pelvis.of(new V3(0, 0.5, -0.18)),
+      seat = p.pelvis.of(new V3(0, 0, -0.18));
+    g.backrest(p, { from: -0.12, to: 0.68, width: 0.28 })
+      .rod(head, new V3(0, 0.03, head.z), 0.026, Paints.frame)
+      .rod(seat, new V3(0, 0.03, seat.z), 0.026, Paints.frame)
+      .rod(new V3(0, 0.04, head.z - 0.1), new V3(0, 0.04, 0.5), 0.026, Paints.frame)
+      .rod(new V3(0, 0.04, 0.46), new V3(0, 0.56, 0.4), 0.026, Paints.frame)
+      .rod(new V3(0, 0.42, 0.42), new V3(0, 0.44, 0.7), 0.02, Paints.frame)
+      .roller(new V3(0, 0.57, 0.4), { half: 0.24 })
+      .roller(new V3(0, 0.45, 0.7), { half: 0.24 });
   } else {
     g.bench(0.445, -0.86, 0.2);
   }
   dumbbells ? g.dumbbells(p) : g.bar(p, k);
+  if (rails) smith(g, p.grip(1), { post: p.grip(1).z - 0.5 });
   return new Shot(p, g);
 };
 
@@ -63,6 +84,35 @@ const _bouncing = new Mistake(
   ['Stopping far from the chest', "S'arrêter loin de la poitrine"],
   ['Touch the chest softly on every rep. Take weight off if you cannot.', "Effleurez la poitrine à chaque répétition. Allégez si vous n'y arrivez pas."],
 );
+
+export const cableFly = (k: Take, { height = 1.92, from = -0.18, to = 0.62 }: { height?: number; from?: number; to?: number } = {}) => {
+  const p = tap(standing(k, { hip: 0.915, z: 0.02, lean: k.at(10, 16) + k.by('swing', 26 * k.t), neck: -6, reach: k.at(-0.02, 0.02) }), (it) => {
+    it.leftLeg = foot(0.1, 0.26, { out: 6 });
+    it.rightLeg = foot(0.1, -0.24, { out: 16 }).mirrored;
+  });
+  const a = rad(k.at(6, 96)),
+    drop = k.at(from, to);
+  const straight = k.by('elbows', 1);
+  p.arms = new Arm(p.shoulder(1).add(new V3(cos(a), -drop, sin(a)).unit.mul(straight > 0 ? lerp(0.4, 0.42, k.t) : 0.604)), {
+    elbow: straight > 0 ? new V3(0.6, -0.4, -1) : new V3(sin(a), 0.35, -cos(a) * 0.9),
+    thumb: new V3(0, k.at(0.9, 0.5), k.at(0.4, 1)),
+  });
+  const g = new Gear();
+  for (const s of [1, -1]) {
+    const pulley = new V3(s * 0.98, height, -0.1),
+      h = p.grip(Math.trunc(s));
+    tap(g, (it) => {
+      it.grab(p, Math.trunc(s));
+      it.cable(h, pulley);
+      it.disc(pulley, V3.forward, 0.045, 0.03, Paints.dark);
+      it.box(new V3(s * 1.06, 1.03, -0.1), 0.09, 2.06, 0.09, Paints.frame);
+      it.box(new V3(s * 1.06, 0.025, -0.1), 0.16, 0.05, 0.5, Paints.frame);
+      it.outline.push(new V3(s * 0.8, 1.6, -0.1));
+    });
+  }
+  g.rod(new V3(-1.06, 2.04, -0.1), new V3(1.06, 2.04, -0.1), 0.025, Paints.frame);
+  return new Shot(p, g);
+};
 
 export const chestMoves = [
   new Move('bench-press', {
@@ -187,34 +237,7 @@ export const chestMoves = [
     yaw: 24,
     works: ['chest'],
     helps: ['frontDelt'],
-    act: (k) => {
-      const p = tap(standing(k, { hip: 0.915, z: 0.02, lean: k.at(10, 16) + k.by('swing', 26 * k.t), neck: -6, reach: k.at(-0.02, 0.02) }), (it) => {
-        it.leftLeg = foot(0.1, 0.26, { out: 6 });
-        it.rightLeg = foot(0.1, -0.24, { out: 16 }).mirrored;
-      });
-      const a = rad(k.at(6, 96)),
-        drop = k.at(-0.18, 0.62);
-      const straight = k.by('elbows', 1);
-      p.arms = new Arm(p.shoulder(1).add(new V3(cos(a), -drop, sin(a)).unit.mul(straight > 0 ? lerp(0.4, 0.42, k.t) : 0.604)), {
-        elbow: straight > 0 ? new V3(0.6, -0.4, -1) : new V3(sin(a), 0.35, -cos(a) * 0.9),
-        thumb: new V3(0, k.at(0.9, 0.5), k.at(0.4, 1)),
-      });
-      const g = new Gear();
-      for (const s of [1, -1]) {
-        const pulley = new V3(s * 0.98, 1.92, -0.1),
-          h = p.grip(Math.trunc(s));
-        tap(g, (it) => {
-          it.grab(p, Math.trunc(s));
-          it.cable(h, pulley);
-          it.disc(pulley, V3.forward, 0.045, 0.03, Paints.dark);
-          it.box(new V3(s * 1.06, 1.03, -0.1), 0.09, 2.06, 0.09, Paints.frame);
-          it.box(new V3(s * 1.06, 0.025, -0.1), 0.16, 0.05, 0.5, Paints.frame);
-          it.outline.push(new V3(s * 0.8, 1.6, -0.1));
-        });
-      }
-      g.rod(new V3(-1.06, 2.04, -0.1), new V3(1.06, 2.04, -0.1), 0.025, Paints.frame);
-      return new Shot(p, g);
-    },
+    act: cableFly,
     setup: ['Pulleys high, one foot forward, slight lean, elbows softly bent.', 'Poulies hautes, un pied devant, buste à peine penché, coudes souples.'],
     go: ['Bring the hands down and together in front of the waist, and squeeze the chest.', 'Ramenez les mains vers le bas, devant la taille, et serrez les pectoraux.'],
     back: ['Open wide, slowly, keeping the same bend in the elbows.', 'Ouvrez grand, lentement, sans changer la flexion des coudes.'],

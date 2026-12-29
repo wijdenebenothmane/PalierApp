@@ -5,6 +5,7 @@ import 'props.dart';
 import 'rig.dart';
 import 'space.dart';
 import 'stage.dart';
+import 'stations.dart';
 
 /// Hanging from a bar, the body rises to the hands.
 Shot _pullUp(Take k, {bool assisted = false}) {
@@ -51,20 +52,11 @@ final backMoves = <Move>[
       final p = seated(k, lean: k.at(-4, -20) - k.by(Flaw.swing, 28 * k.t), shrug: k.at(0.035, -0.012), neck: -4);
       p.arms = Arm(k.move(press(p, 0.38, 0.09), V3(0.38, 0.93, 0.03 - k.by(Flaw.swing, 0.12))), elbow: V3(0.25, -1, k.at(0, -0.35)), thumb: over);
       final bar = (p.grip(1) + p.grip(-1)) * 0.5;
-      final g = Gear()
-        ..stool(p.hip)
-        ..roller(const V3(0, 0.665, 0.27), half: 0.22)
-        ..rod(const V3(0, 0.665, 0.27), const V3(0, 0.665, 0.66), 0.02, Paints.frame)
-        ..rod(bar + const V3(-0.36, 0.012, 0), bar + const V3(0.36, 0.012, 0), 0.015, Paints.steel)
-        ..cable(bar, const V3(0, 2.02, 0.12))
-        ..rod(const V3(0, 2.05, 0.10), const V3(0, 2.05, 0.68), 0.03, Paints.frame)
-        ..disc(const V3(0, 2.03, 0.12), V3.left, 0.05, 0.03, Paints.dark)
-        ..box(const V3(0, 1.04, 0.70), 0.09, 2.08, 0.09, Paints.frame)
-        ..stack(const V3(0, 0, 0.84), k.t * 0.40);
+      final g = Gear()..rod(bar + const V3(-0.36, 0.012, 0), bar + const V3(0.36, 0.012, 0), 0.015, Paints.steel);
+      pulldown(g, k, p, bar);
       for (final s in [1.0, -1.0]) {
         g.rod(bar + V3(s * 0.35, 0.012, 0), bar + V3(s * 0.50, -0.045, 0), 0.015, Paints.steel);
       }
-      g.outline.add(const V3(0, 1.95, 0.1));
       return Shot(p, g);
     },
     setup: ('Thighs locked under the pads, hands a little wider than the shoulders, chest up.', 'Cuisses calées sous les boudins, mains un peu plus larges que les épaules, poitrine sortie.'),
@@ -86,15 +78,9 @@ final backMoves = <Move>[
       p.arms = Arm(k.move(V3(0.055, 0.78, 0.755 + k.by(Flaw.swing, 0.12)), V3(0.055, 0.665, 0.215 - k.by(Flaw.swing, 0.14))), elbow: const V3(0.22, -0.55, -1), thumb: const V3(0, 1, 0.25));
       final mid = (p.grip(1) + p.grip(-1)) * 0.5, link = mid + const V3(0, 0, 0.11);
       final g = Gear()
-        ..pad(const V3(0, 0.35, -0.30), const V3(0, 0.35, 0.32), V3.up, width: 0.34)
-        ..legs(const V3(0, 0.28, -0.2))
-        ..box(const V3(0, 0.36, 0.90), 0.52, 0.34, 0.04, Paints.dark, r: M3.pitch(rad(8)))
         ..grab(p, 1)
-        ..grab(p, -1)
-        ..cable(link, const V3(0, 0.62, 1.12))
-        ..disc(const V3(0, 0.60, 1.14), V3.left, 0.05, 0.03, Paints.dark)
-        ..box(const V3(0, 0.80, 1.22), 0.09, 1.60, 0.09, Paints.frame)
-        ..stack(const V3(0, 0, 1.38), k.t * 0.36);
+        ..grab(p, -1);
+      rowing(g, k, link);
       for (final s in [1, -1]) {
         g.rod(p.grip(s), link, 0.010, Paints.steel);
       }

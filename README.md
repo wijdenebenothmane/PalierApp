@@ -8,7 +8,7 @@ Palier stores the weight, sets and reps of each exercise. After two weeks at the
 
 Or let it plan the year: a few questions after signing up, and every session is ready with its exercises, sets and weights. All that is left is to tick them off.
 
-Every exercise in the catalogue moves in the lists as a small animated picture, and opens as a 3D guide: a man, a woman, an anatomical figure or an anime fighter, as you choose, shows good form, then the usual mistakes, from any side, with the working muscles lit up.
+Every exercise in the catalogue moves in the lists as a small animated picture, and opens as a 3D guide: a man, a woman or an anatomical figure, as you choose, shows good form, then the usual mistakes, from any side, with the working muscles lit up.
 
 *Palier* is French for both a plateau and the next step up.
 
@@ -104,7 +104,7 @@ web                         the site, in Angular (see web/README.md)
 tools                       local database, start script, end-to-end checks, icons, the 3D figure and the small pictures
 ```
 
-The rules in the table above live in `Progression/ProgressionEngine.cs`, a pure function. Those of the plan are in `Planning`: its sessions are computed, and only the week and the ticks are stored. The exercise list, with French and English names and nicknames, is in `Catalog/ExerciseCatalog.cs`.
+The rules in the table above live in `Progression/ProgressionEngine.cs`, a pure function. Those of the plan are in `Planning`: its sessions are computed, and only the week and the ticks are stored. The exercise list, with French and English names and nicknames, is in `Catalog/ExerciseCatalog.cs`. The choice of machine, cable and Smith machine exercises follows the names in [GymBells](https://github.com/gellyfish-ai/gymbells-exercises) (CC BY-NC 4.0); their guides, movements and pictures are Palier's own.
 
 ```
 dotnet test --project tests/Palier.Tests/Palier.Tests.csproj
@@ -138,7 +138,7 @@ The first build after a change of packages compiles the engine's shaders, which 
 
 To check movements by eye, build the page described at the top of `app/tool/studio_page.dart`. It shows any movement, moment, side or mistake.
 
-**Who shows them.** Four faces to choose from (on the 3D view, in the profile and in the first questions): a man in a white T-shirt and navy shorts, a woman in a pale blue cropped hoodie and black joggers, the grey figure of the anatomy, and Azren, a very muscular fighter in anime style with three rising bars as his sign. All have the same 82 joints, so every movement works for each of them. The choice is kept on the device (`performer.dart`). Their files are in `assets/figure/<who>` and `assets/moves/<who>` (the grey figure's in the folders themselves), and only those of the chosen one are loaded.
+**Who shows them.** Three faces to choose from (on the 3D view, in the profile and in the first questions): a man in a white T-shirt and navy shorts, a woman in a pale blue cropped hoodie and black joggers, and the grey figure of the anatomy. All have the same 82 joints, so every movement works for each of them. The choice is kept on the device (`performer.dart`). Their files are in `assets/figure/<who>` and `assets/moves/<who>` (the grey figure's in the folders themselves), and only those of the chosen one are loaded.
 
 The grey figure is made in Blender, from the *Human Base Meshes* of Blender Studio (public domain, CC0). To change it, download [that bundle](https://download.blender.org/demo/asset-bundles/human-base-meshes/), then run in `tools/mannequin`:
 
@@ -163,18 +163,9 @@ python make_pictures.py man woman                                              a
 
 They are not built like the others (`build` in `actor.dart`): her shoulders are narrower, and wide clothes need more room behind a bar that hangs in front of the legs (`close` in the movements that have one). So each has poses of their own: `WHO=woman OUT=../tools/mannequin/work/poses_woman.json flutter test tool/poses.dart`, in `app`; the same with `man`. `people_body.py woman` starts Blender itself (`BLENDER=<path>`), to let her hoodie and joggers fall into folds (`people_cloth.py`). `people_logo.py` draws the signs on the clothes.
 
-Azren is made from the same skin as the grey figure, after the steps above (his muscles are in `anime_muscles.py`, his colours in `anime_paint.py`):
-
-```
-blender -b human_base_meshes_bundle.blend --factory-startup --disable-autoexec -P anime_cage.py -- work
-python anime_body.py && python anime_head.py && python anime_hair.py           his muscles, face and hair
-python body.py anime && python paint.py anime && python export.py anime        app/assets/figure/anime
-python make_pictures.py anime                                                  app/assets/moves/anime
-```
-
 Before the first of these, `OUT=../tools/mannequin/work/poses.json flutter test tool/poses.dart` (in `app`) writes where the joints are. The muscles are in `muscles.py`, as bundles of fibres on the skin.
 
-**A figure of your own.** The 3D guide can also show a model you bring, in Azren's place. *Profile, Your own figure* takes a `.palier` file of up to 5 MB and keeps it in that person's account (`GET`, `PUT` and `DELETE /api/me/figure`). It then comes along to every device where they sign in, and the server gives it to nobody else. The small pictures keep showing Azren. To make the file from a `.glb` of a figure standing upright with its arms spread (it needs no skeleton), run in `tools/mannequin`, after the steps above:
+**A figure of your own.** The 3D guide can also show a model you bring, as a fourth choice. *Profile, Your own figure* takes a `.palier` file of up to 5 MB and keeps it in that person's account (`GET`, `PUT` and `DELETE /api/me/figure`). It then comes along to every device where they sign in, and the server gives it to nobody else. The small pictures then show the grey figure. To make the file from a `.glb` of a figure standing upright with its arms spread (it needs no skeleton), run in `tools/mannequin`, after the steps above and `python anime_body.py` (the muscles come from a former anime figure, whose scripts are kept):
 
 ```
 python own_figure.py model.glb                                                 model.palier, beside it

@@ -26,7 +26,16 @@ public static class StartingWeights
         ["bulgarian-split-squat"] = .1m, ["lunge"] = .1m, ["goblet-squat"] = .18m,
         ["romanian-deadlift"] = .5m, ["lying-leg-curl"] = .3m, ["seated-leg-curl"] = .35m, ["hip-thrust"] = .7m, ["cable-kickback"] = .1m,
         ["hip-abduction"] = .45m, ["hip-adduction"] = .45m, ["kettlebell-swing"] = .18m,
-        ["standing-calf-raise"] = .6m, ["seated-calf-raise"] = .35m, ["cable-crunch"] = .3m
+        ["standing-calf-raise"] = .6m, ["seated-calf-raise"] = .35m, ["cable-crunch"] = .3m,
+        ["machine-high-row"] = .4m, ["close-grip-pulldown"] = .5m, ["underhand-pulldown"] = .48m, ["neutral-grip-pulldown"] = .5m, ["one-arm-pulldown"] = .2m,
+        ["wide-grip-cable-row"] = .4m, ["one-arm-cable-row"] = .2m, ["standing-cable-row"] = .3m, ["smith-row"] = .4m, ["machine-shrug"] = .5m,
+        ["smith-bench-press"] = .42m, ["smith-incline-press"] = .35m, ["smith-decline-press"] = .43m, ["mid-cable-fly"] = .1m, ["low-cable-fly"] = .07m, ["incline-cable-fly"] = .07m, ["cable-chest-press"] = .15m,
+        ["machine-lateral-raise"] = .2m, ["smith-shoulder-press"] = .28m, ["cable-shoulder-press"] = .1m, ["cable-front-raise"] = .1m, ["cable-rear-delt-fly"] = .05m, ["cable-upright-row"] = .22m, ["cable-external-rotation"] = .04m,
+        ["cable-hammer-curl"] = .2m, ["bayesian-curl"] = .08m, ["high-cable-curl"] = .08m,
+        ["machine-triceps-extension"] = .22m, ["bar-pushdown"] = .25m, ["one-arm-pushdown"] = .08m, ["smith-close-grip-press"] = .35m,
+        ["narrow-leg-press"] = .95m, ["smith-lunge"] = .3m, ["smith-split-squat"] = .3m, ["cable-goblet-squat"] = .3m,
+        ["standing-leg-curl"] = .15m, ["smith-romanian-deadlift"] = .45m, ["reverse-hyper"] = .3m, ["smith-hip-thrust"] = .65m, ["cable-pull-through"] = .3m, ["cable-hip-abduction"] = .06m, ["cable-hip-adduction"] = .08m,
+        ["leg-press-calf-raise"] = .9m, ["smith-calf-raise"] = .5m, ["machine-crunch"] = .3m, ["cable-woodchop"] = .12m, ["pallof-press"] = .12m
     };
 
     public const decimal Bar = 20;

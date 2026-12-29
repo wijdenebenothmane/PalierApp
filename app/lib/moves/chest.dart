@@ -7,16 +7,18 @@ import 'props.dart';
 import 'rig.dart';
 import 'space.dart';
 import 'stage.dart';
+import 'stations.dart';
 
 /// Lying presses. t = 0 with the arms straight, 1 with the weight on the chest.
-/// [touch] is how far up the torso the weight comes down.
-Shot benchPress(Take k, {double incline = 0, double width = 0.40, double touch = 0.31, V3 elbow = const V3(0.25, -1, 0.15), bool dumbbells = false}) {
-  final p = lying(k, y: incline > 0 ? 0.50 : 0.55, incline: incline, reach: k.by(Flaw.shrug, 0.03), feet: 0.25, footZ: incline > 0 ? 0.40 : 0.36);
+/// [touch] is how far up the torso the weight comes down; on [rails], in a Smith machine.
+Shot benchPress(Take k, {double incline = 0, double width = 0.40, double touch = 0.31, V3 elbow = const V3(0.25, -1, 0.15), bool dumbbells = false, bool rails = false}) {
+  final p = lying(k, y: incline > 0 ? 0.50 : incline < 0 ? 0.62 : 0.55, incline: incline, reach: k.by(Flaw.shrug, 0.03), feet: 0.25, footZ: incline > 0 ? 0.40 : 0.36);
   final flare = k.by(Flaw.flare, 1), bent = k.by(Flaw.wrists, 1);
-  final top = press(p, dumbbells ? 0.19 : width, p.shoulder(1).z + 0.02);
+  if (incline < 0) p.legs = through(p.hipJoint(1), const V3(0.13, 0.71, 0.43), const V3(0.13, 0.35, 0.64), follow: 95);
   final low = p.pelvis(V3(width + (dumbbells ? 0.015 : 0), touch + 0.115 * flare, dumbbells ? 0.135 : 0.150));
-  // The weight travels in a shallow curve, down towards the feet.
-  final grip = k.move(top, low) + V3(0, 0, 0.03 * sin(pi * k.t));
+  // The weight travels in a shallow curve, down towards the feet; on rails, straight down.
+  final top = press(p, dumbbells ? 0.19 : width, rails ? low.z : p.shoulder(1).z + 0.02);
+  final grip = k.move(top, low) + V3(0, 0, rails ? 0 : 0.03 * sin(pi * k.t));
   p.arms = Arm(grip, elbow: mix(elbow, const V3(0.7, -1, -0.75), flare), thumb: over, hand: bent > 0 ? const V3(0, 0.45, -1) : null);
   final g = Gear();
   if (incline > 0) {
@@ -27,10 +29,22 @@ Shot benchPress(Take k, {double incline = 0, double width = 0.40, double touch =
       ..rod(const V3(0, 0.05, -0.80), const V3(0, 0.05, 0.22), 0.026, Paints.frame)
       ..rod(const V3(0, 0.05, 0.16), const V3(0, 0.33, 0.16), 0.026, Paints.frame)
       ..box(const V3(0, 0.025, 0.18), 0.5, 0.05, 0.07, Paints.frame);
+  } else if (incline < 0) {
+    final head = p.pelvis(const V3(0, 0.50, -0.18)), seat = p.pelvis(const V3(0, 0, -0.18));
+    g
+      ..backrest(p, from: -0.12, to: 0.68, width: 0.28)
+      ..rod(head, V3(0, 0.03, head.z), 0.026, Paints.frame)
+      ..rod(seat, V3(0, 0.03, seat.z), 0.026, Paints.frame)
+      ..rod(V3(0, 0.04, head.z - 0.10), const V3(0, 0.04, 0.50), 0.026, Paints.frame)
+      ..rod(const V3(0, 0.04, 0.46), const V3(0, 0.56, 0.40), 0.026, Paints.frame)
+      ..rod(const V3(0, 0.42, 0.42), const V3(0, 0.44, 0.70), 0.02, Paints.frame)
+      ..roller(const V3(0, 0.57, 0.40), half: 0.24)
+      ..roller(const V3(0, 0.45, 0.70), half: 0.24);
   } else {
     g.bench(0.445, -0.86, 0.20);
   }
   dumbbells ? g.dumbbells(p) : g.bar(p, k);
+  if (rails) smith(g, p.grip(1), post: p.grip(1).z - 0.50);
   return Shot(p, g);
 }
 
@@ -64,6 +78,29 @@ Arm _hug(Pose p, double angle, {double length = 0.604, double drop = 0, V3 thumb
 }
 
 const _bouncing = Mistake(Flaw.half, Spot.hands, ('Stopping far from the chest', 'S\'arrêter loin de la poitrine'), ('Touch the chest softly on every rep. Take weight off if you cannot.', 'Effleurez la poitrine à chaque répétition. Allégez si vous n\'y arrivez pas.'));
+
+/// Arms closing in front of the chest, between two pulleys at [height]. The hands go [from] so far under the shoulders [to] so far.
+Shot cableFly(Take k, {double height = 1.92, double from = -0.18, double to = 0.62}) {
+  final p = standing(k, hip: 0.915, z: 0.02, lean: k.at(10, 16) + k.by(Flaw.swing, 26 * k.t), neck: -6, reach: k.at(-0.02, 0.02))
+    ..leftLeg = foot(0.10, 0.26, out: 6)
+    ..rightLeg = foot(0.10, -0.24, out: 16).mirrored;
+  final a = rad(k.at(6, 96)), drop = k.at(from, to);
+  final straight = k.by(Flaw.elbows, 1);
+  p.arms = Arm(p.shoulder(1) + V3(cos(a), -drop, sin(a)).unit * (straight > 0 ? lerp(0.40, 0.42, k.t) : 0.604), elbow: straight > 0 ? const V3(0.6, -0.4, -1) : V3(sin(a), 0.35, -cos(a) * 0.9), thumb: V3(0, k.at(0.9, 0.5), k.at(0.4, 1)));
+  final g = Gear();
+  for (final s in [1.0, -1.0]) {
+    final pulley = V3(s * 0.98, height, -0.10), h = p.grip(s.toInt());
+    g
+      ..grab(p, s.toInt())
+      ..cable(h, pulley)
+      ..disc(pulley, V3.forward, 0.045, 0.03, Paints.dark)
+      ..box(V3(s * 1.06, 1.03, -0.10), 0.09, 2.06, 0.09, Paints.frame)
+      ..box(V3(s * 1.06, 0.025, -0.10), 0.16, 0.05, 0.5, Paints.frame)
+      ..outline.add(V3(s * 0.80, 1.6, -0.1));
+  }
+  g.rod(const V3(-1.06, 2.04, -0.10), const V3(1.06, 2.04, -0.10), 0.025, Paints.frame);
+  return Shot(p, g);
+}
 
 final chestMoves = <Move>[
   Move(
@@ -182,27 +219,7 @@ final chestMoves = <Move>[
     yaw: 24,
     works: const [Region.chest],
     helps: const [Region.frontDelt],
-    act: (k) {
-      final p = standing(k, hip: 0.915, z: 0.02, lean: k.at(10, 16) + k.by(Flaw.swing, 26 * k.t), neck: -6, reach: k.at(-0.02, 0.02))
-        ..leftLeg = foot(0.10, 0.26, out: 6)
-        ..rightLeg = foot(0.10, -0.24, out: 16).mirrored;
-      final a = rad(k.at(6, 96)), drop = k.at(-0.18, 0.62);
-      final straight = k.by(Flaw.elbows, 1);
-      p.arms = Arm(p.shoulder(1) + V3(cos(a), -drop, sin(a)).unit * (straight > 0 ? lerp(0.40, 0.42, k.t) : 0.604), elbow: straight > 0 ? const V3(0.6, -0.4, -1) : V3(sin(a), 0.35, -cos(a) * 0.9), thumb: V3(0, k.at(0.9, 0.5), k.at(0.4, 1)));
-      final g = Gear();
-      for (final s in [1.0, -1.0]) {
-        final pulley = V3(s * 0.98, 1.92, -0.10), h = p.grip(s.toInt());
-        g
-          ..grab(p, s.toInt())
-          ..cable(h, pulley)
-          ..disc(pulley, V3.forward, 0.045, 0.03, Paints.dark)
-          ..box(V3(s * 1.06, 1.03, -0.10), 0.09, 2.06, 0.09, Paints.frame)
-          ..box(V3(s * 1.06, 0.025, -0.10), 0.16, 0.05, 0.5, Paints.frame)
-          ..outline.add(V3(s * 0.80, 1.6, -0.1));
-      }
-      g.rod(const V3(-1.06, 2.04, -0.10), const V3(1.06, 2.04, -0.10), 0.025, Paints.frame);
-      return Shot(p, g);
-    },
+    act: cableFly,
     setup: ('Pulleys high, one foot forward, slight lean, elbows softly bent.', 'Poulies hautes, un pied devant, buste à peine penché, coudes souples.'),
     go: ('Bring the hands down and together in front of the waist, and squeeze the chest.', 'Ramenez les mains vers le bas, devant la taille, et serrez les pectoraux.'),
     back: ('Open wide, slowly, keeping the same bend in the elbows.', 'Ouvrez grand, lentement, sans changer la flexion des coudes.'),

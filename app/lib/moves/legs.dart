@@ -7,6 +7,7 @@ import 'props.dart';
 import 'rig.dart';
 import 'space.dart';
 import 'stage.dart';
+import 'stations.dart';
 
 /// Squats. t = 0 standing, 1 at the bottom.
 Pose _squat(Take k, {double depth = 0.495, double back = -0.215, double lean = 41, double feet = 0.17, double out = 20, double footZ = 0, double startLean = 3}) {
@@ -69,6 +70,61 @@ const _shallow = Mistake(Flaw.half, Spot.knees, ('Stopping high', 'S\'arrêter t
 const _hipsLifting = Mistake(Flaw.sag, Spot.hips, ('Hips leaving the pad', 'Bassin qui décolle'), ('Press the hips into the pad and take some weight off.', 'Plaquez le bassin contre le coussin et allégez un peu.'));
 const _legRush = Mistake(Flaw.rush, Spot.feet, ('Letting the weight drop', 'Laisser retomber la charge'), ('Count two full seconds on the way back.', 'Comptez deux vraies secondes au retour.'));
 const _legHalf = Mistake(Flaw.half, Spot.feet, ('Stopping halfway', 'S\'arrêter à mi-chemin'), ('Lighten the load until you can finish every rep.', 'Allégez jusqu\'à pouvoir finir chaque répétition.'));
+
+/// The hips push a bar up, on the [rails] of a Smith machine or not.
+Shot hipThrust(Take k, {bool rails = false}) {
+  final arch = k.by(Flaw.arch, 1) * k.t;
+  final lean = k.at(-50, -91) - 6 * arch;
+  final up = M3.pitch(rad(lean)).y;
+  final hip = const V3(0, 0.525, -0.44) - up * 0.40 + V3(0, 0.05 * arch, 0);
+  final p = Pose(hip: hip, lean: lean + 16 * arch, round: k.at(6, 0) - 44 * arch, neck: k.at(18, 30) - 60 * arch)
+    ..legs = foot(0.15, k.flaw == Flaw.drift ? 0.62 : 0.43, out: 16, kneeOut: 0.35, k: k);
+  final bar = hip + p.pelvis.r(const V3(0, 0.025, 0.155));
+  p.arms = Arm(V3(0.34, bar.y, bar.z), elbow: const V3(1, -0.5, -0.1), thumb: over);
+  final g = Gear()
+    ..pad(const V3(-0.50, 0.425, -0.62), const V3(0.50, 0.425, -0.62), V3.up, width: 0.28)
+    ..rod(const V3(-0.36, 0.355, -0.62), const V3(-0.36, 0.03, -0.62), 0.025, Paints.frame)
+    ..rod(const V3(0.36, 0.355, -0.62), const V3(0.36, 0.03, -0.62), 0.025, Paints.frame)
+    ..rod(bar - const V3(0.17, 0, 0), bar + const V3(0.17, 0, 0), 0.045, Paints.pad, around: 14)
+    ..bar(p, k);
+  if (rails) smith(g, V3(0, bar.y, -0.06), post: 0.40);
+  return Shot(p, g);
+}
+
+/// The leg press. With [calves], only the ankles move.
+Shot legPress(Take k, {double feet = 0.15, double knees = 0.42, bool calves = false}) {
+  final tuck = k.by(Flaw.roundBack, 1) * k.t;
+  const u = V3(0, 0.707, 0.707);
+  final p = Pose(hip: V3(0, 0.40 + 0.09 * tuck, -0.30 + 0.05 * tuck), lean: -46 - 22 * tuck, round: 34 * tuck, neck: 24);
+  final base = const V3(0, 0.40, -0.30);
+  final tip = M3.pitch(rad(calves ? k.at(-16, 32) : 0));
+  final ankle = base + u * (calves ? 0.838 - k.by(Flaw.lock, 0.12 * (1 - k.t)) : k.at(0.838, 0.44 - 0.05 * tuck)) + const V3(0, 0.707, -0.707) * (calves ? 0.03 : k.at(0.03, 0.08));
+  p.legs = Leg(ankle + V3(feet, 0, 0), knee: V3(knees + k.by(Flaw.kneesIn, -1.45), 0.75, -0.65), toes: tip(const V3(0.22, 0.707, -0.707)), sole: tip(u));
+  _hold(p, const V3(0.26, 0.40, -0.20), elbow: const V3(0.5, -0.2, -1));
+  const n = V3(0, 0.707, -0.707);
+  // On the balls of the feet, the ankles push the plate and only its bottom edge is used.
+  final ball = ankle + tip(u * 0.10 + n * 0.115);
+  final plate = calves ? ankle + u * (ball - ankle).dot(u) + n * 0.29 : ankle + u * 0.10;
+  final g = Gear()
+    ..pad(const V3(0, 0.29, -0.42), const V3(0, 0.33, -0.06), V3.up, width: 0.36)
+    ..backrest(Pose(hip: base, lean: -46), from: 0.02, to: 0.70, width: 0.34)
+    ..box(plate + n * 0.04, 0.66, 0.05, 0.50, Paints.dark, r: M3(V3.left, u, n * -1.0))
+    ..rod(const V3(0, 0.28, -0.20), const V3(0, 0.03, -0.20), 0.03, Paints.frame)
+    ..rod(const V3(0, 0.70, -0.72), const V3(0, 0.03, -0.72), 0.026, Paints.frame);
+  for (final s in [1.0, -1.0]) {
+    g
+      ..rod(V3(s * 0.36, 0.05, -0.10), const V3(0, 0.05, -0.10) + u * 1.52 + V3(s * 0.36, 0, 0), 0.022, Paints.steel)
+      ..rod(const V3(0, 0.05, -0.10) + u * 1.50 + V3(s * 0.36, 0, 0), V3(s * 0.36, 0.03, 0.98), 0.024, Paints.frame)
+      ..rod(V3(s * 0.36, 0.04, -0.74), V3(s * 0.36, 0.04, 1.0), 0.024, Paints.frame)
+      ..rod(plate + V3(s * 0.30, 0, 0) + u * 0.02, plate + V3(s * 0.30, 0, 0) + u * 0.24 - n * 0.12, 0.022, Paints.dark)
+      ..rod(plate + V3(s * 0.28, 0, 0) + u * 0.24 - n * 0.12, plate + V3(s * 0.52, 0, 0) + u * 0.24 - n * 0.12, 0.024, Paints.steel)
+      ..disc(plate + V3(s * 0.40, 0, 0) + u * 0.24 - n * 0.12, V3.left, 0.165, 0.046, Paints.plate(20))
+      ..disc(plate + V3(s * 0.45, 0, 0) + u * 0.24 - n * 0.12, V3.left, 0.165, 0.046, Paints.plate(20))
+      ..outline.add(plate + V3(s * 0.45, 0, 0) + u * 0.36)
+      ..rod(V3(s * 0.26, 0.40, -0.28), V3(s * 0.26, 0.40, -0.12), 0.016, Paints.dark);
+  }
+  return Shot(p, g);
+}
 
 final legMoves = <Move>[
   Move(
@@ -163,15 +219,7 @@ final legMoves = <Move>[
       final bar = p.chest(const V3(0, 0.235, -0.135));
       p.arms = Arm(V3(0.37, bar.y, bar.z), elbow: p.chest.r(const V3(0.15, -1, -0.45)), thumb: over);
       final g = Gear()..bar(p, k);
-      for (final s in [1.0, -1.0]) {
-        g
-          ..rod(V3(s * 0.54, 0.03, bar.z), V3(s * 0.54, 1.98, bar.z), 0.018, Paints.steel)
-          ..box(V3(s * 0.54, bar.y, bar.z), 0.06, 0.10, 0.07, Paints.dark)
-          ..box(V3(s * 0.54, 0.025, -0.1), 0.10, 0.05, 0.9, Paints.frame)
-          ..box(V3(s * 0.54, 1.0, -0.46), 0.08, 2.0, 0.08, Paints.frame)
-          ..rod(V3(s * 0.54, 1.98, bar.z), V3(s * 0.54, 1.98, -0.46), 0.024, Paints.frame);
-      }
-      g.rod(const V3(-0.54, 1.98, -0.46), const V3(0.54, 1.98, -0.46), 0.024, Paints.frame);
+      smith(g, bar);
       return Shot(p, g);
     },
     setup: ('Bar on the upper back, feet one shoe ahead of the bar.', 'Barre sur le haut du dos, pieds une semelle devant la barre.'),
@@ -186,36 +234,7 @@ final legMoves = <Move>[
     path: false,
     works: const [Region.quads, Region.glutes],
     helps: const [Region.hamstrings, Region.adductors],
-    act: (k) {
-      final tuck = k.by(Flaw.roundBack, 1) * k.t;
-      const u = V3(0, 0.707, 0.707);
-      final p = Pose(hip: V3(0, 0.40 + 0.09 * tuck, -0.30 + 0.05 * tuck), lean: -46 - 22 * tuck, round: 34 * tuck, neck: 24);
-      final base = const V3(0, 0.40, -0.30);
-      final ankle = base + u * k.at(0.838, 0.44 - 0.05 * tuck) + const V3(0, 0.707, -0.707) * k.at(0.03, 0.08);
-      p.legs = Leg(ankle + const V3(0.15, 0, 0), knee: V3(0.42 + k.by(Flaw.kneesIn, -1.45), 0.75, -0.65), toes: const V3(0.22, 0.707, -0.707), sole: u);
-      _hold(p, const V3(0.26, 0.40, -0.20), elbow: const V3(0.5, -0.2, -1));
-      const n = V3(0, 0.707, -0.707);
-      final plate = ankle + u * 0.10;
-      final g = Gear()
-        ..pad(const V3(0, 0.29, -0.42), const V3(0, 0.33, -0.06), V3.up, width: 0.36)
-        ..backrest(Pose(hip: base, lean: -46), from: 0.02, to: 0.70, width: 0.34)
-        ..box(plate + n * 0.04, 0.66, 0.05, 0.50, Paints.dark, r: M3(V3.left, u, n * -1.0))
-        ..rod(const V3(0, 0.28, -0.20), const V3(0, 0.03, -0.20), 0.03, Paints.frame)
-        ..rod(const V3(0, 0.70, -0.72), const V3(0, 0.03, -0.72), 0.026, Paints.frame);
-      for (final s in [1.0, -1.0]) {
-        g
-          ..rod(V3(s * 0.36, 0.05, -0.10), const V3(0, 0.05, -0.10) + u * 1.52 + V3(s * 0.36, 0, 0), 0.022, Paints.steel)
-          ..rod(const V3(0, 0.05, -0.10) + u * 1.50 + V3(s * 0.36, 0, 0), V3(s * 0.36, 0.03, 0.98), 0.024, Paints.frame)
-          ..rod(V3(s * 0.36, 0.04, -0.74), V3(s * 0.36, 0.04, 1.0), 0.024, Paints.frame)
-          ..rod(plate + V3(s * 0.30, 0, 0) + u * 0.02, plate + V3(s * 0.30, 0, 0) + u * 0.24 - n * 0.12, 0.022, Paints.dark)
-          ..rod(plate + V3(s * 0.28, 0, 0) + u * 0.24 - n * 0.12, plate + V3(s * 0.52, 0, 0) + u * 0.24 - n * 0.12, 0.024, Paints.steel)
-          ..disc(plate + V3(s * 0.40, 0, 0) + u * 0.24 - n * 0.12, V3.left, 0.165, 0.046, Paints.plate(20))
-          ..disc(plate + V3(s * 0.45, 0, 0) + u * 0.24 - n * 0.12, V3.left, 0.165, 0.046, Paints.plate(20))
-          ..outline.add(plate + V3(s * 0.45, 0, 0) + u * 0.36)
-          ..rod(V3(s * 0.26, 0.40, -0.28), V3(s * 0.26, 0.40, -0.12), 0.016, Paints.dark);
-      }
-      return Shot(p, g);
-    },
+    act: legPress,
     setup: ('Back and hips deep in the seat, feet in the middle of the plate, hip width.', 'Dos et bassin bien calés, pieds au milieu du plateau, à largeur de hanches.'),
     go: ('Bring the knees towards the chest, slowly, as deep as the hips stay down.', 'Ramenez les genoux vers la poitrine, lentement, tant que le bassin reste collé.'),
     back: ('Push with the whole foot and keep a soft bend at the top.', 'Poussez avec tout le pied et gardez les genoux souples en haut.'),
@@ -442,22 +461,7 @@ final legMoves = <Move>[
     path: false,
     works: const [Region.glutes],
     helps: const [Region.hamstrings],
-    act: (k) {
-      final arch = k.by(Flaw.arch, 1) * k.t;
-      final lean = k.at(-50, -91) - 6 * arch;
-      final up = M3.pitch(rad(lean)).y;
-      final hip = const V3(0, 0.525, -0.44) - up * 0.40 + V3(0, 0.05 * arch, 0);
-      final p = Pose(hip: hip, lean: lean + 16 * arch, round: k.at(6, 0) - 44 * arch, neck: k.at(18, 30) - 60 * arch)
-        ..legs = foot(0.15, k.flaw == Flaw.drift ? 0.62 : 0.43, out: 16, kneeOut: 0.35, k: k);
-      final bar = hip + p.pelvis.r(const V3(0, 0.025, 0.155));
-      p.arms = Arm(V3(0.34, bar.y, bar.z), elbow: const V3(1, -0.5, -0.1), thumb: over);
-      return Shot(p, Gear()
-        ..pad(const V3(-0.50, 0.425, -0.62), const V3(0.50, 0.425, -0.62), V3.up, width: 0.28)
-        ..rod(const V3(-0.36, 0.355, -0.62), const V3(-0.36, 0.03, -0.62), 0.025, Paints.frame)
-        ..rod(const V3(0.36, 0.355, -0.62), const V3(0.36, 0.03, -0.62), 0.025, Paints.frame)
-        ..rod(bar - const V3(0.17, 0, 0), bar + const V3(0.17, 0, 0), 0.045, Paints.pad, around: 14)
-        ..bar(p, k));
-    },
+    act: hipThrust,
     setup: ('Shoulder blades on the edge of the bench, bar padded on the hips, shins vertical at the top.', 'Omoplates au bord du banc, barre protégée sur les hanches, tibias verticaux en haut.'),
     go: ('Drive through the heels and lift the hips until the body is flat. Squeeze hard.', 'Poussez dans les talons et montez le bassin jusqu\'à être à plat. Serrez fort.'),
     back: ('Lower the hips slowly without sitting on the floor.', 'Redescendez le bassin lentement, sans vous asseoir au sol.'),
