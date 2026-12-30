@@ -27,6 +27,7 @@ public class Plan : BaseEntity
     public TrainingLevel Level { get; set; }
     /// <summary>What the calories are worked out from.</summary>
     public decimal BodyWeightKg { get; set; }
+    /// <summary>The fixed week, days it had before, and sessions made for one date.</summary>
     public List<PlanDay> Days { get; set; } = [];
     /// <summary>Dates that differ from the fixed week.</summary>
     public List<PlanMove> Moves { get; set; } = [];
@@ -64,6 +65,16 @@ public class PlanDay : BaseEntity
     /// <summary>Those of today and those of before: a change closes one and opens another, so the past stays as it was.</summary>
     public List<PlanExercise> Exercises { get; set; } = [];
     public List<PlanCardio> Cardio { get; set; } = [];
+    /// <summary>First day it is in the fixed week. Null: since the plan began.</summary>
+    public DateOnly? From { get; set; }
+    /// <summary>First day it is no longer in the fixed week.</summary>
+    public DateOnly? Until { get; set; }
+    /// <summary>Made for one date, which a <see cref="PlanMove"/> gives it. Not part of the fixed week, and its weights do not climb.</summary>
+    public bool Own { get; set; }
+    /// <summary>The day of the fixed week it took the place of, if any.</summary>
+    public Guid? InsteadOfId { get; set; }
+
+    public bool IsActive(DateOnly date) => !Own && (From is null || From <= date) && (Until is null || date < Until);
 }
 
 public class PlanExercise : BaseEntity

@@ -101,6 +101,7 @@ class _SessionPageState extends State<SessionPage> {
       );
     }
 
+    final can = store.mine && day.canTick;
     final open = day.exercises.where((e) => e.planned && !e.done && !e.skipped), openCardio = day.cardio.where((m) => m.planned && !m.done && !m.skipped);
     return Scaffold(
       bottomNavigationBar: _restEnds == null ? null : _RestBar(key: ValueKey(_restEnds), ends: _restEnds!, total: plan?.restSeconds ?? 90, onEnd: () => setState(() => _restEnds = null), onMore: () => setState(() => _restEnds = _restEnds!.add(const Duration(seconds: 15)))),
@@ -109,7 +110,7 @@ class _SessionPageState extends State<SessionPage> {
         subtitle: [fullDay(day.date), if (day.focus != null && plan != null) t('week ${day.week} of ${plan.weeks}', 'semaine ${day.week} sur ${plan.weeks}')].join(', '),
         title: day.name,
         actions: [
-          if (day.focus != null)
+          if (day.focus != null && store.mine)
             IconButton(tooltip: t('Change the exercises', 'Modifier les exercices'), onPressed: () => context.push('/plan/day/${day.planDay}'), icon: const Icon(Icons.edit_outlined)),
         ],
         children: [
@@ -141,23 +142,23 @@ class _SessionPageState extends State<SessionPage> {
                   ? SwipeRow(
                       key: ValueKey(e.exerciseId), radius: 14, leaves: false,
                       // To the right: all of it done. To the left: none of it.
-                      right: day.canTick && e.planned && !e.done ? SwipeAction(Icons.done_all, t('All done', 'Tout valider'), c.green, () => _all(day, [e], true)) : null,
-                      left: day.canTick && e.planned && e.setsDone > 0 ? SwipeAction(Icons.close, t('Untick', 'Décocher'), c.red, () => _all(day, [e], false)) : null,
+                      right: can && e.planned && !e.done ? SwipeAction(Icons.done_all, t('All done', 'Tout valider'), c.green, () => _all(day, [e], true)) : null,
+                      left: can && e.planned && e.setsDone > 0 ? SwipeAction(Icons.close, t('Untick', 'Décocher'), c.red, () => _all(day, [e], false)) : null,
                       child: _ExerciseCard(
-                        exercise: e, canTick: day.canTick,
+                        exercise: e, canTick: can,
                         onSet: (i, s) => _set(day, e, i, s),
                         onEdit: (i) => _edit(day, e, i),
                         onAll: (done) => _all(day, [e], done),
                       ),
                     )
-                  : _CardioCard(day: day, cardio: m!),
+                  : _CardioCard(day: day, cardio: m!, can: can),
             ),
-          if (day.canTick)
+          if (can)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: OutlinedButton.icon(onPressed: () => addCardio(context, date: day.date), icon: const Icon(Icons.directions_run), label: Text(t('Add cardio', 'Ajouter du cardio'))),
             ),
-          if (day.canTick && (open.isNotEmpty || openCardio.isNotEmpty))
+          if (can && (open.isNotEmpty || openCardio.isNotEmpty))
             OutlinedButton.icon(onPressed: () {
               final cardio = openCardio.toList();
               _all(day, open, true);
@@ -183,10 +184,11 @@ class _SessionPageState extends State<SessionPage> {
 
 /// One go on a machine: ticked as asked, or touched to say what was really done.
 class _CardioCard extends StatelessWidget {
-  const _CardioCard({required this.day, required this.cardio});
+  const _CardioCard({required this.day, required this.cardio, required this.can});
 
   final PlanDate day;
   final PlannedCardio cardio;
+  final bool can;
 
   @override
   Widget build(BuildContext context) {
@@ -194,8 +196,8 @@ class _CardioCard extends StatelessWidget {
     void adjust() => editCardio(context, m.entryOn(day.date));
     return SwipeRow(
       key: ValueKey(m.planCardioId ?? m.entryId), radius: 14, leaves: !m.planned,
-      right: !day.canTick ? null : m.done ? SwipeAction.edit(context, adjust) : SwipeAction(Icons.check, t('Done', 'Fait'), c.green, () => tickCardio(context, day, m, true)),
-      left: !m.done ? null : m.planned ? SwipeAction(Icons.close, t('Untick', 'Décocher'), c.red, () => tickCardio(context, day, m, false)) : SwipeAction.delete(context, () => tickCardio(context, day, m, false)),
+      right: !can ? null : m.done ? SwipeAction.edit(context, adjust) : SwipeAction(Icons.check, t('Done', 'Fait'), c.green, () => tickCardio(context, day, m, true)),
+      left: !m.done || !can ? null : m.planned ? SwipeAction(Icons.close, t('Untick', 'Décocher'), c.red, () => tickCardio(context, day, m, false)) : SwipeAction.delete(context, () => tickCardio(context, day, m, false)),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
         child: Row(children: [
@@ -204,7 +206,7 @@ class _CardioCard extends StatelessWidget {
           Expanded(
             child: InkWell(
               borderRadius: BorderRadius.circular(6),
-              onTap: day.canTick ? adjust : null,
+              onTap: can ? adjust : null,
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(m.name, style: Type.strong),
                 Text(describeEffort(m.machine, m.effort), style: Type.small.copyWith(color: c.ink2)),
@@ -212,8 +214,8 @@ class _CardioCard extends StatelessWidget {
               ]),
             ),
           ),
-          if (m.planned) _Tick(done: m.done, label: m.name, onTap: day.canTick ? () => tickCardio(context, day, m, !m.done) : null)
-          else IconButton(tooltip: t('Delete ${m.name}', 'Supprimer ${m.name}'), onPressed: () => tickCardio(context, day, m, false), icon: Icon(Icons.delete_outline, size: 20, color: c.ink2)),
+          if (m.planned) _Tick(done: m.done, label: m.name, onTap: can ? () => tickCardio(context, day, m, !m.done) : null)
+          else if (can) IconButton(tooltip: t('Delete ${m.name}', 'Supprimer ${m.name}'), onPressed: () => tickCardio(context, day, m, false), icon: Icon(Icons.delete_outline, size: 20, color: c.ink2)),
         ]),
       ),
     );

@@ -27,9 +27,8 @@ class TodayPage extends StatelessWidget {
     return PageBody(
       maxWidth: wide ? 1080 : 720,
       subtitle: fullDay(board?.today ?? today()),
-      title: board == null ? 'Palier' : _planHeadline(store) ?? _headline(board),
+      title: board == null ? 'Palier' : _planHeadline(store) ?? _headline(board, store.mine),
       onRefresh: store.refresh,
-      actions: [if (!wide) const _ProfileButton()],
       children: [
         if (store.notice case final notice?)
           Padding(
@@ -43,6 +42,8 @@ class TodayPage extends StatelessWidget {
         else if (store.error != null && board != null) _Banner(t('Offline: showing your last data', 'Hors ligne : dernières données affichées')),
         if (board == null)
           LoadingOrError(error: store.error, onRetry: store.refresh)
+        else if (board.exercises.isEmpty && store.plan == null && !store.mine)
+          EmptyNote(title: t('Nothing noted yet', "Rien de noté pour l'instant"), text: t('Their sessions and their plan will show here.', 'Ses séances et son planning apparaîtront ici.'))
         else if (board.exercises.isEmpty && store.plan == null)
           const _FirstSteps()
         else if (wide)
@@ -56,11 +57,12 @@ class TodayPage extends StatelessWidget {
     );
   }
 
-  String _headline(Board board) {
+  String _headline(Board board, bool mine) {
     final heavier = board.due.where((p) => p.readyForMore).length;
     if (heavier == 1) return t('One exercise is ready for more weight', 'Un exercice est prêt pour plus lourd');
     if (heavier > 1) return t('$heavier exercises are ready for more weight', '$heavier exercices sont prêts pour plus lourd');
     if (board.due.isNotEmpty) return t('Time to change something', 'Il est temps de changer quelque chose');
+    if (!mine && (board.exercises.isEmpty || board.building.isEmpty)) return t('Today', "Aujourd'hui");
     if (board.exercises.isEmpty) return t('Log your first workout', 'Notez votre première séance');
     if (board.building.isEmpty) return t('Ready when you are', 'Prêt quand vous le serez');
     final next = board.building.map((p) => p.dueOn).reduce((a, b) => a.isBefore(b) ? a : b);
@@ -72,9 +74,11 @@ class TodayPage extends StatelessWidget {
   String? _planHeadline(TrainingStore store) {
     final plan = store.plan;
     if (plan == null || plan.over) return null;
+    if (plan.week == 0 && !store.mine) return t('The plan starts soon', 'Le planning commence bientôt');
     if (plan.week == 0) return t('Your plan starts soon', 'Votre planning commence bientôt');
     final day = store.dates[isoDate(plan.today)];
     if (day?.focus == null) return t('Rest day', 'Jour de repos');
+    if (!store.mine) return day!.status == SessionStatus.done ? t('Session done', 'Séance terminée') : day.tasksDone > 0 ? t('Session under way', 'Séance en cours') : t("Today's session", 'Séance du jour');
     return switch (day!.status) {
       SessionStatus.done => t('Session done, well played', 'Séance terminée, bien joué'),
       _ => day.tasksDone > 0 ? t('Your session is under way', 'Votre séance est en cours') : t('Your session today', 'Votre séance du jour'),
@@ -83,7 +87,7 @@ class TodayPage extends StatelessWidget {
 
   List<Widget> _planned(BuildContext context, TrainingStore store) {
     final plan = store.plan;
-    if (plan == null || plan.over) return const [Padding(padding: EdgeInsets.only(bottom: 20), child: PlanInvitation())];
+    if (plan == null || plan.over) return [if (store.mine) const Padding(padding: EdgeInsets.only(bottom: 20), child: PlanInvitation())];
     final day = store.dates[isoDate(plan.today)], next = plan.nextSession;
     return [
       if (day != null && day.focus != null) SessionTile(day: day),
@@ -105,7 +109,7 @@ class TodayPage extends StatelessWidget {
     ];
   }
 
-  static String _nameOn(Plan plan, PlanSession s) => plan.on(s.planDay)?.name ?? s.focus.label;
+  static String _nameOn(Plan plan, PlanSession s) => (s.own ? null : plan.on(s.planDay)?.name) ?? s.focus.label;
 
   List<Widget> _main(BuildContext context, TrainingStore store, Board board) => [
         ..._planned(context, store),
@@ -192,23 +196,6 @@ class _Banner extends StatelessWidget {
       );
 }
 
-class _ProfileButton extends StatelessWidget {
-  const _ProfileButton();
-
-  @override
-  Widget build(BuildContext context) {
-    final name = context.watch<Auth>().user?.displayName ?? '';
-    return IconButton(
-      tooltip: t('Profile and settings', 'Profil et réglages'),
-      onPressed: () => context.push('/profile'),
-      icon: CircleAvatar(
-        radius: 19, backgroundColor: context.c.inset,
-        child: Text(name.isEmpty ? '?' : name.characters.first.toUpperCase(), style: Type.strong.copyWith(color: context.c.ink)),
-      ),
-    );
-  }
-}
-
 /// The exercises to move up, one rubber tile each.
 class _DueDeck extends StatefulWidget {
   const _DueDeck({required this.due});
@@ -275,20 +262,20 @@ class _DueTile extends StatelessWidget {
         LoadStatement(progression: p),
         const SizedBox(height: 18),
         Row(children: [
-          Expanded(
+          if (store.mine) Expanded(
             child: FilledButton(
               style: FilledButton.styleFrom(backgroundColor: Palette.yellow, foregroundColor: Palette.onYellow),
               onPressed: () => context.push('/log?exercise=${p.exerciseId}'),
               child: Text(t('Log it', 'Noter')),
             ),
           ),
-          const SizedBox(width: 10),
+          if (store.mine) const SizedBox(width: 10),
           OutlinedButton(
             style: OutlinedButton.styleFrom(foregroundColor: Palette.onRubber, side: const BorderSide(color: Color(0xFF55626A), width: 1.5)),
             onPressed: () => context.push('/exercise/${p.exerciseId}'),
             child: Text(t('History', 'Historique')),
           ),
-          IconButton(
+          if (store.mine) IconButton(
             tooltip: t('Remind me in a week', 'Me le rappeler dans une semaine'), color: Palette.onRubber2,
             icon: const Icon(Icons.snooze),
             onPressed: () async {

@@ -85,7 +85,7 @@ input, textarea { letter-spacing: 0.5px; }
 /* The frame: tabs along the bottom on a phone, down the side on a large screen. */
 .frame { min-height: 100dvh; }
 .stage { display: flex; flex-direction: column; min-height: 100dvh; min-width: 0; }
-.stage > :not(router-outlet, nav) { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.stage > :not(router-outlet, nav, .guest) { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .side { display: none; }
 @media (min-width: 900px) {
   .frame.aside { display: grid; grid-template-columns: 233px minmax(0, 1fr); }
@@ -98,12 +98,25 @@ input, textarea { letter-spacing: 0.5px; }
 .side .item.on { background: var(--inset); }
 .side .item.on, .side .item.on p-icon { color: var(--ink); }
 .tabs { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; background: var(--panel); padding-bottom: env(safe-area-inset-bottom); view-transition-name: tabs; }
-.tabs .item { flex: 1; min-width: 0; height: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--ink3); border-radius: 12px; }
+.tabs .item { flex: 1 1 auto; min-width: 0; height: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--ink3); border-radius: 12px; }
 .tabs .item.on { color: var(--ink); }
 .tabs .item span { letter-spacing: 0; font-size: clamp(10px, 2.95vw, 12px); white-space: nowrap; }
-.tabs .add { display: grid; place-items: center; width: 56px; height: 46px; margin: 0 6px; border-radius: 12px; background: var(--blue); color: var(--on-blue); }
-.badge { position: relative; display: block; }
+.tabs .add { display: grid; place-items: center; flex: none; width: clamp(44px, 14vw, 56px); height: 46px; margin: 0 clamp(2px, 1.2vw, 6px); border-radius: 12px; background: var(--blue); color: var(--on-blue); }
+.tabs > button.item { flex: 0 0 auto; width: clamp(44px, 14vw, 60px); padding: 0 3px; }
+.tabs > button.item > span:last-child { max-width: 100%; }
+.tabs > button.item, .side > button.item { color: var(--ink); }
+.side > button.item { width: 100%; margin: 4px 0 0; padding: 8px 6px; text-align: left; }
+.side > button.item:hover { background: var(--inset); }
+.badge { position: relative; display: block; flex: none; }
 .badge b { position: absolute; left: 14px; top: -5px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--yellow); color: var(--on-yellow); font: 600 11px/16px Archivo; text-align: center; }
+
+p-avatar { display: grid; place-items: center; flex: none; width: var(--size); height: var(--size); border-radius: 50%; background: var(--blue); color: var(--on-blue); font: 700 calc(var(--size) * 0.46)/1 Archivo; letter-spacing: 0; }
+p-avatar.other { background: var(--yellow); color: var(--on-yellow); }
+button[pWho] .badge b { left: auto; right: -7px; background: var(--red); color: var(--panel); }
+/* Whose training this is, always in sight when it is not one's own. */
+.guest { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px; padding: calc(env(safe-area-inset-top) + 4px) 8px 4px 20px; background: var(--yellow); color: var(--on-yellow); }
+.guest .btn.text { color: inherit; flex: none; }
+.visiting .page { padding-top: 16px; }
 
 .page { width: 100%; max-width: 760px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 16px) 20px 32px; }
 .page.wide { max-width: 1120px; }

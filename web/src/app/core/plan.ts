@@ -198,8 +198,8 @@ export class PlanDraft {
 const STATUSES = ['upcoming', 'today', 'done', 'partial', 'missed'] as const;
 export type SessionStatus = (typeof STATUSES)[number];
 
-/** `planDay` is the day of the fixed week it belongs to: another one than its date when it was moved. */
-export interface PlanSession { readonly date: Date; readonly focus: PlanFocus; readonly status: SessionStatus; readonly planDay: number }
+/** `planDay` is the day of the fixed week it belongs to: another one than its date when it was moved. `own`: made for this date only. */
+export interface PlanSession { readonly date: Date; readonly focus: PlanFocus; readonly status: SessionStatus; readonly planDay: number; readonly own: boolean }
 const planDay = (j: Json) => (j['planDay'] ? weekdayFrom(j['planDay']) : weekday(parseDate(j['date'])));
 
 export class Plan {
@@ -232,7 +232,7 @@ export class Plan {
       today: parseDate(j['today']),
       nextStepOn: j['nextStepOn'] ? parseDate(j['nextStepOn']) : null,
       days: j['days'].map((d: Json) => new PlanWeekday(d)),
-      sessions: j['sessions'].map((s: Json) => ({ date: parseDate(s['date']), focus: oneOf(FOCUSES, s['focus']), status: oneOf(STATUSES, s['status']), planDay: planDay(s) })),
+      sessions: j['sessions'].map((s: Json) => ({ date: parseDate(s['date']), focus: oneOf(FOCUSES, s['focus']), status: oneOf(STATUSES, s['status']), planDay: planDay(s), own: !!s['own'] })),
     });
   }
 

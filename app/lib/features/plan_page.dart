@@ -90,7 +90,9 @@ class _PlanPageState extends State<PlanPage> {
     final plan = store.plan;
     if (plan == null) {
       return PageBody(title: t('Plan', 'Planning'), children: [
-        if (store.board == null) LoadingOrError(error: store.error, onRetry: store.refresh) else const PlanInvitation(),
+        if (store.board == null) LoadingOrError(error: store.error, onRetry: store.refresh)
+        else if (store.mine) const PlanInvitation()
+        else EmptyNote(title: t('No plan yet', 'Pas encore de planning'), text: t('It will show here once there is one.', 'Il apparaîtra ici dès sa création.')),
       ]);
     }
 
@@ -100,7 +102,7 @@ class _PlanPageState extends State<PlanPage> {
       subtitle: plan.week == 0 ? t('Starts on ${fullDay(plan.startsOn)}', 'Commence le ${fullDay(plan.startsOn).toLowerCase()}') : plan.over ? t('Finished', 'Terminé') : t('Week ${plan.week} of ${plan.weeks}', 'Semaine ${plan.week} sur ${plan.weeks}'),
       onRefresh: store.refresh,
       actions: [
-        PopupMenuButton<String>(
+        if (store.mine) PopupMenuButton<String>(
           tooltip: t('Plan options', 'Options du planning'), color: c.panel, onSelected: _menu,
           itemBuilder: (_) => [
             PopupMenuItem(value: 'redo', child: Text(t('Make a new plan', 'Refaire mon planning'))),
@@ -126,7 +128,7 @@ class _PlanPageState extends State<PlanPage> {
             ],
           ]),
         ),
-        if (plan.over) Padding(padding: const EdgeInsets.only(top: 14), child: FilledButton(onPressed: () => context.push('/plan/new'), child: Text(t('Plan what comes next', 'Préparer la suite')))),
+        if (plan.over && store.mine) Padding(padding: const EdgeInsets.only(top: 14), child: FilledButton(onPressed: () => context.push('/plan/new'), child: Text(t('Plan what comes next', 'Préparer la suite')))),
         const SizedBox(height: 18),
         SegmentedButton<bool>(
           showSelectedIcon: false,
@@ -219,7 +221,7 @@ class _PlanPageState extends State<PlanPage> {
           ),
       ]),
       Section(
-        title: t('Your weights, today and at the end', 'Vos poids, maintenant et à la fin'),
+        title: t('Weights, today and at the end', 'Les poids, maintenant et à la fin'),
         hint: t('If every step is earned. A period mostly missed is done again at the same weight.', 'Si chaque palier est validé. Une période surtout manquée est refaite au même poids.'),
         child: Panel(children: [
           for (final d in plan.days)

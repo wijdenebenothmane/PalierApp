@@ -23,9 +23,9 @@ class StatsPage extends StatelessWidget {
     if (s.totalWorkouts == 0 && store.cardio.isEmpty) {
       return PageBody(title: t('Progress', 'Progrès'), children: [
         EmptyNote(
-          title: t('Your progress will show here', 'Vos progrès apparaîtront ici'),
+          title: t('Progress will show here', 'Les progrès apparaîtront ici'),
           text: t('Weight increases, volume and sets per muscle start with your first workout.', 'Hausses de poids, volume et séries par muscle commencent avec votre première séance.'),
-          action: FilledButton(onPressed: () => context.push('/log'), child: Text(t('Log a workout', 'Noter une séance'))),
+          action: !store.mine ? null : FilledButton(onPressed: () => context.push('/log'), child: Text(t('Log a workout', 'Noter une séance'))),
         ),
       ]);
     }
@@ -68,7 +68,7 @@ class StatsPage extends StatelessWidget {
         if (store.cardio.isNotEmpty)
           Section(
             title: t('Cardio records', 'Records de cardio'),
-            hint: t('Your longest time on each machine.', 'Votre temps le plus long sur chaque machine.'),
+            hint: t('The longest time on each machine.', 'Le temps le plus long sur chaque machine.'),
             child: Panel(children: [
               for (final m in cardioMachines)
                 if (cardioRecords(m.slug, store.cardio, store.bodyWeightKg) case [final longest, ...final others])

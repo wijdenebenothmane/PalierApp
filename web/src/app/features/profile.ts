@@ -11,6 +11,7 @@ import { NotAFigure } from '../moves/actor';
 import { CastPicker } from '../ui/exercise';
 import { Overlay, Overlays } from '../ui/overlays';
 import { Icon, Loading, Page, Section, Segments, Spinner, Stepper } from '../ui/parts';
+import { Links } from '../ui/people';
 import { View } from '../ui/view';
 
 @Component({
@@ -25,7 +26,7 @@ import { View } from '../ui/view';
 })
 class PasswordDialog extends Overlay<{ now: string; next: string }> {}
 
-@Component({ selector: 'p-profile', imports: [CastPicker, Icon, Loading, Page, RouterLink, Section, Segments, Spinner, Stepper], templateUrl: './profile.html' })
+@Component({ selector: 'p-profile', imports: [CastPicker, Icon, Links, Loading, Page, RouterLink, Section, Segments, Spinner, Stepper], templateUrl: './profile.html' })
 export class ProfilePage extends View {
   protected readonly auth = inject(Auth);
   protected readonly store = inject(Store);

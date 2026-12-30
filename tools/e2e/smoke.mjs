@@ -336,10 +336,91 @@ await check('a training plan is drafted, started, ticked off, changed and replac
   assert.deepEqual((await tool(planKey, 'close_session', { reopen: true, skipped: ['wrist curl'] })).stillOpen, ['Wrist curl']);
   assert.equal((await tool(planKey, 'close_session', { skipped: ['wrist curl'] })).status, 'Done');
 
+  // One date changed altogether: the week, the other dates and the journal stay as they are.
+  const logged = did === 'lat pulldown' ? 'Lat pulldown' : 'Bench press';
+  const week = (await must('GET', '/api/plan', undefined, as)).days.map((d) => d.exercises.map((e) => e.name));
+  const tired = await tool(planKey, 'edit_session', { startFrom: 'Empty', cardio: [{ machine: 'tapis', minutes: 20, speedKmh: 5 }], put: [{ name: 'cable crunch' }] });
+  assert.deepEqual([tired.onlyThisDate, tired.exercises.map((e) => e.name), tired.cardio.map((c) => c.effort.minutes), tired.stillLogged], [true, ['Cable crunch'], [20], [logged]]);
+  const ordered = await tool(planKey, 'edit_session', { order: ['treadmill'], replace: [{ out: 'cable crunch', in: 'wrist curl', weightsKg: [5, 5] }] });
+  assert.deepEqual([ordered.cardio[0].place, ordered.exercises.map((e) => e.sets)], [1, ['2 x 10 @ 5 kg']]);
+  assert.match((await tool(planKey, 'edit_session', { startFrom: 'Empty' })).error, /rest day/);
+  const did2 = await tool(planKey, 'edit_session', { startFrom: 'Logged' });
+  assert.deepEqual([did2.status, did2.exercises.map((e) => e.name), did2.stillLogged], ['Done', [logged], undefined]);
+  assert.deepEqual((await tool(planKey, 'get_plan')).fixedWeek.map((d) => d.exercises.map((e) => e.name)), week);
+  const back = await tool(planKey, 'reset_session');
+  assert.deepEqual([back.onlyThisDate, back.exercises.length], [undefined, 3]);
+  const session = `/api/plan/dates/${today}/session`;
+  const byApp = await must('PUT', session, { focus: 'arms', exercises: [curl], cardio: [{ machine: 'treadmill', effort: { minutes: 15 }, at: 0 }] }, as);
+  assert.deepEqual([byApp.session.own, byApp.session.focus, byApp.session.cardio[0].at], [true, 'arms', 0]);
+  assert.equal((await http('PUT', session, { exercises: [] }, as)).status, 400);
+  assert.equal((await must('DELETE', session, undefined, as)).session.own, false);
+
+  // The fixed week: a proposal, a new plan, then days moved, taken out and added.
+  const spec = { weeks: 20, days: [{ weekday: 'Monday', session: 'Push', exercises: ['bench press'] }, { weekday: 'Wednesday', session: 'Pull', exercises: ['lat pulldown'], cardio: [{ machine: 'rower', minutes: 10 }] }] };
+  const proposal = await tool(planKey, 'create_plan', spec);
+  assert.deepEqual([proposal.saved, proposal.fixedWeek.length, (await tool(planKey, 'get_plan')).fixedWeek.length], [false, 2, 7]);
+  assert.equal((await tool(planKey, 'create_plan', { ...spec, save: true })).weeks, 20);
+  const planned = (r) => r.fixedWeek.map((d) => `${d.planDay} ${d.focus}`);
+  assert.deepEqual(planned(await tool(planKey, 'move_plan_session', { planDay: 'Monday', to: 'Wednesday' })), ['Monday Pull', 'Wednesday Push']);
+  assert.deepEqual(planned(await tool(planKey, 'move_plan_session', { planDay: 'Monday', to: 'Tuesday' })), ['Tuesday Pull', 'Wednesday Push']);
+  assert.deepEqual(planned(await tool(planKey, 'add_plan_session', { day: { weekday: 'Monday', session: 'Legs', exercises: ['squat'] } })), ['Monday Legs', 'Tuesday Pull', 'Wednesday Push']);
+  assert.match((await tool(planKey, 'add_plan_session', { day: { weekday: 'Monday', session: 'Legs', exercises: ['squat'] } })).error, /already/);
+  assert.deepEqual(planned(await tool(planKey, 'remove_plan_session', { planDay: 'Wednesday' })), ['Monday Legs', 'Tuesday Pull']);
+  const settings = await tool(planKey, 'update_plan', { weeks: 30, restSeconds: 60, stepWeeks: 3 });
+  assert.deepEqual([settings.weeks, settings.restBetweenSetsSeconds, settings.weeksPerWeight], [30, 60, 3]);
+  const tuesday = await tool(planKey, 'change_plan_exercises', { planDay: 'Tuesday', replace: [{ out: 'lat pulldown', in: 'barbell row' }], order: ['rower'] });
+  assert.deepEqual([tuesday.exercises.map((e) => e.name), tuesday.cardio[0].place], [['Barbell row'], 1]);
+  assert.equal((await must('POST', '/api/plan/days/tuesday/move', { to: 'friday' }, as)).days[1].weekday, 'friday');
+  assert.equal((await must('PATCH', '/api/plan', { bodyWeightKg: 75 }, as)).bodyWeightKg, 75);
+
   const second = await must('POST', '/api/plan', { ...request, days: request.days.slice(0, 2), weeks: 12 }, as);
   assert.equal(second.days.length, 2);
   assert.equal((await http('DELETE', '/api/plan', undefined, as)).status, 204);
   assert.equal((await http('GET', '/api/plan', undefined, as)).status, 204);
+});
+await check('two linked accounts read each other, and change only their own', async () => {
+  const join = async (name) => {
+    const { accessToken: as, user } = await must('POST', '/api/auth/register', { email: `link-${name}-${Date.now()}@example.com`, password, displayName: name, language: 'en' });
+    return { as, ...user };
+  };
+  const [ann, bea, cat] = [await join('Ann'), await join('Bea'), await join('Cat')];
+  const see = (who, whose, path, method = 'GET', body) => http(method, path, body, who.as, { 'X-Profile': whose.id });
+  await must('POST', '/api/workouts/log', { text: 'squat 50kg 10 reps 3 sets' }, bea.as);
+  const own = (await must('POST', '/api/exercises/own', { name: 'Bea twist', muscle: 'abs', equipment: 'machine' }, bea.as)).id;
+
+  assert.equal((await http('POST', '/api/links', { email: 'nobody@example.com' }, ann.as)).status, 404);
+  assert.equal((await http('POST', '/api/links', { email: ann.email }, ann.as)).status, 400);
+  const link = await must('POST', '/api/links', { email: bea.email }, ann.as);
+  assert.deepEqual([link.status, link.name, link.userId], ['sent', 'Bea', bea.id]);
+  // Asked is not accepted, and nobody accepts for another.
+  assert.equal((await see(ann, bea, '/api/board')).status, 403);
+  assert.equal((await http('POST', `/api/links/${link.id}/accept`, undefined, ann.as)).status, 404);
+  assert.equal((await http('POST', `/api/links/${link.id}/accept`, undefined, cat.as)).status, 404);
+  assert.equal((await must('GET', '/api/links', undefined, bea.as))[0].status, 'received');
+  assert.equal((await must('POST', `/api/links/${link.id}/accept`, undefined, bea.as)).status, 'linked');
+
+  const dates = `from=${day(-7)}&to=${day(7)}`;
+  for (const path of ['/api/board', '/api/stats', `/api/workouts?${dates}`, `/api/workouts/${day(0)}`, '/api/plan', `/api/plan/dates?${dates}`, '/api/exercises', `/api/exercises/${own}`, '/api/cardio']) {
+    assert.ok((await see(ann, bea, path)).status < 300, path);
+    assert.equal((await see(cat, bea, path)).status, 403, path);
+  }
+  assert.equal((await see(ann, bea, '/api/board')).data.lastWorkout.exercises.length, 1);
+  assert.equal((await see(bea, ann, '/api/board')).data.lastWorkout, undefined);
+  assert.equal((await must('GET', '/api/board', undefined, ann.as)).lastWorkout, undefined);
+  for (const [method, path, body] of [
+    ['POST', '/api/workouts/log', { text: 'squat 90kg 1 rep' }], ['DELETE', `/api/workouts/${day(0)}`], ['DELETE', `/api/exercises/${own}`], ['DELETE', '/api/plan'],
+    ['PUT', `/api/cardio/${link.id}`, { machine: 'treadmill', date: day(0), effort: { minutes: 10 } }], ['PUT', '/api/me', { displayName: 'x' }], ['GET', '/api/me'], ['GET', '/api/me/export.csv'], ['GET', '/api/me/figure'], ['GET', '/api/api-keys'], ['GET', '/api/links'],
+  ]) assert.equal((await see(ann, bea, path, method, body)).status, 403, `${method} ${path}`);
+  assert.equal((await must('GET', `/api/workouts/${day(0)}`, undefined, bea.as)).setCount, 3);
+
+  // Either side ends it at once.
+  assert.equal((await http('DELETE', `/api/links/${link.id}`, undefined, cat.as)).status, 404);
+  await must('DELETE', `/api/links/${link.id}`, undefined, bea.as);
+  assert.equal((await see(ann, bea, '/api/board')).status, 403);
+  assert.deepEqual(await must('GET', '/api/links', undefined, ann.as), []);
+  // Both asking is both agreeing.
+  await must('POST', '/api/links', { email: bea.email }, ann.as);
+  assert.equal((await must('POST', '/api/links', { email: ann.email.toUpperCase() }, bea.as)).status, 'linked');
 });
 await check('refresh tokens rotate, a lost answer is forgiven, a new password closes everything', async () => {
   const next = await must('POST', '/api/auth/refresh', { refreshToken: session.refreshToken });

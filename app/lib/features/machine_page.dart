@@ -38,7 +38,7 @@ class MachinePage extends StatelessWidget {
       body: PageBody(
         back: true, title: name, subtitle: 'Cardio',
         actions: [
-          if (days.isNotEmpty)
+          if (days.isNotEmpty && store.mine)
             PopupMenuButton<PlanWeekday>(
               tooltip: t('Add to the plan', 'Ajouter au planning'), color: c.panel, icon: const Icon(Icons.event_available),
               onSelected: (d) => _plan(context, d),
@@ -48,9 +48,9 @@ class MachinePage extends StatelessWidget {
         children: [
           SizedBox(height: 260, child: MachinePicture(slug: slug, radius: 18, whole: true)),
           const SizedBox(height: 16),
-          FilledButton.icon(onPressed: () => addCardio(context, slug: slug), icon: const Icon(Icons.add), label: Text(t('Log a session', 'Noter une séance'))),
+          if (store.mine) FilledButton.icon(onPressed: () => addCardio(context, slug: slug), icon: const Icon(Icons.add), label: Text(t('Log a session', 'Noter une séance'))),
           if (entries.isEmpty)
-            Padding(padding: const EdgeInsets.only(top: 16), child: Text(t('Log it once and your records start here.', 'Notez une première séance : vos records commencent ici.'), style: Type.body.copyWith(color: c.ink2)))
+            Padding(padding: const EdgeInsets.only(top: 16), child: Text(!store.mine ? t('Not done yet.', 'Pas encore fait.') : t('Log it once and your records start here.', 'Notez une première séance : vos records commencent ici.'), style: Type.body.copyWith(color: c.ink2)))
           else ...[
             Section(
               title: 'Records',

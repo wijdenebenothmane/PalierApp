@@ -8,6 +8,7 @@ using Palier.Application.Dtos;
 using Palier.Application.Exceptions;
 using Palier.Application.Interfaces;
 using Palier.Application.Localization;
+using Palier.Application.Planning;
 using Palier.Application.Services;
 using Palier.Domain.Entities;
 using Palier.Domain.Enums;
@@ -30,7 +31,13 @@ public static class McpSetup
 
         "What should I lift today?": call get_plan_day. If the user has a training plan it answers with the session, and what they log that day ticks it off. Without a plan, or for "is it time to go heavier?", call whats_next.
 
-        Keeping the plan true. When an answer to log_workout holds `planMismatch`, the user did another session than the one planned, say pull on a push day. Call adjust_plan with that date straight away: it makes that day a pull day and moves push to where pull was. Then say in one sentence what moved. If it answers with `leftOver`, ask whether to put that session on one of `freeDays` or to skip it. To undo, call adjust_plan again with the session that was there. adjust_plan changes single dates only. When the user is finished without having done everything, on that day or since last week ("I'm done, I skipped the wrist curl", "mark yesterday as complete"), call close_session: the day then counts as done and what they left out is marked as skipped. Never log sets they did not do to complete a day. When the user wants other exercises in a session from now on, use change_plan_exercises; do not do that just because they did something different once.
+        Keeping the plan true. When an answer to log_workout holds `planMismatch`, the user did another session than the one planned, say pull on a push day. Call adjust_plan with that date straight away: it makes that day a pull day and moves push to where pull was. Then say in one sentence what moved. If it answers with `leftOver`, ask whether to put that session on one of `freeDays` or to skip it. To undo, call adjust_plan again with the session that was there. adjust_plan changes single dates only, and only between sessions of the plan. When the user is finished without having done everything, on that day or since last week ("I'm done, I skipped the wrist curl", "mark yesterday as complete"), call close_session: the day then counts as done and what they left out is marked as skipped. Never log sets they did not do to complete a day.
+
+        Changing one date. When the user wants other content on one day only ("I'm tired, make legs 20 min of treadmill and abs", "swap squat for leg press today", "no deadlift tomorrow"), call edit_session: that date gets a session of its own, and the plan does not move. To turn a session into something else, use startFrom Empty and name everything it should have. When they already trained and want the day to be exactly what they did, without the planned exercises left hanging, use startFrom Logged. Choose between the two by this: another session of the plan, moved here: adjust_plan; different content: edit_session. If the answer holds `leftOver`, ask whether to put that session on one of `freeDays` (adjust_plan) or to skip it. `stillLogged` was done that day but is not in the session: it stays in the journal, and only fix_sets with an empty list removes it, if the user says it was a mistake. reset_session goes back to the plan.
+
+        Changing every week. Read get_plan first. change_plan_exercises changes, swaps and orders what a weekday holds, cardio included. add_plan_session, remove_plan_session and move_plan_session change the weekdays. update_plan changes the length, the rests and how often weights go up. create_plan replaces the whole plan: call it once without `save`, show the proposal, and save only after the user agrees. Do not change the plan just because they did something different once. If it is not clear whether a change is for one day or for every week, ask.
+
+        Change only what the user asked for, then say in a sentence or two what the session or the week now looks like.
 
         Cardio (treadmill, bikes, elliptical, stairs, rower, ski) is not an exercise with sets: call log_cardio, never log_workout, with the minutes and whatever else they said. Pass on the calories and any record.
 
@@ -55,6 +62,26 @@ public sealed record PlanExerciseChange(
     [property: Description("Exercise name in the user's words, or its id.")] string Name,
     [property: Description("One weight per set, in kg, e.g. [40, 40, 40]. Omit if not said: kept, or proposed from what they lift.")] decimal[]? WeightsKg = null,
     [property: Description("Reps of every set. Omit if not said.")] int? Reps = null);
+
+public sealed record PlanSwapChange(
+    [property: Description("The exercise that goes, in the user's words.")] string Out,
+    [property: Description("The exercise that takes its place.")] string In,
+    [property: Description("One weight per set, in kg. Omit if not said: proposed from what they lift.")] decimal[]? WeightsKg = null,
+    [property: Description("Reps of every set. Omit if not said.")] int? Reps = null);
+
+public sealed record PlanCardioSpec(
+    [property: Description("treadmill, incline-walk, upright-bike, spin-bike, recumbent-bike, air-bike, elliptical, stair-climber, rowing-machine or ski-machine.")] string Machine,
+    [property: Description("How long, in minutes.")] decimal Minutes,
+    [property: Description("km/h, only if said.")] decimal? SpeedKmh = null,
+    [property: Description("Incline in percent, only if said.")] decimal? InclinePercent = null,
+    [property: Description("Resistance level, only if said.")] decimal? Level = null);
+
+public sealed record PlanDaySpec(
+    [property: Description("The weekday.")] DayOfWeek Weekday,
+    [property: Description("What kind of session. Custom for anything else, such as abs and cardio.")] PlanFocus Session,
+    [property: Description("Exercises in the order to do them. Omit to let the server choose from what the user usually does; an empty list for a day of cardio alone.")] string[]? Exercises = null,
+    [property: Description("Cardio, after the exercises. Omit to keep what that weekday has now.")] PlanCardioSpec[]? Cardio = null,
+    [property: Description("Only for Custom without exercises: the muscles to choose for.")] Muscle[]? Muscles = null);
 
 public sealed record SetInput(
     [property: Description("Weight in kg. Omit if not said. 0 for bodyweight. For dumbbells, one dumbbell.")] decimal? WeightKg = null,
@@ -185,6 +212,12 @@ public sealed class PalierTools(
             };
         });
 
+    [McpServerTool(Name = "get_plan", Title = "The whole training plan", ReadOnly = true)]
+    [Description("The fixed week with every exercise and its current weights, how long the plan lasts, the rests, and the sessions of the next two weeks. " +
+                 "`onlyThisDate` marks a date with a session of its own. For what is left to do on one day, use get_plan_day.")]
+    public Task<object> GetPlan(CancellationToken ct = default) =>
+        Run(async () => await plans.GetAsync(user.RequireId(), ct) is { } plan ? Present(plan) : new { hasPlan = false });
+
     [McpServerTool(Name = "get_plan_day", Title = "Session of the training plan", ReadOnly = true)]
     [Description("What the user's training plan asks for on one day, set by set, what is already done, and the calories. `session` is null on a rest day or without a plan.")]
     public Task<object> GetPlanDay([Description("yyyy-MM-dd. Omit for today.")] DateOnly? date = null, CancellationToken ct = default) =>
@@ -199,7 +232,7 @@ public sealed class PalierTools(
                 hasPlan = true, date = day, plan.Week, plan.Weeks,
                 session = found is null ? null : (object)new
                 {
-                    found.Focus, planDay = found.PlanDay, found.Status, restBetweenSetsSeconds = plan.RestSeconds, pauseBetweenRepsSeconds = plan.RepPauseSeconds,
+                    found.Focus, planDay = found.PlanDay, onlyThisDate = found.Own ? true : (bool?)null, found.Status, restBetweenSetsSeconds = plan.RestSeconds, pauseBetweenRepsSeconds = plan.RepPauseSeconds,
                     kcalPlanned = Math.Round(found.Exercises.Where(e => e.Planned).Sum(e => e.KcalPerSet * e.Sets.Count) + found.Cardio.Where(c => c.PlanCardioId is not null).Sum(c => c.Kcal)),
                     kcalBurned = Math.Round(found.Exercises.Sum(e => e.KcalPerSet * e.Sets.Count(s => s.Done)) + found.Cardio.Where(c => c.EntryId is not null).Sum(c => c.Kcal)),
                     cardio = found.Cardio.Select(c => new { machine = CardioService.NameOf(c.Machine), done = c.EntryId is not null, skipped = c.Skipped ? true : (bool?)null, c.Effort, c.Kcal }),
@@ -234,6 +267,28 @@ public sealed class PalierTools(
             };
         });
 
+    [McpServerTool(Name = "edit_session", Title = "Change the session of one date", Destructive = false, Idempotent = true)]
+    [Description("Changes what the session of one date holds, and nothing else: that date gets a session of its own, the plan and all other dates stay as they are. " +
+                 "Swaps, takes out, adds, then orders; what is not named stays. Works on a rest day too. Never touches logged sets. For this week, last week and what is to come. Taken back with reset_session.")]
+    public Task<object> EditSession(
+        [Description("yyyy-MM-dd. Omit for today.")] DateOnly? date = null,
+        [Description("Current: change what the date has. Empty: only what is named here, to turn it into another session. Logged: exactly what was done that day.")] SessionStart startFrom = SessionStart.Current,
+        [Description("Start from a copy of the session of this weekday of the plan instead, without moving it.")] DayOfWeek? copyOf = null,
+        [Description("What to call it. Omit to go by what is in it.")] PlanFocus? session = null,
+        [Description("Exercises to swap for another, in the same place.")] PlanSwapChange[]? replace = null,
+        [Description("Exercises or cardio machines to take out, in the user's words.")] string[]? remove = null,
+        [Description("Exercises to add, or whose weights or reps change.")] PlanExerciseChange[]? put = null,
+        [Description("Cardio to add or, on a machine that is already there, to change.")] PlanCardioSpec[]? cardio = null,
+        [Description("Exercises and machines to do first, in this order. The others follow as they were.")] string[]? order = null,
+        CancellationToken ct = default) =>
+        Run(async () => Present(await plans.EditSessionAsync(user.RequireId(), date, startFrom, copyOf, session,
+            await Edit(replace, remove, put, cardio, order, ct), async r => await Valid(r, ct), ct)));
+
+    [McpServerTool(Name = "reset_session", Title = "Back to the plan for one date", Destructive = false, Idempotent = true)]
+    [Description("Undoes edit_session and adjust_plan on one date: it gets back what the plan has for it. Logged sets stay.")]
+    public Task<object> ResetSession([Description("yyyy-MM-dd. Omit for today.")] DateOnly? date = null, CancellationToken ct = default) =>
+        Run(async () => Present(await plans.ResetSessionAsync(user.RequireId(), date, ct)));
+
     [McpServerTool(Name = "close_session", Title = "Finish a session without all of it", Destructive = false, Idempotent = true)]
     [Description("Calls the session of one date finished although some of it was not done: the day counts as done, and what was left out shows as skipped. For today, this week and last week. " +
                  "Logged sets, records and other weeks stay as they are, and a skipped exercise does not count towards its next weight. Can be taken back with reopen.")]
@@ -253,23 +308,84 @@ public sealed class PalierTools(
         });
 
     [McpServerTool(Name = "change_plan_exercises", Title = "Change the exercises of a plan day", Destructive = true, Idempotent = true)]
-    [Description("Adds, changes or takes out exercises of one day of the training plan, for every week from its next session on. Exercises not named stay as they are, and past sessions keep what they had. " +
-                 "New weights also apply on the other days that have the exercise. Only when the user wants it to last.")]
+    [Description("Swaps, takes out, adds, changes and orders the exercises and cardio of one day of the training plan, for every week from its next session on. What is not named stays as it is, and past sessions keep what they had. " +
+                 "New weights also apply on the other days that have the exercise. Only when the user wants it to last: for one date, use edit_session.")]
     public Task<object> ChangePlanExercises(
         [Description("The weekday of the session in the plan: `planDay` of get_plan_day.")] DayOfWeek planDay,
         [Description("Exercises to add, or whose weights or reps change.")] PlanExerciseChange[]? put = null,
-        [Description("Exercises to take out, in the user's words.")] string[]? remove = null,
+        [Description("Exercises or cardio machines to take out, in the user's words.")] string[]? remove = null,
+        [Description("Exercises to swap for another, in the same place.")] PlanSwapChange[]? replace = null,
+        [Description("Cardio to add or, on a machine that is already there, to change.")] PlanCardioSpec[]? cardio = null,
+        [Description("Exercises and machines to do first, in this order. The others follow as they were.")] string[]? order = null,
         CancellationToken ct = default) =>
         Run(async () =>
         {
-            if (put is not { Length: > 0 } && remove is not { Length: > 0 }) throw new McpException("Say what to put in or take out.");
-            var gone = new List<Guid>();
-            foreach (var name in remove ?? []) gone.Add((await exercises.FindAsync(user.RequireId(), name, ct)).Id);
-            var changes = new List<PlanChange>();
-            foreach (var c in put ?? []) changes.Add(new((await exercises.FindAsync(user.RequireId(), c.Name, ct)).Id, c.WeightsKg, c.Reps));
-            var plan = await plans.ChangeDayAsync(user.RequireId(), planDay, gone, changes, async r => await Valid(r, ct), ct);
-            var day = plan.Days.Single(d => d.Weekday == planDay);
-            return new { planDay, day.Focus, day.Minutes, exercises = day.Exercises.Select(e => new { e.Name, sets = Describe([.. e.WeightsKg.Select(w => new SetDto(w, e.Reps))]) }) };
+            if (new Array?[] { put, remove, replace, cardio, order }.All(x => x is not { Length: > 0 })) throw new McpException("Say what to change.");
+            var plan = await plans.ChangeDayAsync(user.RequireId(), planDay, await Edit(replace, remove, put, cardio, order, ct), async r => await Valid(r, ct), ct);
+            return Present(plan.Days.Single(d => d.Weekday == planDay));
+        });
+
+    [McpServerTool(Name = "add_plan_session", Title = "Add a weekday to the plan", Destructive = false)]
+    [Description("Adds a session to the fixed week, every week from today on. The weekday must be free.")]
+    public Task<object> AddPlanSession([Description("The session to add.")] PlanDaySpec day, CancellationToken ct = default) =>
+        Run(async () => Present(await plans.AddDayAsync(user.RequireId(), await Valid(await Read(day, ct), ct), ct)));
+
+    [McpServerTool(Name = "remove_plan_session", Title = "Remove a weekday from the plan", Destructive = true)]
+    [Description("Takes a session out of the fixed week for good, from today on. Past sessions stay. For one date only, use adjust_plan with rest.")]
+    public Task<object> RemovePlanSession([Description("The weekday of the session in the plan.")] DayOfWeek planDay, CancellationToken ct = default) =>
+        Run(async () => Present(await plans.RemoveDayAsync(user.RequireId(), planDay, ct)));
+
+    [McpServerTool(Name = "move_plan_session", Title = "Move a weekday of the plan", Destructive = false)]
+    [Description("Moves a session of the fixed week to another weekday, every week. If that day has a session, the two swap. " +
+                 "It starts this week if that repeats and loses nothing, or else next Monday: see `next14Days`. For one date only, use adjust_plan.")]
+    public Task<object> MovePlanSession(
+        [Description("The weekday it is on now.")] DayOfWeek planDay, [Description("The weekday it goes to.")] DayOfWeek to, CancellationToken ct = default) =>
+        Run(async () => Present(await plans.MoveDayAsync(user.RequireId(), planDay, to, ct)));
+
+    [McpServerTool(Name = "update_plan", Title = "Plan settings", Destructive = false, Idempotent = true)]
+    [Description("Changes how long the plan lasts, the rests, the body weight used for calories, or how many weeks pass before weights go up. Omitted fields stay as they are, and so do sessions and exercises.")]
+    public Task<object> UpdatePlan(
+        [Description("Length of the plan in weeks, counted from its start (4-104).")] int? weeks = null,
+        [Description("Rest between two sets, in seconds.")] int? restSeconds = null,
+        [Description("Pause between two reps, in seconds.")] int? repPauseSeconds = null,
+        [Description("Weeks at one weight before the next step (1-12).")] int? stepWeeks = null,
+        [Description("Body weight in kg.")] decimal? bodyWeightKg = null,
+        CancellationToken ct = default) =>
+        Run(async () => Present(await plans.UpdateAsync(user.RequireId(), await Valid(new UpdatePlanRequest(weeks, stepWeeks, restSeconds, repPauseSeconds, bodyWeightKg), ct), ct)));
+
+    [McpServerTool(Name = "create_plan", Title = "Make a new plan", Destructive = true)]
+    [Description("Makes a new training plan in place of the current one. Without `save` it only answers with the proposal. Saving drops the current plan with its changes to single dates; the journal stays. " +
+                 "Show the proposal and save only once the user agrees. To change a few things of the current plan, use the other tools. Settings left out are those of the current plan.")]
+    public Task<object> CreatePlan(
+        [Description("One entry per training day of the week.")] PlanDaySpec[] days,
+        [Description("How long, in weeks (4-104). 52 if there is no plan yet.")] int? weeks = null,
+        [Description("Sets of each exercise.")] int? sets = null,
+        [Description("Reps of each set.")] int? reps = null,
+        [Description("Rest between two sets, in seconds.")] int? restSeconds = null,
+        [Description("Weeks at one weight before the next step (1-12).")] int? stepWeeks = null,
+        [Description("True when each set is heavier than the one before.")] bool? ramp = null,
+        [Description("For the starting weights of exercises never done.")] TrainingLevel? level = null,
+        [Description("Body weight in kg. Required for a first plan: ask.")] decimal? bodyWeightKg = null,
+        [Description("yyyy-MM-dd, within a month. Omit for today.")] DateOnly? startsOn = null,
+        [Description("True to save it, once the user has seen the proposal and agreed.")] bool save = false,
+        CancellationToken ct = default) =>
+        Run(async () =>
+        {
+            var now = await plans.GetAsync(user.RequireId(), ct);
+            var weight = bodyWeightKg ?? now?.BodyWeightKg ?? throw new McpException("Ask the user for their body weight: starting weights and calories need it.");
+            var list = new List<PlanDayInput>();
+            foreach (var d in days)
+            {
+                var day = await Read(d, ct);
+                // Said in the proposal too, not only once it is saved.
+                list.Add(day.Cardio is null && now?.Days.FirstOrDefault(x => x.Weekday == d.Weekday) is { } before
+                    ? day with { Cardio = [.. before.Cardio.Select(c => new PlanCardioInput(c.Machine, c.Effort, c.At))] } : day);
+            }
+            var request = await Valid(new PlanRequest(PlanRoutine.Custom, list, sets ?? now?.Sets ?? 3, reps ?? now?.Reps ?? 10, restSeconds ?? now?.RestSeconds ?? 90,
+                now?.RepPauseSeconds ?? 1, ramp ?? now?.Ramp ?? false, level ?? now?.Level ?? TrainingLevel.Beginner, weight, stepWeeks ?? now?.StepWeeks ?? 4, weeks ?? now?.Weeks ?? 52, startsOn), ct);
+            if (save) return Present(await plans.CreateAsync(user.RequireId(), request, ct));
+            var draft = await plans.DraftAsync(user.RequireId(), request, ct);
+            return new { saved = false, draft.StartsOn, draft.EndsOn, draft.Sessions, fixedWeek = draft.Days.Select(Present), next = "Show this to the user. Once they agree, call create_plan again with save." };
         });
 
     [McpServerTool(Name = "get_exercise", Title = "Exercise history", ReadOnly = true)]
@@ -489,6 +605,34 @@ public sealed class PalierTools(
         })
     };
 
+    private static object Present(PlanDto p) => new
+    {
+        hasPlan = true, p.StartsOn, p.EndsOn, p.Week, p.Weeks, weeksPerWeight = p.StepWeeks, nextWeightStepOn = p.NextStepOn,
+        restBetweenSetsSeconds = p.RestSeconds, pauseBetweenRepsSeconds = p.RepPauseSeconds, p.BodyWeightKg,
+        fixedWeek = p.Days.Select(Present),
+        next14Days = p.Sessions.Where(s => s.Date >= p.Today && s.Date < p.Today.AddDays(14))
+            .Select(s => new { s.Date, weekday = s.Date.DayOfWeek, session = s.Focus, s.PlanDay, s.Status, onlyThisDate = s.Own ? true : (bool?)null })
+    };
+
+    private static object Present(PlanWeekdayDto d) => new
+    {
+        planDay = d.Weekday, d.Focus, d.Minutes,
+        exercises = d.Exercises.Select(e => new { e.Name, sets = Describe([.. e.WeightsKg.Select(w => new SetDto(w, e.Reps))]) }),
+        cardio = d.Cardio.Count > 0 ? d.Cardio.Select(c => new { machine = CardioService.NameOf(c.Machine), place = c.At + 1, c.Effort }) : null
+    };
+
+    private static object Present(PlanEditDto r) => new
+    {
+        r.Message, date = r.Session?.Date, session = r.Session?.Focus, r.Session?.Status, onlyThisDate = r.Session?.Own is true ? true : (bool?)null,
+        exercises = r.Session?.Exercises.Where(e => e.Planned).Select(e => new
+        {
+            e.Name, sets = Describe([.. e.Sets.Select(s => new SetDto(s.WeightKg, s.Reps))]), setsDone = e.Sets.Count(s => s.Done)
+        }),
+        cardio = r.Session?.Cardio.Where(c => c.PlanCardioId is not null).Select(c => new { machine = CardioService.NameOf(c.Machine), place = c.At + 1, done = c.EntryId is not null, c.Effort }),
+        stillLogged = r.StillLogged.Count > 0 ? r.StillLogged : null,
+        r.LeftOver, r.LeftOverPlanDay, freeDays = r.FreeDays.Count > 0 ? r.FreeDays : null
+    };
+
     private static object Present(ProgressionDto p) => new
     {
         exercise = p.Name, status = p.Status, advice = p.Headline, why = p.Reason,
@@ -512,6 +656,47 @@ public sealed class PalierTools(
             else parts.Add((s, 1));
         return string.Join(", ", parts.Select(p =>
             $"{p.Count} x {p.Set.Reps} @ {Lang.Kg(p.Set.WeightKg)} kg" + (p.Set.IsWarmup ? " (warm-up)" : "") + (p.Set.IsAssumed ? " (assumed)" : "")));
+    }
+
+    // ── Reading what Claude says about a plan ──────────────────────────────
+
+    private async Task<Guid> IdOf(string name, CancellationToken ct) => (await exercises.FindAsync(user.RequireId(), name, ct)).Id;
+
+    private async Task<PlanItemRef> Ref(string name, CancellationToken ct) =>
+        CardioCatalog.Match(name) is { } machine ? new(null, machine.Slug) : new(await IdOf(name, ct));
+
+    private static PlanCardioChange Read(PlanCardioSpec c) => new(
+        CardioCatalog.Match(c.Machine)?.Slug ?? throw new McpException($"Unknown machine. Use one of: {string.Join(", ", CardioCatalog.All.Select(m => m.Slug))}."),
+        new() { Minutes = c.Minutes, SpeedKmh = c.SpeedKmh, InclinePercent = c.InclinePercent, Level = c.Level });
+
+    private async Task<PlanEdit> Edit(PlanSwapChange[]? replace, string[]? remove, PlanExerciseChange[]? put, PlanCardioSpec[]? cardio, string[]? order, CancellationToken ct)
+    {
+        var (swaps, gone, changes, first) = (new List<PlanSwap>(), new List<PlanItemRef>(), new List<PlanChange>(), new List<PlanItemRef>());
+        foreach (var c in replace ?? []) swaps.Add(new(await Ref(c.Out, ct), new(await IdOf(c.In, ct), c.WeightsKg, c.Reps)));
+        foreach (var name in remove ?? []) gone.Add(await Ref(name, ct));
+        foreach (var c in put ?? []) changes.Add(new(await IdOf(c.Name, ct), c.WeightsKg, c.Reps));
+        foreach (var name in order ?? []) first.Add(await Ref(name, ct));
+        return new(swaps, gone, changes, [.. (cardio ?? []).Select(Read)], first);
+    }
+
+    private async Task<PlanDayInput> Read(PlanDaySpec d, CancellationToken ct)
+    {
+        List<Guid>? ids = null;
+        var muscles = PlanBuilder.Muscles(d.Session).ToList();
+        if (d.Exercises is not null)
+        {
+            ids = [];
+            foreach (var name in d.Exercises)
+            {
+                var found = await exercises.FindAsync(user.RequireId(), name, ct);
+                ids.Add(found.Id);
+                if (d.Session == PlanFocus.Custom) muscles.Add(found.Muscle);
+            }
+        }
+        if (d.Session == PlanFocus.Custom && d.Muscles is not null) muscles.AddRange(d.Muscles);
+        if (d.Session == PlanFocus.Custom && d.Cardio is { Length: > 0 }) muscles.Add(Muscle.Cardio);
+        return new(d.Weekday, d.Session, [.. muscles.Distinct()], null, ids,
+            d.Cardio is null ? null : [.. d.Cardio.Select(Read).Select((c, i) => new PlanCardioInput(c.Machine, c.Effort, (ids?.Count ?? 20) + i))]);
     }
 
     // ── Plumbing ───────────────────────────────────────────────────────────

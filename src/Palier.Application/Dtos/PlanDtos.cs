@@ -1,3 +1,4 @@
+using Palier.Domain.Entities;
 using Palier.Domain.Enums;
 
 namespace Palier.Application.Dtos;
@@ -12,13 +13,46 @@ public sealed record PlanRequest(
     TrainingLevel Level, decimal BodyWeightKg, int StepWeeks, int Weeks, DateOnly? StartsOn = null,
     IReadOnlyList<Guid>? ExerciseIds = null);
 
-public sealed record PlanDayInput(DayOfWeek Weekday, PlanFocus Focus, IReadOnlyList<Muscle> Muscles, IReadOnlyList<PlanExerciseInput>? Exercises = null);
+/// <param name="ExerciseIds">Exactly these, with weights proposed by the server. Used when <paramref name="Exercises"/> is empty; an empty list is a day of cardio alone.</param>
+/// <param name="Cardio">Null keeps what the plan before had on that weekday.</param>
+public sealed record PlanDayInput(DayOfWeek Weekday, PlanFocus Focus, IReadOnlyList<Muscle> Muscles, IReadOnlyList<PlanExerciseInput>? Exercises = null,
+    IReadOnlyList<Guid>? ExerciseIds = null, IReadOnlyList<PlanCardioInput>? Cardio = null);
 
 public sealed record PlanExerciseInput(Guid ExerciseId, IReadOnlyList<decimal> WeightsKg, int Reps, decimal StepKg);
 
 /// <summary>The exercises of one weekday from now on. Weights are those of today.</summary>
 /// <param name="Cardio">Null leaves the cardio of the day as it is.</param>
 public sealed record SavePlanDayRequest(IReadOnlyList<PlanExerciseInput> Exercises, IReadOnlyList<PlanCardioInput>? Cardio = null);
+
+/// <summary>The session of one date only. Weights are those to lift that day.</summary>
+/// <param name="Cardio">Null leaves the cardio of that date as it is.</param>
+/// <param name="Focus">What to call it. Null: worked out from what is in it.</param>
+public sealed record SaveSessionRequest(IReadOnlyList<PlanExerciseInput> Exercises, IReadOnlyList<PlanCardioInput>? Cardio = null, PlanFocus? Focus = null);
+
+/// <summary>What of the plan can change without making it again. Null stays as it is.</summary>
+public sealed record UpdatePlanRequest(int? Weeks = null, int? StepWeeks = null, int? RestSeconds = null, int? RepPauseSeconds = null, decimal? BodyWeightKg = null);
+
+public sealed record MovePlanDayRequest(DayOfWeek To);
+
+public sealed record MoveSessionRequest(PlanFocus? Focus = null, DayOfWeek? PlanDay = null, bool Rest = false);
+
+public sealed record CloseSessionRequest(IReadOnlyList<Guid>? Exercises = null, IReadOnlyList<string>? Machines = null, bool Reopen = false);
+
+/// <summary>An exercise or a cardio machine of a session.</summary>
+public sealed record PlanItemRef(Guid? ExerciseId, string? Machine = null);
+
+public sealed record PlanSwap(PlanItemRef Out, PlanChange In);
+
+public sealed record PlanCardioChange(string Machine, CardioEffort Effort);
+
+/// <summary>What to do to a session, in this order. What is not named stays as it is.</summary>
+/// <param name="Order">These first, in this order; the others follow as they were.</param>
+public sealed record PlanEdit(
+    IReadOnlyList<PlanSwap>? Swap = null, IReadOnlyList<PlanItemRef>? Remove = null, IReadOnlyList<PlanChange>? Put = null,
+    IReadOnlyList<PlanCardioChange>? Cardio = null, IReadOnlyList<PlanItemRef>? Order = null);
+
+/// <summary>What the session of a date is made from, before the changes.</summary>
+public enum SessionStart { Current, Empty, Logged }
 
 /// <summary>One exercise to add to a weekday or change on it. Null keeps what it has, or proposes something for a new one.</summary>
 public sealed record PlanChange(Guid ExerciseId, IReadOnlyList<decimal>? WeightsKg, int? Reps);
@@ -43,7 +77,8 @@ public sealed record PlanDraftDto(IReadOnlyList<PlanWeekdayDto> Days, int Sessio
 public enum SessionStatus { Upcoming, Today, Done, Partial, Missed }
 
 /// <param name="PlanDay">The day of the fixed week this session belongs to. Not that of the date when it was moved.</param>
-public sealed record PlanSessionDto(DateOnly Date, PlanFocus Focus, SessionStatus Status, DayOfWeek PlanDay);
+/// <param name="Own">Made for this date only.</param>
+public sealed record PlanSessionDto(DateOnly Date, PlanFocus Focus, SessionStatus Status, DayOfWeek PlanDay, bool Own = false);
 
 public sealed record PlanDto(
     PlanRoutine Routine, DateOnly StartsOn, DateOnly EndsOn, int Weeks, int StepWeeks,
@@ -76,7 +111,9 @@ public sealed record PlanDateDto(
     DateOnly Date, PlanFocus? Focus, IReadOnlyList<Muscle> Muscles, int Week, SessionStatus Status, IReadOnlyList<PlannedExerciseDto> Exercises,
     /// <summary>The day of the fixed week this session belongs to, null without one.</summary>
     DayOfWeek? PlanDay,
-    IReadOnlyList<PlannedCardioDto> Cardio);
+    IReadOnlyList<PlannedCardioDto> Cardio,
+    /// <summary>Made for this date only: the fixed week has something else.</summary>
+    bool Own = false);
 
 // ── Moving sessions ────────────────────────────────────────────────────────
 
@@ -85,6 +122,12 @@ public sealed record PlanDateDto(
 /// <param name="Week">Every session of that week, as it stands.</param>
 public sealed record PlanMoveDto(
     bool Changed, string Message, DateOnly Date, PlanFocus? LeftOver, DayOfWeek? LeftOverPlanDay, IReadOnlyList<DateOnly> FreeDays, IReadOnlyList<PlanSessionDto> Week);
+
+/// <summary>The session of one date after a change.</summary>
+/// <param name="LeftOver">The session it took the place of, when that one has no other day this week.</param>
+/// <param name="StillLogged">Done that day but not in the session: a change of the plan never touches the journal.</param>
+public sealed record PlanEditDto(
+    string Message, PlanDateDto? Session, PlanFocus? LeftOver, DayOfWeek? LeftOverPlanDay, IReadOnlyList<DateOnly> FreeDays, IReadOnlyList<string> StillLogged);
 
 /// <summary>A day closed without everything it asked for, or opened again.</summary>
 /// <param name="Skipped">What was left out, by name.</param>

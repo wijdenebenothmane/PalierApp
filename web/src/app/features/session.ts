@@ -73,6 +73,9 @@ export class SessionPage extends View {
   protected readonly plan = this.store.plan;
   protected readonly at = computed(() => parseDate(this.date()));
   protected readonly day = computed(() => this.store.dates().get(this.date()) ?? null);
+  protected readonly mine = this.store.mine;
+  /** Whether this day can be ticked off, and by whoever looks at it. */
+  protected readonly can = computed(() => this.mine() && !!this.day()?.canTick);
   protected readonly known = computed(() => this.store.datesKnown(this.at(), this.at()));
   protected readonly error = signal<string | null>(null);
   protected readonly open = computed(() => this.day()?.exercises.filter((e) => e.planned && !e.done && !e.skipped) ?? []);
@@ -123,16 +126,16 @@ export class SessionPage extends View {
 
   /** To the right: all of it done. To the left: none of it. */
   protected finish(e: PlannedExercise): SwipeAction | null {
-    return this.day()!.canTick && e.planned && !e.done ? { icon: 'done_all', label: t('All done', 'Tout valider'), tone: 'green' } : null;
+    return this.can() && e.planned && !e.done ? { icon: 'done_all', label: t('All done', 'Tout valider'), tone: 'green' } : null;
   }
   protected reset(e: PlannedExercise): SwipeAction | null {
-    return this.day()!.canTick && e.planned && e.setsDone > 0 ? { icon: 'close', label: t('Untick', 'Décocher'), tone: 'red' } : null;
+    return this.can() && e.planned && e.setsDone > 0 ? { icon: 'close', label: t('Untick', 'Décocher'), tone: 'red' } : null;
   }
   protected did(c: PlannedCardio): SwipeAction | null {
-    return !this.day()!.canTick ? null : c.entryId ? swipes.edit() : { icon: 'check', label: t('Done', 'Fait'), tone: 'green' };
+    return !this.can() ? null : c.entryId ? swipes.edit() : { icon: 'check', label: t('Done', 'Fait'), tone: 'green' };
   }
   protected undo(c: PlannedCardio): SwipeAction | null {
-    return !c.entryId ? null : c.planCardioId ? { icon: 'close', label: t('Untick', 'Décocher'), tone: 'red' } : swipes.delete();
+    return !c.entryId || !this.can() ? null : c.planCardioId ? { icon: 'close', label: t('Untick', 'Décocher'), tone: 'red' } : swipes.delete();
   }
   protected cardioSwiped(c: PlannedCardio) {
     if (c.entryId) void this.log.adjust(this.day()!, c);

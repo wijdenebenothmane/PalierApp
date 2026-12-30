@@ -196,8 +196,8 @@ class PlanDraft {
 
 enum SessionStatus { upcoming, today, done, partial, missed }
 
-/// [planDay] is the day of the fixed week it belongs to: another one than its date when it was moved.
-typedef PlanSession = ({DateTime date, PlanFocus focus, SessionStatus status, int planDay});
+/// [planDay] is the day of the fixed week it belongs to: another one than its date when it was moved. [own]: made for this date only.
+typedef PlanSession = ({DateTime date, PlanFocus focus, SessionStatus status, int planDay, bool own});
 
 int _planDay(Json j) => j['planDay'] == null ? _date(j['date']).weekday : weekdayFrom(j['planDay']);
 
@@ -221,7 +221,7 @@ class Plan {
         kcalBurned = j['kcalBurned'],
         nextStepOn = j['nextStepOn'] == null ? null : _date(j['nextStepOn']),
         days = [for (final d in j['days'] as List) PlanWeekday.fromJson(d)],
-        sessions = [for (final s in j['sessions'] as List) (date: _date(s['date']), focus: _enum(PlanFocus.values, s['focus']), status: _enum(SessionStatus.values, s['status']), planDay: _planDay(s))];
+        sessions = [for (final s in j['sessions'] as List) (date: _date(s['date']), focus: _enum(PlanFocus.values, s['focus']), status: _enum(SessionStatus.values, s['status']), planDay: _planDay(s), own: s['own'] == true)];
 
   final Routine routine;
   final DateTime startsOn, endsOn, today;

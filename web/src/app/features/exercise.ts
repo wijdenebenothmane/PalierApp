@@ -24,7 +24,7 @@ import { pickExercise } from './picker';
 })
 export class ExercisePage extends View {
   readonly id = input.required<string>();
-  private readonly store = inject(Store);
+  protected readonly store = inject(Store);
   private readonly overlays = inject(Overlays);
   private readonly router = inject(Router);
   private readonly nav = inject(Nav);

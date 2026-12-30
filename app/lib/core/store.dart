@@ -8,6 +8,7 @@ import 'api.dart';
 import 'auth.dart';
 import 'cardio.dart';
 import 'i18n.dart';
+import 'links.dart';
 import 'models.dart';
 import 'plan.dart';
 import 'reminders/reminders.dart';
@@ -48,10 +49,29 @@ class TrainingStore extends ChangeNotifier {
   List<Json> _outbox = [];
   String? _owner;
 
-  /// Workouts kept until the connection is back. The ticks of one day are one workout.
-  int get waiting => _outbox.where((e) => !e.containsKey('tick')).length + {for (final e in _outbox) ?e['tick']}.length;
+  /// The other accounts: linked, or waiting for an answer.
+  List<Link> links = [];
 
-  static const _cacheKey = 'palier.cache', _outboxKey = 'palier.outbox';
+  /// Everybody whose training can be looked at, oneself (null) first.
+  List<Link?> get people => [null, for (final l in links) if (l.status == LinkStatus.linked) l];
+
+  /// Whose training this is: null for one's own.
+  Link? get viewed => api.viewed;
+
+  /// Whether what is on screen can be changed: everybody changes only their own.
+  bool get mine => viewed == null;
+
+  /// Goes up when the data becomes somebody else's: what was asked for before is no longer wanted.
+  int _turn = 0;
+
+  /// What the server has not seen yet of the training on screen.
+  List<Json> get _pending => mine ? _outbox : const [];
+
+  /// Workouts kept until the connection is back. The ticks of one day are one workout.
+  int get waiting => _pending.where((e) => !e.containsKey('tick')).length + {for (final e in _pending) ?e['tick']}.length;
+
+  static const _cacheKey = 'palier.cache', _outboxKey = 'palier.outbox', _linksKey = 'palier.links';
+  String get _cache => mine ? _cacheKey : '$_cacheKey.${viewed!.userId}';
 
   void _onAuth() {
     if (!auth.signedIn) {
@@ -61,22 +81,103 @@ class TrainingStore extends ChangeNotifier {
     final owner = auth.user?.email ?? 'offline';
     if (_owner == null) {
       _owner = owner;
-      _restore().then((_) => refresh());
+      _start();
     }
   }
 
-  Future<void> _restore() async {
+  Future<void> _start() async {
     final prefs = await SharedPreferences.getInstance();
     try {
       _outbox = List<Json>.from(jsonDecode(prefs.getString(_outboxKey) ?? '[]'));
-      if (prefs.getString(_cacheKey) case final cached?) {
+      links = [for (final l in jsonDecode(prefs.getString(_linksKey) ?? '[]') as List) Link.fromJson(l)];
+    } catch (_) {
+      await prefs.remove(_linksKey);
+    }
+    await _show();
+  }
+
+  /// The last copy, then what the server says.
+  Future<void> _show() async {
+    final turn = _turn;
+    await _restore();
+    if (turn == _turn) await refresh();
+  }
+
+  /// Shows the training of a linked account, or one's own again.
+  Future<void> view(Link? who) async {
+    if (who?.userId == viewed?.userId) return;
+    _clear();
+    api.viewed = who;
+    notifyListeners();
+    await _show();
+  }
+
+  void _clear() {
+    _turn++;
+    loading = _again = false;
+    _soon?.cancel();
+    board = stats = exercises = error = plan = null;
+    cardio = [];
+    bodyWeightKg = 70;
+    weightKnown = false;
+    dates.clear();
+    _datesLoaded.clear();
+  }
+
+  // ── Linked accounts ──
+
+  Future<void> _applyLinks(dynamic json) async {
+    links = [for (final l in json as List) Link.fromJson(l)];
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_linksKey, jsonEncode(links));
+    // Nothing stays here of somebody who is not linked any more.
+    for (final name in prefs.getKeys().where((k) => k.startsWith('$_cacheKey.')).toList()) {
+      if (!people.any((l) => l != null && name.endsWith(l.userId))) await prefs.remove(name);
+    }
+    if (viewed case final who? when !people.any((l) => l?.userId == who.userId)) _ended(who);
+    notifyListeners();
+  }
+
+  void _ended(Link who) {
+    view(null);
+    notice = t("Your account is no longer linked to ${who.name}'s.", "Votre compte n'est plus lié à celui de ${who.name}.");
+    notifyListeners();
+  }
+
+  Future<void> _loadLinks() async {
+    final owner = _owner, json = await api.get('/api/links');
+    if (owner != null && owner == _owner) await _applyLinks(json);
+  }
+
+  /// Asks for a link, or accepts it when they had asked first.
+  Future<Link> link(String email) async {
+    final link = Link.fromJson(await api.post('/api/links', {'email': email}));
+    await _loadLinks();
+    return link;
+  }
+
+  Future<void> acceptLink(Link link) async {
+    await api.post('/api/links/${link.id}/accept');
+    await _loadLinks();
+  }
+
+  Future<void> removeLink(Link link) async {
+    await api.delete('/api/links/${link.id}');
+    await _loadLinks();
+  }
+
+  Future<void> _restore() async {
+    final turn = _turn, prefs = await SharedPreferences.getInstance();
+    if (turn != _turn) return;
+    try {
+      if (prefs.getString(_cache) case final cached?) {
         final data = jsonDecode(cached);
         _apply(data);
         _applyCardio(data['cardio']);
         _applyPlan(data);
       }
     } catch (_) {
-      await prefs.remove(_cacheKey);
+      await prefs.remove(_cache);
     }
     notifyListeners();
   }
@@ -93,7 +194,7 @@ class TrainingStore extends ChangeNotifier {
     weightKnown = data['weightKnown'];
     cardio = [for (final e in data['entries'] as List) CardioEntry.fromJson(e)];
     // What the server has not seen yet.
-    for (final e in _outbox) {
+    for (final e in _pending) {
       if (e['cardio'] case final String id) _place(id, _entryIn(e));
     }
   }
@@ -132,7 +233,7 @@ class TrainingStore extends ChangeNotifier {
       dates[isoDate(day.date)] = day;
     }
     // Ticks the server has not seen yet.
-    for (final e in _outbox) {
+    for (final e in _pending) {
       if (dates[e['tick']] case final day?) {
         dates[e['tick']] = day.withSets(e['exerciseId'], [for (final s in e['sets'] as List) PlannedSet.fromJson(s)]);
       }
@@ -142,15 +243,14 @@ class TrainingStore extends ChangeNotifier {
 
   Future<void> _forget() async {
     _owner = null;
-    board = stats = exercises = error = plan = null;
-    cardio = [];
-    dates.clear();
-    _datesLoaded.clear();
-    _soon?.cancel();
+    _clear();
+    api.viewed = null;
+    links = [];
     _outbox = [];
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_cacheKey);
-    await prefs.remove(_outboxKey);
+    for (final name in [...prefs.getKeys().where((k) => k.startsWith(_cacheKey)), _linksKey, _outboxKey]) {
+      await prefs.remove(name);
+    }
     await reminders.clear();
     notifyListeners();
   }
@@ -170,17 +270,21 @@ class TrainingStore extends ChangeNotifier {
     }
     loading = true;
     notifyListeners();
+    final turn = _turn, who = viewed;
     try {
       await auth.retry();
       await _flushOutbox();
+      if (turn != _turn) return;
       final ticks = _ticks, monday = mondayOf(today());
       final (from, to) = (plusDays(monday, -7), plusDays(monday, 13));
       final results = await Future.wait([
         api.get('/api/board'), api.get('/api/stats?weeks=12'), api.get('/api/exercises'),
         api.get('/api/plan'), api.get('/api/plan/dates?from=${isoDate(from)}&to=${isoDate(to)}'),
         // The app can be ahead of the server.
-        api.get('/api/cardio').then<dynamic>((r) => r, onError: (Object e) => e is ApiException && e.status == 404 ? null : throw e),
+        for (final path in const ['/api/cardio', '/api/links']) api.get(path).then<dynamic>((r) => r, onError: (Object e) => e is ApiException && e.status == 404 ? null : throw e),
       ]);
+      // Somebody signed out or went to another profile meanwhile: this is not what they look at.
+      if (turn != _turn) return;
       final data = {
         'board': results[0], 'stats': results[1], 'exercises': results[2],
         'cardio': results[5],
@@ -195,15 +299,28 @@ class TrainingStore extends ChangeNotifier {
         _again = true;
       }
       error = null;
-      await (await SharedPreferences.getInstance()).setString(_cacheKey, jsonEncode(data));
-      if (auth.user case final user?) await reminders.sync(board!, user);
+      await (await SharedPreferences.getInstance()).setString(_cache, jsonEncode(data));
+      if (turn != _turn) return;
+      if (results[6] case final links?) await _applyLinks(links);
+      // The reminders of this device are about whoever holds it.
+      if (auth.user case final user? when turn == _turn && mine) await reminders.sync(board!, user);
     } on ApiException catch (e) {
-      error = e.message;
+      if (turn != _turn) return;
+      if (who != null && e.status == 403) {
+        try {
+          await _loadLinks();
+        } on ApiException catch (_) {}
+        if (turn == _turn) _ended(who);
+      } else {
+        error = e.message;
+      }
     } finally {
-      loading = false;
-      notifyListeners();
+      if (turn == _turn) {
+        loading = false;
+        notifyListeners();
+      }
     }
-    if (_again) {
+    if (turn == _turn && _again) {
       _again = false;
       await refresh();
     }
@@ -238,7 +355,8 @@ class TrainingStore extends ChangeNotifier {
   Future<void> _flushOutbox() => _flushing ??= _flush().whenComplete(() => _flushing = null);
 
   Future<void> _flush() async {
-    while (_outbox.isNotEmpty) {
+    // Only ever one's own, and so only from there.
+    while (mine && _outbox.isNotEmpty) {
       final first = _outbox.first;
       try {
         if (first['cardio'] case final String id) {
@@ -329,9 +447,9 @@ class TrainingStore extends ChangeNotifier {
   }
 
   Future<void> loadDates(DateTime from, DateTime to) async {
-    final ticks = _ticks;
+    final ticks = _ticks, turn = _turn;
     final list = await api.get('/api/plan/dates?from=${isoDate(from)}&to=${isoDate(to)}');
-    if (ticks != _ticks && datesKnown(from, to)) return;
+    if (turn != _turn || ticks != _ticks && datesKnown(from, to)) return;
     _addDates(list, from, to);
     notifyListeners();
   }

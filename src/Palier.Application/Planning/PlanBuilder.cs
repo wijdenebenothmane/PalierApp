@@ -10,6 +10,27 @@ public static class PlanBuilder
     private static readonly Muscle[] BySize =
         [Muscle.Chest, Muscle.Back, Muscle.Quads, Muscle.Shoulders, Muscle.Hamstrings, Muscle.Biceps, Muscle.Triceps, Muscle.Glutes, Muscle.Abs, Muscle.Calves, Muscle.Forearms, Muscle.Cardio];
 
+    /// <summary>What a session of that name works. The apps have the same list in <c>core/plan</c>.</summary>
+    public static Muscle[] Muscles(PlanFocus focus) => focus switch
+    {
+        PlanFocus.Push => [Muscle.Chest, Muscle.Shoulders, Muscle.Triceps],
+        PlanFocus.Pull => [Muscle.Back, Muscle.Biceps, Muscle.Forearms],
+        PlanFocus.Legs or PlanFocus.Lower => [Muscle.Quads, Muscle.Hamstrings, Muscle.Glutes, Muscle.Calves],
+        PlanFocus.Upper => [Muscle.Chest, Muscle.Back, Muscle.Shoulders, Muscle.Biceps, Muscle.Triceps],
+        PlanFocus.FullBody => [Muscle.Quads, Muscle.Chest, Muscle.Back, Muscle.Hamstrings, Muscle.Shoulders, Muscle.Abs],
+        PlanFocus.Chest => [Muscle.Chest],
+        PlanFocus.Back => [Muscle.Back],
+        PlanFocus.Shoulders => [Muscle.Shoulders],
+        PlanFocus.Arms => [Muscle.Biceps, Muscle.Triceps],
+        PlanFocus.LegsAbs => [Muscle.Quads, Muscle.Hamstrings, Muscle.Glutes, Muscle.Calves, Muscle.Abs],
+        _ => []
+    };
+
+    /// <summary>The name that fits these muscles closest: it covers them all, and at least half of what it stands for is there.</summary>
+    public static PlanFocus Name(IReadOnlyCollection<Muscle> worked) => worked.Count == 0 ? PlanFocus.Custom
+        : Enum.GetValues<PlanFocus>().Where(f => worked.All(Muscles(f).Contains) && worked.Count * 2 >= Muscles(f).Length)
+            .OrderBy(f => Muscles(f).Length).DefaultIfEmpty(PlanFocus.Custom).First();
+
     /// <param name="chosen">What the gym has and the user wants, favourites first.</param>
     /// <returns>One list per day, in the order to do them.</returns>
     public static List<List<Exercise>> Share(IReadOnlyList<Muscle[]> days, IReadOnlyList<Exercise> chosen, int setsPerExercise)

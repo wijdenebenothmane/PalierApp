@@ -3,6 +3,7 @@ import { RouterLink } from '@angular/router';
 import { machineName } from '../core/cardio';
 import { t } from '../core/i18n';
 import { PlanDate, PlanExercise } from '../core/plan';
+import { Store } from '../core/store';
 import { MachinePicture } from './cardio';
 import { Thumb } from './exercise';
 import { plateMath } from './load';
@@ -27,7 +28,7 @@ import { View } from './view';
         }
       </div>
       <div class="bar" role="progressbar" [attr.aria-label]="t('Done so far', 'Déjà fait')" [attr.aria-valuenow]="day().tasksDone" [attr.aria-valuemax]="day().tasks"><i [style.width.%]="day().tasks ? (day().tasksDone / day().tasks) * 100 : 0"></i></div>
-      <a class="btn yellow mt16" [routerLink]="['/plan', iso(day().date)]">{{ day().status === 'done' ? t('See the session', 'Voir la séance') : day().tasksDone > 0 ? t('Carry on', 'Continuer la séance') : t('Start the session', 'Commencer la séance') }}</a>
+      <a class="btn yellow mt16" [routerLink]="['/plan', iso(day().date)]">{{ day().status === 'done' || !mine() ? t('See the session', 'Voir la séance') : day().tasksDone > 0 ? t('Carry on', 'Continuer la séance') : t('Start the session', 'Commencer la séance') }}</a>
     </p-tile>
   `,
   styles: `
@@ -40,6 +41,7 @@ import { View } from './view';
 })
 export class SessionTile extends View {
   readonly day = input.required<PlanDate>();
+  protected readonly mine = inject(Store).mine;
   protected readonly facts = computed(() => factsOf(this.day()));
   protected readonly name = machineName;
 }

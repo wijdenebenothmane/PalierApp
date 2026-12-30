@@ -130,7 +130,7 @@ class _JournalPageState extends State<JournalPage> {
       title: t('Journal', 'Journal'),
       subtitle: stats == null ? null : t('${stats.totalWorkouts} workouts, ${tonnage(stats.totalVolumeKg)} lifted', '${stats.totalWorkouts} séances, ${tonnage(stats.totalVolumeKg)} soulevés'),
       onRefresh: _load,
-      actions: [TextButton.icon(onPressed: add, icon: const Icon(Icons.add, size: 18), label: Text(t('Add', 'Ajouter')))],
+      actions: [if (store.mine) TextButton.icon(onPressed: add, icon: const Icon(Icons.add, size: 18), label: Text(t('Add', 'Ajouter')))],
       children: [
         Row(children: [
           Expanded(
@@ -169,7 +169,7 @@ class _JournalPageState extends State<JournalPage> {
           trailing: some
               ? Row(mainAxisSize: MainAxisSize.min, children: [
                   TextButton(onPressed: () => context.push('/workout/$day'), child: Text(t('See all', 'Voir tout'))),
-                  IconButton(tooltip: t('Delete this day', 'Supprimer cette journée'), onPressed: () => _delete(w, cardio), icon: Icon(Icons.delete_outline, size: 20, color: c.ink2)),
+                  if (store.mine) IconButton(tooltip: t('Delete this day', 'Supprimer cette journée'), onPressed: () => _delete(w, cardio), icon: Icon(Icons.delete_outline, size: 20, color: c.ink2)),
                 ])
               : null,
           child: Panel(children: [
@@ -204,8 +204,8 @@ class _JournalPageState extends State<JournalPage> {
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(isToday ? t('Nothing noted yet today.', "Rien de noté pour l'instant aujourd'hui.") : t('Nothing noted on this day.', 'Rien de noté ce jour-là.'), style: Type.body.copyWith(color: c.ink2)),
-                  const SizedBox(height: 14),
-                  FilledButton.icon(onPressed: add, icon: const Icon(Icons.add, size: 18), label: Text(t('Log a workout', 'Noter une séance'))),
+                  if (store.mine) const SizedBox(height: 14),
+                  if (store.mine) FilledButton.icon(onPressed: add, icon: const Icon(Icons.add, size: 18), label: Text(t('Log a workout', 'Noter une séance'))),
                 ]),
               ),
             for (final e in w?.exercises ?? const <WorkoutExercise>[])
@@ -214,7 +214,7 @@ class _JournalPageState extends State<JournalPage> {
                 picture: ExerciseThumb(exerciseId: e.exerciseId, name: e.name, equipment: e.equipment, size: 56),
                 name: e.name, kcal: store.kcalOf(e), detail: describeSets(e.sets), unsure: e.hasAssumed,
                 onTap: () => context.push('/exercise/${e.exerciseId}'),
-                onEdit: () => context.push('/workout/$day?change=${e.exerciseId}'),
+                onEdit: !store.mine ? null : () => context.push('/workout/$day?change=${e.exerciseId}'),
                 remove: SwipeAction.remove(context, () => _drop(w!, e)),
               ),
             for (final e in cardio)
@@ -223,12 +223,12 @@ class _JournalPageState extends State<JournalPage> {
                 picture: MachinePicture(slug: e.machine, size: 56),
                 name: e.name, kcal: kcal(e), detail: describeEffort(e.machine, e.effort), leaves: true,
                 onTap: () => context.push('/cardio/${e.machine}'),
-                onEdit: () => editCardio(context, e),
+                onEdit: !store.mine ? null : () => editCardio(context, e),
                 remove: SwipeAction.delete(context, () => removeCardio(context, e)),
               ),
           ]),
         ),
-        if (stats != null && stats.days.isNotEmpty) Section(title: t('Your last months', 'Vos derniers mois'), child: Panel.single(child: DaysHeatmap(days: stats.days, today: stats.today))),
+        if (stats != null && stats.days.isNotEmpty) Section(title: t('Last months', 'Les derniers mois'), child: Panel.single(child: DaysHeatmap(days: stats.days, today: stats.today))),
       ],
     );
   }
@@ -281,7 +281,10 @@ class _DoneRow extends StatelessWidget {
   final String name, detail;
   final int kcal;
   final bool unsure, leaves;
-  final VoidCallback onTap, onEdit;
+  final VoidCallback onTap;
+
+  /// Null when it is not theirs to change.
+  final VoidCallback? onEdit;
   final SwipeAction remove;
 
   @override
@@ -289,8 +292,8 @@ class _DoneRow extends StatelessWidget {
     final c = context.c;
     return SwipeRow(
       key: ValueKey(key), leaves: leaves,
-      right: SwipeAction.edit(context, onEdit),
-      left: remove,
+      right: onEdit == null ? null : SwipeAction.edit(context, onEdit!),
+      left: onEdit == null ? null : remove,
       child: InkWell(
         onTap: onTap,
         child: Padding(
@@ -306,7 +309,7 @@ class _DoneRow extends StatelessWidget {
                 if (unsure) Remark.assumed(t('To confirm', 'À confirmer'), context: context),
               ]),
             ),
-            TextButton(onPressed: onEdit, child: Text(t('Edit', 'Modifier'), semanticsLabel: t('Edit $name', 'Modifier $name'))),
+            if (onEdit != null) TextButton(onPressed: onEdit, child: Text(t('Edit', 'Modifier'), semanticsLabel: t('Edit $name', 'Modifier $name'))),
           ]),
         ),
       ),
@@ -341,7 +344,7 @@ class _WorkoutPageState extends State<WorkoutPage> {
   @override
   void initState() {
     super.initState();
-    _load().then((_) => mounted && widget.change != null && _workout != null ? _edit() : null);
+    _load().then((_) => mounted && widget.change != null && _workout != null && context.read<TrainingStore>().mine ? _edit() : null);
   }
 
   @override
@@ -457,7 +460,7 @@ class _WorkoutPageState extends State<WorkoutPage> {
         body: PageBody(back: true, title: fullDay(widget.date), children: [
           if (!_none) LoadingOrError(error: _error, onRetry: _load)
           else ...[
-            if (cardio.isEmpty) EmptyNote(title: t('No workout on this day', 'Aucune séance ce jour-là'), text: t('You can still add the cardio you did.', 'Vous pouvez quand même ajouter le cardio que vous avez fait.')),
+            if (cardio.isEmpty) EmptyNote(title: t('No workout on this day', 'Aucune séance ce jour-là'), text: !store.mine ? '' : t('You can still add the cardio you did.', 'Vous pouvez quand même ajouter le cardio que vous avez fait.')),
             CardioDay(date: widget.date),
           ],
         ]),
@@ -495,8 +498,8 @@ class _WorkoutPageState extends State<WorkoutPage> {
         subtitle: fullDay(w.date),
         title: w.name,
         actions: [
-          if (editing == null) IconButton(tooltip: t('Edit', 'Modifier'), onPressed: _edit, icon: const Icon(Icons.edit_outlined)),
-          IconButton(tooltip: t('Delete', 'Supprimer'), onPressed: _saving ? null : _delete, icon: const Icon(Icons.delete_outline)),
+          if (editing == null && store.mine) IconButton(tooltip: t('Edit', 'Modifier'), onPressed: _edit, icon: const Icon(Icons.edit_outlined)),
+          if (store.mine) IconButton(tooltip: t('Delete', 'Supprimer'), onPressed: _saving ? null : _delete, icon: const Icon(Icons.delete_outline)),
         ],
         children: editing == null
             ? [
@@ -507,8 +510,8 @@ class _WorkoutPageState extends State<WorkoutPage> {
                   for (final e in w.exercises)
                     SwipeRow(
                       key: ValueKey(e.exerciseId), leaves: false,
-                      right: SwipeAction.edit(context, _edit),
-                      left: SwipeAction.remove(context, () => _drop(e)),
+                      right: !store.mine ? null : SwipeAction.edit(context, _edit),
+                      left: !store.mine ? null : SwipeAction.remove(context, () => _drop(e)),
                       child: InkWell(
                       onTap: () => context.push('/exercise/${e.exerciseId}'),
                       child: Padding(

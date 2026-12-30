@@ -33,9 +33,20 @@ class FakeServer {
   /// What was done on the machines, by id. Null: a server from before there was any.
   Map<String, dynamic>? cardio;
 
+  /// The linked accounts. Null: a server from before there were any.
+  List<Map<String, dynamic>>? links;
+
+  /// Every request for somebody else's training: the method, the path and whose.
+  final asOther = <String>[];
+
   late final client = MockClient((request) async {
     if (!reachable) throw http.ClientException('no network');
     http.Response json(Object body, [int status = 200]) => http.Response(jsonEncode(body), status, headers: {'content-type': 'application/json'});
+    if (request.headers['X-Profile'] case final whose?) {
+      asOther.add('${request.method} ${request.url.path} $whose');
+      if (!(links ?? []).any((l) => l['userId'] == whose && l['status'] == 'linked')) return json({'title': 'Not linked.'}, 403);
+      if (request.url.path == '/api/board') return json(boardJson([progressionJson(name: 'Hip thrust')]));
+    }
     switch (request.url.path) {
       case '/api/auth/login':
         return json({'accessToken': 'a', 'refreshToken': 'r1', 'user': _user});
@@ -72,6 +83,12 @@ class FakeServer {
       case final path when path.startsWith('/api/cardio/') && cardio != null:
         final id = path.split('/').last;
         request.method == 'DELETE' ? cardio!.remove(id) : cardio![id] = jsonDecode(request.body);
+        return http.Response('', 204);
+      case '/api/links' when links != null:
+        return json(links!);
+      case final path when path.startsWith('/api/links/') && links != null:
+        final id = path.split('/')[3];
+        request.method == 'DELETE' ? links!.removeWhere((l) => l['id'] == id) : links!.firstWhere((l) => l['id'] == id)['status'] = 'linked';
         return http.Response('', 204);
       case '/api/workouts/log':
         if (refusesLogs) return json({'title': 'Too heavy.'}, 400);
@@ -194,5 +211,101 @@ void main() {
     await settle();
     expect(store.board, isNull);
     expect((await SharedPreferences.getInstance()).getKeys().where((k) => k.contains('cache') || k.contains('outbox')), isEmpty);
+  });
+
+  group('a linked account', () {
+    Map<String, dynamic> ana([String status = 'linked']) => {'id': 'l1', 'userId': 'ana', 'name': 'Ana B', 'email': 'ana@example.com', 'status': status};
+
+    Future<TrainingStore> signedIn() async {
+      final (auth, store) = app();
+      await auth.signIn('sam@example.com', 'x');
+      await settle();
+      return store;
+    }
+
+    test('can be looked at, then one comes back to oneself', () async {
+      server.links = [ana()];
+      final store = await signedIn();
+      expect(store.people.map((p) => p?.name), [null, 'Ana B']);
+      expect(server.asOther, isEmpty);
+
+      await store.view(store.people.last);
+      expect(store.mine, isFalse);
+      expect(store.board!.exercises.single.name, 'Hip thrust');
+      expect(server.asOther, contains('GET /api/board ana'));
+      expect(reminders.syncs, 1, reason: 'the reminders are about whoever holds the device');
+
+      await store.view(null);
+      expect(store.board!.exercises.single.name, 'Lat pulldown');
+    });
+
+    test('is never changed, and what waits is neither shown nor sent there', () async {
+      server.links = [ana()];
+      final store = await signedIn();
+      server.reachable = false;
+      await store.log(squat, DateTime(2026, 3, 10));
+      server.reachable = true;
+
+      await store.view(store.people.last);
+      expect(store.waiting, 0);
+      expect(server.logged, isEmpty);
+      await expectLater(store.log(squat, DateTime(2026, 3, 11)), throwsA(isA<ApiException>().having((e) => e.status, 'status', 403)));
+      expect(server.asOther.where((r) => !r.startsWith('GET ')), isEmpty);
+
+      await store.view(null);
+      expect(server.logged.single['date'], '2026-03-10');
+    });
+
+    test('shows its own last copy without a connection, and the app opens on oneself', () async {
+      server.links = [ana()];
+      final store = await signedIn();
+      await store.view(store.people.last);
+      server.reachable = false;
+      await store.view(null);
+      expect(store.board!.exercises.single.name, 'Lat pulldown');
+      await store.view(store.people.last);
+      expect(store.board!.exercises.single.name, 'Hip thrust');
+
+      final (auth2, store2) = app();
+      await auth2.restore();
+      await settle();
+      expect(store2.mine, isTrue);
+      expect(store2.board!.exercises.single.name, 'Lat pulldown');
+      expect(store2.people, hasLength(2));
+    });
+
+    test('that ends the link is left, and nothing of it stays', () async {
+      server.links = [ana()];
+      final store = await signedIn();
+      await store.view(store.people.last);
+      server.links = [];
+      await store.refresh();
+      await settle();
+      expect(store.mine, isTrue);
+      expect(store.notice, contains('Ana B'));
+      expect(store.board!.exercises.single.name, 'Lat pulldown');
+      expect((await SharedPreferences.getInstance()).getKeys().where((k) => k.contains('ana')), isEmpty);
+    });
+
+    test('asks first, and shows once accepted', () async {
+      server.links = [ana('received')];
+      final store = await signedIn();
+      expect(store.people, [null]);
+      await store.acceptLink(store.links.single);
+      expect(store.people, hasLength(2));
+      await store.removeLink(store.links.single);
+      expect(store.people, [null]);
+    });
+
+    test('that answers late does not replace oneself', () async {
+      server.links = [ana()];
+      final store = await signedIn();
+      final late = store.view(store.people.last);
+      await store.view(null);
+      await late;
+      await settle();
+      expect(store.board!.exercises.single.name, 'Lat pulldown');
+      expect(store.loading, isFalse);
+    });
   });
 }

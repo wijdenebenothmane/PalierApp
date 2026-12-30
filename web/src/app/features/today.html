@@ -1,7 +1,4 @@
 <p-page [title]="title()" [subtitle]="fullDay(board()?.today ?? now)" [refresh]="refresh" [wide]="wide()">
-  @if (!wide()) {
-    <a actions routerLink="/profile" class="icon-btn" [attr.aria-label]="t('Profile and settings', 'Profil et réglages')" [title]="t('Profile and settings', 'Profil et réglages')"><span class="avatar strong ink">{{ initial() }}</span></a>
-  }
   @if (store.notice(); as notice) {
     <div class="panel pad row mb16">
       <p class="small grow">{{ notice }}</p>
@@ -12,7 +9,9 @@
     <p class="row g8 small ink2 mb16"><p-icon name="cloud_off" [size]="18" />{{ store.waiting() > 0 ? t(`${store.waiting()} workout waiting for a connection`, `${store.waiting()} séance en attente de connexion`) : t('Offline: showing your last data', 'Hors ligne : dernières données affichées') }}</p>
   }
   @if (board(); as b) {
-    @if (!b.exercises.length && !store.plan()) {
+    @if (!b.exercises.length && !store.plan() && !store.mine()) {
+      <p-empty [title]="t('Nothing noted yet', 'Rien de noté pour l\'instant')" [text]="t('Their sessions and their plan will show here.', 'Ses séances et son planning apparaîtront ici.')" />
+    } @else if (!b.exercises.length && !store.plan()) {
       <p-invitation />
       <p-tile class="mt14">
         <h2 class="heading">{{ t('Type or say what you lifted', 'Écrivez ou dites ce que vous avez soulevé') }}</h2>
@@ -30,7 +29,7 @@
       <div [class.columns]="wide()">
         <div class="stack">
           @if (!plan() || plan()!.over) {
-            <p-invitation class="mb20" />
+            @if (store.mine()) {<p-invitation class="mb20" />}
           } @else {
             @if (session(); as s) {<p-session-tile [day]="s" />}
             @if (next(); as n) {
@@ -47,9 +46,9 @@
             <p-tile (touchstart)="from = $event.touches[0].clientX" (touchend)="swipe($event.changedTouches[0].clientX - from)">
               <p-statement [p]="p" />
               <div class="row mt20">
-                <a class="btn yellow grow" routerLink="/log" [queryParams]="{ exercise: p.exerciseId }">{{ t('Log it', 'Noter') }}</a>
-                <a class="btn outline" style="margin-left: 10px" [routerLink]="['/exercise', p.exerciseId]">{{ t('History', 'Historique') }}</a>
-                <button class="icon-btn quiet" (click)="snooze(p)" [attr.aria-label]="t('Remind me in a week', 'Me le rappeler dans une semaine')" [title]="t('Remind me in a week', 'Me le rappeler dans une semaine')"><p-icon name="snooze" /></button>
+                @if (store.mine()) {<a class="btn yellow grow" style="margin-right: 10px" routerLink="/log" [queryParams]="{ exercise: p.exerciseId }">{{ t('Log it', 'Noter') }}</a>}
+                <a class="btn outline" [routerLink]="['/exercise', p.exerciseId]">{{ t('History', 'Historique') }}</a>
+                @if (store.mine()) {<button class="icon-btn quiet" (click)="snooze(p)" [attr.aria-label]="t('Remind me in a week', 'Me le rappeler dans une semaine')" [title]="t('Remind me in a week', 'Me le rappeler dans une semaine')"><p-icon name="snooze" /></button>}
               </div>
             </p-tile>
             @if (due().length > 1) {

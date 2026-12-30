@@ -17,7 +17,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229204044_PlanSkips";
+    public override string LastMigrationId => "20261230175036_ProfileLinks";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -563,14 +563,30 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(20)")
                     .HasColumnName("focus");
 
+                b.Property<DateOnly?>("From")
+                    .HasColumnType("date")
+                    .HasColumnName("from");
+
+                b.Property<Guid?>("InsteadOfId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("instead_of_id");
+
                 b.PrimitiveCollection<string[]>("Muscles")
                     .IsRequired()
                     .HasColumnType("text[]")
                     .HasColumnName("muscles");
 
+                b.Property<bool>("Own")
+                    .HasColumnType("boolean")
+                    .HasColumnName("own");
+
                 b.Property<Guid>("PlanId")
                     .HasColumnType("uuid")
                     .HasColumnName("plan_id");
+
+                b.Property<DateOnly?>("Until")
+                    .HasColumnType("date")
+                    .HasColumnName("until");
 
                 b.Property<DateTime?>("UpdatedAt")
                     .HasColumnType("timestamp with time zone")
@@ -583,9 +599,8 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id")
                     .HasName("pk_plan_days");
 
-                b.HasIndex("PlanId", "Weekday")
-                    .IsUnique()
-                    .HasDatabaseName("ix_plan_days_plan_id_weekday");
+                b.HasIndex("PlanId")
+                    .HasDatabaseName("ix_plan_days_plan_id");
 
                 b.ToTable("plan_days", "palier");
             });
@@ -723,6 +738,45 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("ix_plan_skips_plan_id_date_item_id");
 
                 b.ToTable("plan_skips", "palier");
+            });
+
+        modelBuilder.Entity("Palier.Domain.Entities.ProfileLink", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTime?>("AcceptedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("accepted_at");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<Guid>("FromId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("from_id");
+
+                b.Property<Guid>("ToId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("to_id");
+
+                b.Property<DateTime?>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.HasKey("Id")
+                    .HasName("pk_profile_links");
+
+                b.HasIndex("ToId")
+                    .HasDatabaseName("ix_profile_links_to_id");
+
+                b.HasIndex("FromId", "ToId")
+                    .IsUnique()
+                    .HasDatabaseName("ix_profile_links_from_id_to_id");
+
+                b.ToTable("profile_links", "palier");
             });
 
         modelBuilder.Entity("Palier.Domain.Entities.PushSubscription", b =>
@@ -1271,6 +1325,27 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasConstraintName("fk_plan_skips_plans_plan_id");
 
                 b.Navigation("Plan");
+            });
+
+        modelBuilder.Entity("Palier.Domain.Entities.ProfileLink", b =>
+            {
+                b.HasOne("Palier.Domain.Entities.User", "From")
+                    .WithMany()
+                    .HasForeignKey("FromId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_profile_links_users_from_id");
+
+                b.HasOne("Palier.Domain.Entities.User", "To")
+                    .WithMany()
+                    .HasForeignKey("ToId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_profile_links_users_to_id");
+
+                b.Navigation("From");
+
+                b.Navigation("To");
             });
 
         modelBuilder.Entity("Palier.Domain.Entities.PushSubscription", b =>

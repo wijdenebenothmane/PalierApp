@@ -1,7 +1,7 @@
 @if (store.stats(); as s) {
   @if (s.totalWorkouts === 0 && !store.cardio().length) {
     <p-page [title]="t('Progress', 'Progrès')">
-      <p-empty [title]="t('Your progress will show here', 'Vos progrès apparaîtront ici')" [text]="t('Weight increases, volume and sets per muscle start with your first workout.', 'Hausses de poids, volume et séries par muscle commencent avec votre première séance.')"><a class="btn" routerLink="/log">{{ t('Log a workout', 'Noter une séance') }}</a></p-empty>
+      <p-empty [title]="t('Progress will show here', 'Les progrès apparaîtront ici')" [text]="t('Weight increases, volume and sets per muscle start with the first workout.', 'Hausses de poids, volume et séries par muscle commencent avec la première séance.')">@if (store.mine()) {<a class="btn" routerLink="/log">{{ t('Log a workout', 'Noter une séance') }}</a>}</p-empty>
     </p-page>
   } @else {
     @let n = s.climbsLast30Days;
@@ -13,12 +13,12 @@
           @for (c of s.climbs.slice(0, 12); track $index) {
             <a class="tile tap" [routerLink]="['/exercise', c.exerciseId]"><span class="grow"><span class="strong" style="display: block">{{ c.name }}</span><span class="small ink2">{{ shortDay(c.date) }}</span></span><span><span class="small ink2">{{ kg(c.fromKg) }} → </span><span class="strong green">{{ kg(c.toKg) }} kg</span></span></a>
           } @empty {
-            <p class="pad body ink2">{{ t('The first time you go heavier on an exercise, it shows here.', 'La première fois que vous monterez en charge, ce sera ici.') }}</p>
+            <p class="pad body ink2">{{ t('The first time an exercise goes heavier, it shows here.', 'La première montée en charge s\'affichera ici.') }}</p>
           }
         </div>
       </p-section>
       @if (cardio().length) {
-        <p-section [title]="t('Cardio records', 'Records de cardio')" [hint]="t('Your longest time on each machine.', 'Votre temps le plus long sur chaque machine.')">
+        <p-section [title]="t('Cardio records', 'Records de cardio')" [hint]="t('The longest time on each machine.', 'Le temps le plus long sur chaque machine.')">
           <div class="panel rows">
             @for (c of cardio(); track c.slug) {
               <a class="tile tap" [routerLink]="['/cardio', c.slug]"><p-machine [slug]="c.slug" [size]="48" /><span class="grow"><span class="strong" style="display: block">{{ c.name }}</span><span class="small ink2">{{ c.more }}</span></span><span class="right"><span class="strong green" style="display: block">{{ c.longest.value }}</span><span class="tiny ink3">{{ shortDay(c.longest.date) }}</span></span></a>

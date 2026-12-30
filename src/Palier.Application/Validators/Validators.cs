@@ -31,6 +31,15 @@ internal static class Rules
         .Must(e => e.All(x => x.WeightsKg is { Count: >= 1 and <= 10 } && x.WeightsKg.All(w => w is >= 0 and <= 999) && x.Reps is >= 1 and <= 200 && x.StepKg is >= -50 and <= 50))
         .WithMessage(_ => Lang.T("Check the sets, reps and weights.", "Vérifiez les séries, les reps et les poids."));
 
+    public static IRuleBuilderOptions<T, IEnumerable<PlanCardioInput>> PlanCardio<T>(this IRuleBuilder<T, IReadOnlyList<PlanCardioInput>> rule) => rule
+        .Must(c => c.Count <= 10).WithMessage(_ => Lang.T("A day has at most 10 cardio machines.", "Un jour a 10 machines de cardio au maximum."))
+        .ForEach(c => c.ChildRules(c =>
+        {
+            c.RuleFor(x => x.Machine).CardioMachine();
+            c.RuleFor(x => x.Effort).CardioEffort();
+            c.RuleFor(x => x.At).InclusiveBetween(0, 50);
+        }));
+
     public static IRuleBuilderOptions<T, CardioEffort> CardioEffort<T>(this IRuleBuilder<T, CardioEffort> rule) => rule
         .Must(e => e is { Minutes: >= 0.5m and <= 600 } &&
                    In(e.SpeedKmh, 60) && In(e.InclinePercent, 40) && In(e.Level, 50) && In(e.Cadence, 300) && In(e.Watts, 2000) &&
@@ -63,6 +72,11 @@ public sealed class LoginRequestValidator : AbstractValidator<LoginRequest>
         RuleFor(x => x.Email).NotEmpty();
         RuleFor(x => x.Password).NotEmpty();
     }
+}
+
+public sealed class LinkRequestValidator : AbstractValidator<LinkRequest>
+{
+    public LinkRequestValidator() => RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(256);
 }
 
 public sealed class RefreshRequestValidator : AbstractValidator<RefreshRequest>
@@ -224,15 +238,22 @@ public sealed class PlanRequestValidator : AbstractValidator<PlanRequest>
         RuleFor(x => x.ExerciseIds).Must(e => e!.Count <= 300).When(x => x.ExerciseIds is not null);
         RuleFor(x => x.Days).NotEmpty().Must(d => d.Count <= 7 && d.Select(x => x.Weekday).Distinct().Count() == d.Count)
             .WithMessage(_ => Lang.T("Choose between one and seven different days.", "Choisissez entre un et sept jours différents."));
-        RuleForEach(x => x.Days).ChildRules(d =>
-        {
-            d.RuleFor(x => x.Weekday).IsInEnum();
-            d.RuleFor(x => x.Focus).IsInEnum();
-            d.RuleFor(x => x.Muscles).NotEmpty().Must(m => m.Count <= Enum.GetValues<Muscle>().Length)
-                .WithMessage(_ => Lang.T("Every day needs at least one muscle.", "Chaque jour a besoin d'au moins un muscle."));
-            d.RuleForEach(x => x.Muscles).IsInEnum();
-            d.RuleFor(x => x.Exercises!).PlanExercises().When(x => x.Exercises is not null);
-        });
+        RuleForEach(x => x.Days).SetValidator(new PlanDayInputValidator());
+    }
+}
+
+public sealed class PlanDayInputValidator : AbstractValidator<PlanDayInput>
+{
+    public PlanDayInputValidator()
+    {
+        RuleFor(x => x.Weekday).IsInEnum();
+        RuleFor(x => x.Focus).IsInEnum();
+        RuleFor(x => x.Muscles).NotEmpty().Must(m => m.Count <= Enum.GetValues<Muscle>().Length)
+            .WithMessage(_ => Lang.T("Every day needs at least one muscle.", "Chaque jour a besoin d'au moins un muscle."));
+        RuleForEach(x => x.Muscles).IsInEnum();
+        RuleFor(x => x.Exercises!).PlanExercises().When(x => x.Exercises is not null);
+        RuleFor(x => x.ExerciseIds).Must(e => e!.Count <= 20).When(x => x.ExerciseIds is not null);
+        RuleFor(x => x.Cardio!).PlanCardio().When(x => x.Cardio is not null);
     }
 }
 
@@ -244,13 +265,46 @@ public sealed class SavePlanDayRequestValidator : AbstractValidator<SavePlanDayR
         RuleFor(x => x.Exercises).NotEmpty()
             .WithMessage(_ => Lang.T("Keep at least one exercise on this day.", "Gardez au moins un exercice ce jour-là."))
             .When(x => x.Cardio is not { Count: > 0 });
-        RuleFor(x => x.Cardio).Must(c => c!.Count <= 10).When(x => x.Cardio is not null);
-        RuleForEach(x => x.Cardio).ChildRules(c =>
-        {
-            c.RuleFor(x => x.Machine).CardioMachine();
-            c.RuleFor(x => x.Effort).CardioEffort();
-            c.RuleFor(x => x.At).InclusiveBetween(0, 50);
-        });
+        RuleFor(x => x.Cardio!).PlanCardio().When(x => x.Cardio is not null);
+    }
+}
+
+public sealed class SaveSessionRequestValidator : AbstractValidator<SaveSessionRequest>
+{
+    public SaveSessionRequestValidator()
+    {
+        RuleFor(x => x.Exercises).NotNull().PlanExercises();
+        RuleFor(x => x.Exercises).NotEmpty()
+            .WithMessage(_ => Lang.T("A session needs an exercise or cardio. For none at all, make it a rest day.", "Une séance a besoin d'un exercice ou de cardio. Sinon, faites-en un jour de repos."))
+            .When(x => x.Cardio is not { Count: > 0 });
+        RuleFor(x => x.Cardio!).PlanCardio().When(x => x.Cardio is not null);
+        RuleFor(x => x.Focus).IsInEnum();
+    }
+}
+
+public sealed class UpdatePlanRequestValidator : AbstractValidator<UpdatePlanRequest>
+{
+    public UpdatePlanRequestValidator()
+    {
+        RuleFor(x => x.Weeks).InclusiveBetween(4, 104);
+        RuleFor(x => x.StepWeeks).InclusiveBetween(1, 12);
+        RuleFor(x => x.RestSeconds).InclusiveBetween(0, 600);
+        RuleFor(x => x.RepPauseSeconds).InclusiveBetween(0, 30);
+        RuleFor(x => x.BodyWeightKg).InclusiveBetween(30, 300);
+    }
+}
+
+public sealed class MovePlanDayRequestValidator : AbstractValidator<MovePlanDayRequest>
+{
+    public MovePlanDayRequestValidator() => RuleFor(x => x.To).IsInEnum();
+}
+
+public sealed class MoveSessionRequestValidator : AbstractValidator<MoveSessionRequest>
+{
+    public MoveSessionRequestValidator()
+    {
+        RuleFor(x => x.Focus).IsInEnum();
+        RuleFor(x => x.PlanDay).IsInEnum();
     }
 }
 

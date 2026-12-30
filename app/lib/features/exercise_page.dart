@@ -129,7 +129,7 @@ _error = null;
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final admin = context.select<TrainingStore, bool>((s) => s.auth.user?.isAdmin ?? false);
+    final admin = context.select<TrainingStore, bool>((s) => s.mine && (s.auth.user?.isAdmin ?? false)), mine = context.select<TrainingStore, bool>((s) => s.mine);
     final d = _detail;
     if (d == null) return Scaffold(body: PageBody(back: true, title: '', children: [LoadingOrError(error: _error, onRetry: _load)]));
     final e = d.exercise, p = d.progression;
@@ -176,7 +176,7 @@ _error = null;
         subtitle: '${e.muscle.label}, ${e.equipment.label.toLowerCase()}',
         onRefresh: _load,
         actions: [
-          IconButton(tooltip: t('Settings for this exercise', 'Réglages de cet exercice'), onPressed: _settings, icon: const Icon(Icons.tune)),
+          if (mine) IconButton(tooltip: t('Settings for this exercise', 'Réglages de cet exercice'), onPressed: _settings, icon: const Icon(Icons.tune)),
           if (_sending) const Padding(padding: EdgeInsets.all(12), child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))),
           if (admin && e.shared && !_sending)
             PopupMenuButton<void>(
@@ -187,7 +187,7 @@ _error = null;
                 PopupMenuItem(onTap: _remove, child: Text(t('Remove for everybody', 'Retirer pour tout le monde'))),
               ],
             ),
-          if (e.custom)
+          if (e.custom && mine)
             PopupMenuButton<void>(
               tooltip: t('More', 'Plus'),
               itemBuilder: (_) => [PopupMenuItem(onTap: _merge, child: Text(t('Merge into another exercise', 'Fusionner dans un autre exercice')))],
@@ -199,13 +199,13 @@ _error = null;
             EmptyNote(
               title: t('Not done yet', 'Pas encore fait'),
               text: t('Range of ${e.repMin} to ${e.repMax} reps, up ${kg(e.stepKg)} kg at a time.', 'Fourchette de ${e.repMin} à ${e.repMax} reps, par paliers de ${kg(e.stepKg)} kg.'),
-              action: FilledButton(onPressed: () => context.push('/log'), child: Text(t('Log a workout', 'Noter une séance'))),
+              action: !mine ? null : FilledButton(onPressed: () => context.push('/log'), child: Text(t('Log a workout', 'Noter une séance'))),
             ),
           ] else ...[
             RubberTile(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               LoadStatement(progression: p, showName: false),
-              const SizedBox(height: 16),
-              FilledButton(
+              if (mine) const SizedBox(height: 16),
+              if (mine) FilledButton(
                 style: FilledButton.styleFrom(backgroundColor: p.needsAttention ? Palette.yellow : const Color(0xFF39444B), foregroundColor: p.needsAttention ? Palette.onYellow : Palette.onRubber),
                 onPressed: () => context.push('/log?exercise=${e.id}'),
                 child: Text(t('Log it', 'Noter')),
@@ -213,7 +213,7 @@ _error = null;
             ])),
             ...guide,
             Section(
-              title: _estimatedMax ? t('Estimated max', 'Max estimé') : t('Your staircase', 'Votre escalier'),
+              title: _estimatedMax ? t('Estimated max', 'Max estimé') : t('The staircase', "L'escalier"),
               trailing: e.equipment == Equipment.bodyweight ? null : SegmentedButton<bool>(
                 showSelectedIcon: false,
                 style: SegmentedButton.styleFrom(

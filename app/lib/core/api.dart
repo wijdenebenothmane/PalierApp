@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'i18n.dart';
+import 'links.dart';
 
 const _configuredUrl = String.fromEnvironment('API_URL');
 
@@ -34,20 +35,33 @@ class ApiClient {
 
   static const _file = 'application/octet-stream';
 
+  /// What a linked account may look at. Everything else is always about whoever is signed in.
+  static final _training = RegExp(r'^/api/(board|stats|workouts|plan|exercises|cardio)\b');
+
+  /// Whose training is on screen. Null is one's own, the only one that can be changed.
+  Link? viewed;
+
   final http.Client _http;
   String? accessToken;
   Future<String?> Function()? onRefresh;
   Future<String?>? _refreshing;
 
-  Future<dynamic> get(String path) => _send('GET', path);
-  Future<dynamic> post(String path, [Object? body]) => _send('POST', path, body: body ?? const {});
-  Future<dynamic> put(String path, Object body) => _send('PUT', path, body: body);
-  Future<dynamic> delete(String path) => _send('DELETE', path);
+  Future<dynamic> get(String path) => _send('GET', path, whose: _whose(path));
+  Future<dynamic> post(String path, [Object? body]) => _send('POST', path, body: body ?? const {}, whose: _whose(path));
+  Future<dynamic> put(String path, Object body) => _send('PUT', path, body: body, whose: _whose(path));
+  Future<dynamic> delete(String path) => _send('DELETE', path, whose: _whose(path));
 
-  Future<dynamic> _send(String method, String path, {Object? body, bool retried = false}) async {
+  Link? _whose(String path) => _training.hasMatch(path) ? viewed : null;
+
+  Future<dynamic> _send(String method, String path, {Object? body, Link? whose, bool retried = false}) async {
+    // The server would refuse as well. Said here, it never lands on one's own account by mistake.
+    if (whose != null && method != 'GET') {
+      throw ApiException(t('Only ${whose.name} can change their profile.', '${whose.name} est la seule personne à pouvoir modifier son profil.'), status: 403);
+    }
     final request = http.Request(method, Uri.parse('$apiUrl$path'));
     request.headers['Accept-Language'] = I18n.instance.lang;
     if (accessToken != null) request.headers['Authorization'] = 'Bearer $accessToken';
+    if (whose != null) request.headers['X-Profile'] = whose.userId;
     if (body is Uint8List) {
       request.headers['Content-Type'] = _file;
       request.bodyBytes = body;
@@ -67,7 +81,7 @@ class ApiClient {
 
     if (response.statusCode == 401 && !retried && onRefresh != null && !path.startsWith('/api/auth/')) {
       _refreshing ??= onRefresh!().whenComplete(() => _refreshing = null);
-      if (await _refreshing != null) return _send(method, path, body: body, retried: true);
+      if (await _refreshing != null) return _send(method, path, body: body, whose: whose, retried: true);
     }
     final kind = response.headers['content-type'] ?? '';
     if (response.statusCode < 300 && kind.contains(_file)) return response.bodyBytes;

@@ -22,7 +22,7 @@ import { filterExercises, matches } from './picker';
         @for (m of muscles; track m) {<button class="chip" [class.on]="muscle() === m" [class.ink2]="muscle() !== m" [attr.aria-pressed]="muscle() === m" (click)="muscle.set(m)">{{ m ? muscleLabel(m) : t('All', 'Tous') }}</button>}
       </div>
       @if (!store.exercises()) {<p-loading [error]="store.error()" (retry)="store.refresh()" />}
-      @if (mine().length) {<p-section [title]="t('Yours', 'Les vôtres')"><ng-container [ngTemplateOutlet]="rows" [ngTemplateOutletContext]="{ $implicit: mine() }" /></p-section>}
+      @if (mine().length) {<p-section [title]="store.mine() ? t('Yours', 'Les vôtres') : t('Already done', 'Déjà faits')"><ng-container [ngTemplateOutlet]="rows" [ngTemplateOutletContext]="{ $implicit: mine() }" /></p-section>}
       @if (others().length) {<p-section [title]="mine().length ? t('Not tried yet', 'Pas encore essayés') : t('Catalogue', 'Catalogue')"><ng-container [ngTemplateOutlet]="rows" [ngTemplateOutletContext]="{ $implicit: others() }" /></p-section>}
       @if (cardio().length) {
         <p-section [title]="t('Cardio', 'Cardio')">
@@ -32,7 +32,7 @@ import { filterExercises, matches } from './picker';
         </p-section>
       }
       @if (store.exercises() && !found().length && !cardio().length) {
-        <p-empty [title]="t('No exercise matches', 'Aucun exercice trouvé')" [text]="user()?.isAdmin ? t('Ask Claude to add it for everybody, or log it under any name and only you will have it.', admin) : t('Log it under any name and it will be added, for you only.', 'Notez-le sous le nom de votre choix : il sera ajouté, pour vous seul.')" />
+        <p-empty [title]="t('No exercise matches', 'Aucun exercice trouvé')" [text]="!store.mine() ? '' : user()?.isAdmin ? t('Ask Claude to add it for everybody, or log it under any name and only you will have it.', admin) : t('Log it under any name and it will be added, for you only.', 'Notez-le sous le nom de votre choix : il sera ajouté, pour vous seul.')" />
       }
     </p-page>
     <ng-template #rows let-list>

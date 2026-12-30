@@ -13,6 +13,7 @@ import '../core/reminders/reminders.dart';
 import '../core/store.dart';
 import '../moves/actor.dart';
 import '../ui/cast_picker.dart';
+import '../ui/people.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 
@@ -173,6 +174,11 @@ class _ProfilePageState extends State<ProfilePage> {
         Panel(children: [
           line(t('Connect Claude', 'Connecter Claude'), t('Log by voice or text from any chat', 'Notez à la voix ou par écrit depuis une conversation'), chevron, onTap: () => context.push('/profile/claude')),
         ]),
+        Section(
+          title: t('Linked accounts', 'Comptes liés'),
+          hint: t("You see each other's training. Each of you changes only their own.", "Chacun voit l'entraînement de l'autre et ne modifie que le sien."),
+          child: const LinksPanel(),
+        ),
         Section(
           title: t('Progression', 'Progression'),
           child: Panel(children: [

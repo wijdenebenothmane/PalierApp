@@ -2,14 +2,14 @@
   @let e = d.exercise;
   @let p = d.progression;
   <p-page [back]="true" [title]="e.name" [subtitle]="`${muscleLabel(e.muscle)}, ${equipmentLabel(e.equipment).toLowerCase()}`" [refresh]="load">
-    <div actions class="row">
+    @if (store.mine()) {<div actions class="row">
       <button class="icon-btn" (click)="settings()" [attr.aria-label]="t('Settings for this exercise', 'Réglages de cet exercice')" [title]="t('Settings for this exercise', 'Réglages de cet exercice')"><p-icon name="tune" /></button>
       @if (sending()) {<p-spinner style="margin: 12px" [size]="20" />} @else if (menu().length) {<p-menu [label]="t('More', 'Plus')" [items]="menu()" />}
-    </div>
+    </div>}
     @if (p) {
       <p-tile>
         <p-statement [p]="p" [showName]="false" />
-        <a class="btn mt16" [class.yellow]="p.needsAttention" [style.background]="p.needsAttention ? null : '#39444b'" [style.color]="p.needsAttention ? null : 'var(--on-rubber)'" routerLink="/log" [queryParams]="{ exercise: e.id }">{{ t('Log it', 'Noter') }}</a>
+        @if (store.mine()) {<a class="btn mt16" [class.yellow]="p.needsAttention" [style.background]="p.needsAttention ? null : '#39444b'" [style.color]="p.needsAttention ? null : 'var(--on-rubber)'" routerLink="/log" [queryParams]="{ exercise: e.id }">{{ t('Log it', 'Noter') }}</a>}
       </p-tile>
     }
     @if (e.slug && moves.has(e.slug)) {
@@ -20,7 +20,7 @@
         <div class="photo" role="img" [attr.aria-label]="t(`Photo of ${e.name}`, `Photo : ${e.name}`)"><p-photo class="whole" [exerciseId]="e.id" [version]="e.picture" /></div>
         @if (d.pictureCredit) {<a class="small ink3" style="display: block; padding: 8px 0" [attr.href]="d.picturePage" target="_blank" rel="noopener">{{ t(`Photo: ${d.pictureCredit} (made smaller)`, `Photo : ${d.pictureCredit} (réduite)`) }}</a>}
       </div>
-    } @else if (admin() && e.shared) {
+    } @else if (admin() && e.shared && store.mine()) {
       <button class="btn mb20" [class.mt20]="p" style="width: 100%" [disabled]="sending()" (click)="file.click()"><p-icon name="add_a_photo" [size]="18" />{{ t('Add a photo', 'Ajouter une photo') }}</button>
     }
     @if (d.howTo.length || d.animationUrl) {
@@ -35,7 +35,7 @@
       </p-section>
     }
     @if (p) {
-      <p-section [title]="max() ? t('Estimated max', 'Max estimé') : t('Your staircase', 'Votre escalier')">
+      <p-section [title]="max() ? t('Estimated max', 'Max estimé') : t('The staircase', 'L\'escalier')">
         @if (e.equipment !== 'bodyweight') {<p-segments trailing [options]="[{ value: false, label: t('Weight', 'Poids') }, { value: true, label: 'Max' }]" [value]="max()" (valueChange)="max.set($event)" />}
         <div class="panel pad"><p-staircase [detail]="d" [estimatedMax]="max()" /></div>
       </p-section>
@@ -53,7 +53,7 @@
         </div>
       </p-section>
     } @else {
-      <p-empty [title]="t('Not done yet', 'Pas encore fait')" [text]="t(`Range of ${e.repMin} to ${e.repMax} reps, up ${kg(e.stepKg)} kg at a time.`, `Fourchette de ${e.repMin} à ${e.repMax} reps, par paliers de ${kg(e.stepKg)} kg.`)"><a class="btn" routerLink="/log">{{ t('Log a workout', 'Noter une séance') }}</a></p-empty>
+      <p-empty [title]="t('Not done yet', 'Pas encore fait')" [text]="t(`Range of ${e.repMin} to ${e.repMax} reps, up ${kg(e.stepKg)} kg at a time.`, `Fourchette de ${e.repMin} à ${e.repMax} reps, par paliers de ${kg(e.stepKg)} kg.`)">@if (store.mine()) {<a class="btn" routerLink="/log">{{ t('Log a workout', 'Noter une séance') }}</a>}</p-empty>
     }
   </p-page>
 } @else {

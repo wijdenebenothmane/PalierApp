@@ -32,6 +32,7 @@ public static class DependencyInjection
         services.AddScoped<IFigureRepository, FigureRepository>();
         services.AddScoped<IPlanRepository, PlanRepository>();
         services.AddScoped<ICardioRepository, CardioRepository>();
+        services.AddScoped<ILinkRepository, LinkRepository>();
 
         services.AddOptions<JwtOptions>().Bind(configuration.GetSection(JwtOptions.SectionName)).ValidateDataAnnotations().ValidateOnStart();
         services.AddOptions<PushOptions>().Bind(configuration.GetSection(PushOptions.SectionName));

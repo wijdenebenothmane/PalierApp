@@ -33,7 +33,7 @@ In the app, open **Profile, Connect Claude** and create a key. The page then sho
 
 An **admin** can also ask Claude to add an exercise or a machine for everybody: "add the pendulum squat machine, it works the quads", or a photo of the machine. Claude looks it up among 1,324 exercises of an [open dataset](https://github.com/hasaneyldrm/exercises-dataset), which brings instructions in English and French, and adds nothing if Palier already has it. The dataset's pictures belong to Gym visual and are not free to reuse, so Palier only links to them. For a photo, Claude can offer freely licensed ones from [Openverse](https://openverse.org) (ten searches a day), shown with their author's name, or the admin adds their own from the exercise's page. Anyone else who logs an unknown exercise still gets it, for themselves only.
 
-Each person creates an account and a key of their own. Nobody sees anyone else's workouts.
+Each person creates an account and a key of their own. Nobody sees anyone else's workouts, unless the two [link their accounts](#linked-accounts).
 
 ## How it decides
 
@@ -60,10 +60,20 @@ A new account starts with a few questions: the weekly routine (push pull legs, o
 - **Ticking off:** a set ticked in the plan is an ordinary set in the journal, so records, charts and Claude see it too.
 - **Another session than planned:** log pull on a push day and Claude makes that day pull, and moves push to where pull was that week. The other weeks stay as they are. "Legs tomorrow instead" and "no training on Friday" work too.
 - **Finished without all of it:** tell Claude "I'm done, I skipped the wrist curl" and the day counts as done, with that exercise marked as skipped. It does not count towards its next weight. This also works for this week and last week.
+- **One date changed altogether:** "I'm tired, make today 20 minutes of treadmill and abs", or "keep only what I really did". That date gets a session of its own, the plan and the journal stay as they are, and "back to the plan" undoes it.
+- **The week itself:** Claude can read the whole plan, add, move or remove a weekday, change its length and rests, and make a new one after showing it.
 - **Changes:** exercises can be added, swapped, changed or removed at any time. Sessions already past keep what was planned then.
 - **Calories:** estimated from body weight and the time a session takes, rests included. An order of magnitude, not a measurement.
 
 While an exercise is in the plan, the plan decides its next weight, in place of the table above. Claude can read any day of it: "what is my session today?".
+
+## Linked accounts
+
+Two people can look at each other's training: one asks with the email of the other's account, the other accepts. Then the picture at the end of the navigation bar, or a swipe on that bar, switches between the profiles. A yellow band says whose training is on screen.
+
+- **Everybody changes only their own.** The other's profile is read-only, in the apps and on the server. Settings, reminders, Claude's keys and the figure stay private.
+- **Either can end the link**, in *My profile and settings*. The copies kept on the other's device go at its next refresh.
+- **In the API:** `GET` and `POST /api/links`, `POST /api/links/{id}/accept`, `DELETE /api/links/{id}`. A request with the header `X-Profile: <user id>` reads that person's training. `ProfileView.cs` checks the link, and refuses every endpoint not marked `.Viewable()`.
 
 ## Cardio
 

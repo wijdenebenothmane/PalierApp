@@ -1,8 +1,10 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../core/i18n.dart';
 import '../core/plan.dart';
+import '../core/store.dart';
 import 'cardio_widgets.dart';
 import 'load_visual.dart';
 import 'move_picture.dart';
@@ -141,7 +143,7 @@ class SessionTile extends StatelessWidget {
         FilledButton(
           style: FilledButton.styleFrom(backgroundColor: Palette.yellow, foregroundColor: Palette.onYellow),
           onPressed: () => context.push('/plan/${isoDate(day.date)}'),
-          child: Text(done ? t('See the session', 'Voir la séance') : started ? t('Carry on', 'Continuer la séance') : t('Start the session', 'Commencer la séance')),
+          child: Text(done || !context.select<TrainingStore, bool>((s) => s.mine) ? t('See the session', 'Voir la séance') : started ? t('Carry on', 'Continuer la séance') : t('Start the session', 'Commencer la séance')),
         ),
       ]),
     );

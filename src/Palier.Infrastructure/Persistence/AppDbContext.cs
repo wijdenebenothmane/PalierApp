@@ -30,6 +30,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<PlanCardio> PlanCardio => Set<PlanCardio>();
     public DbSet<CardioEntry> CardioEntries => Set<CardioEntry>();
+    public DbSet<ProfileLink> ProfileLinks => Set<ProfileLink>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configuration)
     {
@@ -159,7 +160,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         model.Entity<PlanDay>(b =>
         {
             b.ToTable("plan_days");
-            b.HasIndex(x => new { x.PlanId, x.Weekday }).IsUnique();
+            b.HasIndex(x => x.PlanId);
             b.PrimitiveCollection(x => x.Muscles).ElementType().HasConversion<string>();
             b.HasOne(x => x.Plan).WithMany(p => p.Days).HasForeignKey(x => x.PlanId).OnDelete(DeleteBehavior.Cascade);
         });
@@ -202,6 +203,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             b.ToTable("plan_skips");
             b.HasIndex(x => new { x.PlanId, x.Date, x.ItemId }).IsUnique();
             b.HasOne(x => x.Plan).WithMany(p => p.Skips).HasForeignKey(x => x.PlanId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<ProfileLink>(b =>
+        {
+            b.ToTable("profile_links");
+            b.HasIndex(x => new { x.FromId, x.ToId }).IsUnique();
+            b.HasOne(x => x.From).WithMany().HasForeignKey(x => x.FromId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne(x => x.To).WithMany().HasForeignKey(x => x.ToId).OnDelete(DeleteBehavior.Cascade);
         });
 
         // Ids are generated in code. Without this, EF takes a new child with an id for an existing row.

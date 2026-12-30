@@ -24,6 +24,7 @@ import 'features/session_page.dart';
 import 'features/shell.dart';
 import 'features/stats_page.dart';
 import 'features/today_page.dart';
+import 'ui/people.dart';
 import 'ui/theme.dart';
 
 Future<void> main() async {
@@ -37,9 +38,12 @@ Future<void> main() async {
   final auth = Auth(api);
   final reminders = Reminders(api);
   final store = TrainingStore(api, auth, reminders);
-  final router = buildRouter(auth);
+  final router = buildRouter(auth, store);
   Performer.instance.follow(auth);
-  reminders.onOpen = router.go;
+  reminders.onOpen = (path) {
+    store.view(null); // a reminder is about oneself
+    router.go(path);
+  };
   auth.restore();
 
   runApp(MultiProvider(
@@ -52,9 +56,11 @@ Future<void> main() async {
   ));
 }
 
-GoRouter buildRouter(Auth auth) {
+GoRouter buildRouter(Auth auth, TrainingStore store) {
   Page<void> page(GoRouterState state, Widget child) => MaterialPage(key: state.pageKey, child: child);
   Page<void> tab(GoRouterState state, Widget child) => NoTransitionPage(key: state.pageKey, child: child);
+  /// Only one's own training can be changed.
+  String? own() => store.mine ? null : '/';
   String? wanted;
 
   return GoRouter(
@@ -81,35 +87,35 @@ GoRouter buildRouter(Auth auth) {
       ShellRoute(
         pageBuilder: (_, state, child) => NoTransitionPage(child: Shell(location: state.matchedLocation, child: child)),
         routes: [
-          GoRoute(path: '/', pageBuilder: (_, s) => tab(s, const TodayPage())),
-          GoRoute(path: '/plan', pageBuilder: (_, s) => tab(s, const PlanPage())),
-          GoRoute(path: '/exercises', pageBuilder: (_, s) => tab(s, const ExercisesPage())),
-          GoRoute(path: '/journal', pageBuilder: (_, s) => tab(s, const JournalPage())),
-          GoRoute(path: '/progress', pageBuilder: (_, s) => tab(s, const StatsPage())),
+          GoRoute(path: '/', pageBuilder: (_, s) => tab(s, const PerProfile(child: TodayPage()))),
+          GoRoute(path: '/plan', pageBuilder: (_, s) => tab(s, const PerProfile(child: PlanPage()))),
+          GoRoute(path: '/exercises', pageBuilder: (_, s) => tab(s, const PerProfile(child: ExercisesPage()))),
+          GoRoute(path: '/journal', pageBuilder: (_, s) => tab(s, const PerProfile(child: JournalPage()))),
+          GoRoute(path: '/progress', pageBuilder: (_, s) => tab(s, const PerProfile(child: StatsPage()))),
         ],
       ),
-      GoRoute(path: '/log', pageBuilder: (_, s) => page(s, LogPage(startWith: s.uri.queryParameters['exercise'], on: DateTime.tryParse(s.uri.queryParameters['on'] ?? '')))),
-      GoRoute(path: '/plan/new', pageBuilder: (_, s) => page(s, OnboardingPage(welcome: s.uri.queryParameters.containsKey('welcome')))),
+      GoRoute(path: '/log', redirect: (_, _) => own(), pageBuilder: (_, s) => page(s, LogPage(startWith: s.uri.queryParameters['exercise'], on: DateTime.tryParse(s.uri.queryParameters['on'] ?? '')))),
+      GoRoute(path: '/plan/new', redirect: (_, _) => own(), pageBuilder: (_, s) => page(s, OnboardingPage(welcome: s.uri.queryParameters.containsKey('welcome')))),
       GoRoute(
         path: '/plan/day/:weekday',
-        redirect: (_, s) => switch (int.tryParse(s.pathParameters['weekday']!)) { final d? when d >= 1 && d <= 7 => null, _ => '/plan' },
+        redirect: (_, s) => switch (int.tryParse(s.pathParameters['weekday']!)) { final d? when d >= 1 && d <= 7 => own(), _ => '/plan' },
         pageBuilder: (_, s) => page(s, WithSidebar(location: '/plan', child: PlanDayPage(weekday: int.parse(s.pathParameters['weekday']!)))),
       ),
       GoRoute(
         path: '/plan/:date',
         redirect: (_, s) => DateTime.tryParse(s.pathParameters['date']!) == null ? '/plan' : null,
-        pageBuilder: (_, s) => page(s, WithSidebar(location: '/plan', child: SessionPage(key: ValueKey(s.pathParameters['date']), date: DateTime.parse(s.pathParameters['date']!)))),
+        pageBuilder: (_, s) => page(s, WithSidebar(location: '/plan', child: PerProfile(child: SessionPage(key: ValueKey(s.pathParameters['date']), date: DateTime.parse(s.pathParameters['date']!))))),
       ),
-      GoRoute(path: '/exercise/:id', pageBuilder: (_, s) => page(s, WithSidebar(location: '/exercises', child: ExercisePage(key: ValueKey(s.pathParameters['id']), id: s.pathParameters['id']!)))),
+      GoRoute(path: '/exercise/:id', pageBuilder: (_, s) => page(s, WithSidebar(location: '/exercises', child: PerProfile(child: ExercisePage(key: ValueKey(s.pathParameters['id']), id: s.pathParameters['id']!))))),
       GoRoute(
         path: '/cardio/:slug',
         redirect: (_, s) => cardioMachines.any((m) => m.slug == s.pathParameters['slug']) ? null : '/exercises',
-        pageBuilder: (_, s) => page(s, WithSidebar(location: '/exercises', child: MachinePage(slug: s.pathParameters['slug']!))),
+        pageBuilder: (_, s) => page(s, WithSidebar(location: '/exercises', child: PerProfile(child: MachinePage(slug: s.pathParameters['slug']!)))),
       ),
       GoRoute(
         path: '/workout/:date',
         redirect: (_, s) => DateTime.tryParse(s.pathParameters['date']!) == null ? '/journal' : null,
-        pageBuilder: (_, s) => page(s, WithSidebar(location: '/journal', child: WorkoutPage(date: DateTime.parse(s.pathParameters['date']!), change: s.uri.queryParameters['change']))),
+        pageBuilder: (_, s) => page(s, WithSidebar(location: '/journal', child: PerProfile(child: WorkoutPage(date: DateTime.parse(s.pathParameters['date']!), change: s.uri.queryParameters['change'])))),
       ),
       GoRoute(path: '/profile', pageBuilder: (_, s) => page(s, const WithSidebar(location: '/profile', child: ProfilePage()))),
       GoRoute(path: '/profile/claude', pageBuilder: (_, s) => page(s, const WithSidebar(location: '/profile', child: ClaudePage()))),

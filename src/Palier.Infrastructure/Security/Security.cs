@@ -67,11 +67,14 @@ public sealed class BcryptPasswordHasher : IPasswordHasher
 public sealed class CurrentUser(IHttpContextAccessor accessor) : ICurrentUser
 {
     public const string LanguageClaim = "lang";
+    /// <summary>Set in the request, once checked, when it is about a linked account.</summary>
+    public const string ViewedKey = "palier.viewed";
 
     private ClaimsPrincipal? Principal => accessor.HttpContext?.User;
 
     public string? Language => Principal?.FindFirstValue(LanguageClaim);
 
     public Guid RequireId() =>
+        accessor.HttpContext?.Items[ViewedKey] is Guid viewed ? viewed :
         Guid.TryParse(Principal?.FindFirstValue(JwtRegisteredClaimNames.Sub), out var id) ? id : throw new UnauthorizedException();
 }

@@ -2,6 +2,8 @@
   <p-page [back]="true" [title]="u.displayName" [subtitle]="u.email">
     <div class="panel"><a class="line tap" routerLink="/profile/claude"><span class="grow"><span class="strong" style="display: block">{{ t('Connect Claude', 'Connecter Claude') }}</span><span class="small ink2">{{ t('Log by voice or text from any chat', 'Notez à la voix ou par écrit depuis une conversation') }}</span></span><p-icon name="chevron_right" class="ink3" /></a></div>
 
+    <p-section [title]="t('Linked accounts', 'Comptes liés')" [hint]="t('You see each other\'s training. Each of you changes only their own.', 'Chacun voit l\'entraînement de l\'autre et ne modifie que le sien.')"><p-links /></p-section>
+
     <p-section title="Progression">
       <div class="panel rows">
         <div class="line"><div class="grow"><p class="strong">{{ t('Go heavier after', 'Monter en charge après') }}</p><p class="small ink2">{{ t('Days at the same weight. Can be changed per exercise.', 'Jours au même poids. Modifiable par exercice.') }}</p></div><p-stepper [value]="u.reviewDays" [min]="3" [max]="90" [unit]="t('days', 'jours')" [label]="t('Go heavier after', 'Monter en charge après')" (valueChange)="update({ reviewDays: round($event) })" /></div>

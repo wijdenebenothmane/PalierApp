@@ -65,9 +65,11 @@ app.UseCors();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseProfileView();
 
 app.MapHealthChecks("/health");
 app.MapAccountEndpoints();
+app.MapLinkEndpoints();
 app.MapTrainingEndpoints();
 app.MapCardioEndpoints();
 app.MapPushEndpoints();

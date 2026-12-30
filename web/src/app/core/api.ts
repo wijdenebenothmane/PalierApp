@@ -1,5 +1,6 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { lang, t } from './i18n';
+import { Viewing } from './links';
 
 /** The address of the server when it is not the one this page came from: `window.palierApi`, see index.html. */
 const base = (window as { palierApi?: string }).palierApi ?? '';
@@ -20,9 +21,13 @@ export const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : t(
 
 const file = 'application/octet-stream';
 
+/** What a linked account may look at. Everything else is always about whoever is signed in. */
+const training = /^\/api\/(board|stats|workouts|plan|exercises|cardio)\b/;
+
 /** JSON over HTTP, or a file as bytes, with the session attached. Concurrent 401s share a single token refresh. */
 @Injectable({ providedIn: 'root' })
 export class Api {
+  private readonly viewing = inject(Viewing);
   accessToken: string | null = null;
   onRefresh?: () => Promise<string | null>;
   private refreshing: Promise<string | null> | null = null;
@@ -32,9 +37,12 @@ export class Api {
   put = (path: string, body: unknown) => this.send('PUT', path, body);
   delete = (path: string) => this.send('DELETE', path);
 
-  private async send(method: string, path: string, body?: unknown, retried = false): Promise<any> {
+  private async send(method: string, path: string, body?: unknown, whose = training.test(path) ? this.viewing.who() : null, retried = false): Promise<any> {
+    // The server would refuse as well. Said here, it never lands on one's own account by mistake.
+    if (whose && method !== 'GET') throw new ApiError(t(`Only ${whose.name} can change their profile.`, `${whose.name} est la seule personne à pouvoir modifier son profil.`), 403);
     const headers: Record<string, string> = { 'Accept-Language': lang() };
     if (this.accessToken) headers['Authorization'] = `Bearer ${this.accessToken}`;
+    if (whose) headers['X-Profile'] = whose.userId;
     if (body !== undefined) headers['Content-Type'] = body instanceof Uint8Array ? file : 'application/json';
 
     let status: number, kind: string, bytes: ArrayBuffer;
@@ -55,7 +63,7 @@ export class Api {
 
     if (status === 401 && !retried && this.onRefresh && !path.startsWith('/api/auth/')) {
       this.refreshing ??= this.onRefresh().finally(() => (this.refreshing = null));
-      if (await this.refreshing) return this.send(method, path, body, true);
+      if (await this.refreshing) return this.send(method, path, body, whose, true);
     }
     if (status < 300 && kind.includes(file)) return new Uint8Array(bytes);
     const text = new TextDecoder().decode(bytes);

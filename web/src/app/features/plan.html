@@ -1,13 +1,13 @@
 @if (plan(); as p) {
   <p-page [title]="routineLabel(p.routine)" [subtitle]="p.week === 0 ? t(`Starts on ${fullDay(p.startsOn)}`, `Commence le ${fullDay(p.startsOn).toLowerCase()}`) : p.over ? t('Finished', 'Terminé') : t(`Week ${p.week} of ${p.weeks}`, `Semaine ${p.week} sur ${p.weeks}`)" [refresh]="refresh">
-    <p-menu actions [label]="t('Plan options', 'Options du planning')" [items]="options()" />
+    @if (store.mine()) {<p-menu actions [label]="t('Plan options', 'Options du planning')" [items]="options()" />}
     <p-tile>
       <div class="row top">
         @for (f of figures(); track $index) {<div class="grow"><p class="load" style="font-size: 26px">{{ f[0] }}</p><p class="tiny quiet" style="margin-top: 4px">{{ f[1] }}</p></div>}
       </div>
       @if (p.nextStepOn; as next) {<p class="row g8 strong yellow-ink mt14"><p-icon name="stairs" [size]="20" />{{ t(`Next step up on ${shortDay(next)}`, `Prochain palier le ${shortDay(next)}`) }}</p>}
     </p-tile>
-    @if (p.over) {<a class="btn mt14" style="width: 100%" routerLink="/plan/new">{{ t('Plan what comes next', 'Préparer la suite') }}</a>}
+    @if (p.over && store.mine()) {<a class="btn mt14" style="width: 100%" routerLink="/plan/new">{{ t('Plan what comes next', 'Préparer la suite') }}</a>}
     <p-segments class="full" style="margin: 18px 0 14px" [options]="[{ value: false, label: t('By week', 'Par semaine') }, { value: true, label: t('The whole plan', 'Tout le planning') }]" [value]="whole()" (valueChange)="whole.set($event)" />
 
     @if (whole()) {
@@ -20,7 +20,7 @@
           </button>
         }
       </div>
-      <p-section [title]="t('Your weights, today and at the end', 'Vos poids, maintenant et à la fin')" [hint]="t('If every step is earned. A period mostly missed is done again at the same weight.', 'Si chaque palier est validé. Une période surtout manquée est refaite au même poids.')">
+      <p-section [title]="t('Weights, today and at the end', 'Les poids, maintenant et à la fin')" [hint]="t('If every step is earned. A period mostly missed is done again at the same weight.', 'Si chaque palier est validé. Une période surtout manquée est refaite au même poids.')">
         <div class="panel rows">
           @for (e of exercises(); track e.exerciseId) {
             <div class="row g12" style="padding: 10px 14px"><p-thumb [exerciseId]="e.exerciseId" [name]="e.name" [equipment]="e.equipment" [size]="48" />
@@ -61,6 +61,6 @@
   </p-page>
 } @else {
   <p-page [title]="t('Plan', 'Planning')">
-    @if (store.board()) {<p-invitation />} @else {<p-loading [error]="store.error()" (retry)="store.refresh()" />}
+    @if (store.board() && store.mine()) {<p-invitation />} @else if (store.board()) {<p-empty [title]="t('No plan yet', 'Pas encore de planning')" [text]="t('It will show here once there is one.', 'Il apparaîtra ici dès sa création.')" />} @else {<p-loading [error]="store.error()" (retry)="store.refresh()" />}
   </p-page>
 }

@@ -147,17 +147,20 @@ export class CardioLog {
   }
 
   async add(date = today(), slug?: string | null) {
+    if (!this.store.mine()) return;
     slug ??= await pickMachine(this.overlays);
     if (!slug) return;
     const done = await this.overlays.sheet(EffortSheet, { slug, start: this.usual(slug), on: date });
     if (done) this.save({ id: crypto.randomUUID(), machine: slug, planCardioId: null, ...done });
   }
   async edit(entry: CardioEntry) {
+    if (!this.store.mine()) return;
     const done = await this.overlays.sheet(EffortSheet, { slug: entry.machine, start: entry.effort, on: entry.date, words: entry.note, entryId: entry.id });
     // On another day it is no longer that of the plan.
     if (done) this.save({ ...entry, ...done, planCardioId: isoDate(done.date) === isoDate(entry.date) ? entry.planCardioId : null });
   }
   remove(entry: CardioEntry) {
+    if (!this.store.mine()) return;
     const name = machineName(entry.machine);
     void this.store.deleteCardio(entry.id, name);
     this.overlays.toast(t(`${name} removed`, `${name} : retiré`), { label: t('Undo', 'Annuler'), run: () => void this.store.saveCardio(entry, name) });
@@ -178,7 +181,7 @@ export class CardioLog {
   }
   /** Done as asked, or not done after all. */
   tick(day: PlanDate, c: PlannedCardio, done = !c.entryId) {
-    if (done === !!c.entryId) return;
+    if (done === !!c.entryId || !this.store.mine()) return;
     if (done) this.save(this.entryOf(day, c));
     else this.remove(this.entryOf(day, c));
   }
@@ -200,11 +203,11 @@ export class CardioLog {
   imports: [Icon, MachinePicture, RouterLink, SwipeRow],
   template: `
     @for (e of entries(); track e.id) {
-      <p-swipe [right]="swipes.edit()" [left]="swipes.delete()" (swipedRight)="log.edit(e)" (swipedLeft)="log.remove(e)">
+      <p-swipe [right]="mine() ? swipes.edit() : null" [left]="mine() ? swipes.delete() : null" (swipedRight)="log.edit(e)" (swipedLeft)="log.remove(e)">
         <div class="row g12" style="padding: 10px 6px 10px 14px">
           @if (!dated()) {<a [routerLink]="['/cardio', e.machine]" [attr.aria-label]="name(e)"><p-machine [slug]="e.machine" [size]="56" /></a>}
-          <button type="button" class="grow" (click)="log.edit(e)"><span class="strong" style="display: block">{{ dated() ? fullDay(e.date) : name(e) }}</span><span class="small ink2" style="display: block">{{ describe(e.machine, e.effort) }}</span><span class="tiny ink3">{{ kcal(e) }} kcal{{ e.note ? ' · ' + e.note : '' }}</span></button>
-          <button type="button" class="icon-btn" (click)="log.remove(e)" [attr.aria-label]="t('Delete ', 'Supprimer ') + name(e)"><p-icon name="delete_outline" [size]="20" /></button>
+          <button type="button" class="grow" [disabled]="!mine()" (click)="log.edit(e)"><span class="strong" style="display: block">{{ dated() ? fullDay(e.date) : name(e) }}</span><span class="small ink2" style="display: block">{{ describe(e.machine, e.effort) }}</span><span class="tiny ink3">{{ kcal(e) }} kcal{{ e.note ? ' · ' + e.note : '' }}</span></button>
+          @if (mine()) {<button type="button" class="icon-btn" (click)="log.remove(e)" [attr.aria-label]="t('Delete ', 'Supprimer ') + name(e)"><p-icon name="delete_outline" [size]="20" /></button>}
         </div>
       </p-swipe>
     }
@@ -217,6 +220,7 @@ export class CardioRows extends View {
   readonly dated = input(false);
   protected readonly log = inject(CardioLog);
   private readonly store = inject(Store);
+  protected readonly mine = this.store.mine;
   protected readonly swipes = swipes;
   protected readonly describe = describeEffort;
   protected name(e: CardioEntry) {
@@ -233,7 +237,7 @@ export class CardioRows extends View {
   imports: [CardioRows, Icon],
   template: `
     @if (entries().length) {<p-cardio-rows class="mb12" [entries]="entries()" />}
-    <button type="button" class="btn outline" style="width: 100%" (click)="log.add(date())"><p-icon name="directions_run" [size]="18" />{{ t('Add cardio', 'Ajouter du cardio') }}</button>
+    @if (mine()) {<button type="button" class="btn outline" style="width: 100%" (click)="log.add(date())"><p-icon name="directions_run" [size]="18" />{{ t('Add cardio', 'Ajouter du cardio') }}</button>}
   `,
   host: { style: 'display: block' },
 })
@@ -241,5 +245,6 @@ export class CardioDay extends View {
   readonly date = input.required<Date>();
   protected readonly log = inject(CardioLog);
   private readonly store = inject(Store);
+  protected readonly mine = this.store.mine;
   protected readonly entries = computed(() => this.store.cardio().filter((e) => isoDate(e.date) === isoDate(this.date())));
 }

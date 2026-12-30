@@ -35,7 +35,7 @@ export class KeepPages extends BaseRouteReuseStrategy {
   }
 
   override shouldReuseRoute(future: ActivatedRouteSnapshot, now: ActivatedRouteSnapshot) {
-    return future.routeConfig === now.routeConfig && pathOf(future) === pathOf(now);
+    return future.routeConfig === now.routeConfig && pathOf(future) === pathOf(now) && !(this.renewing && future.component);
   }
 
   override shouldDetach(route: ActivatedRouteSnapshot) {
@@ -62,6 +62,18 @@ export class KeepPages extends BaseRouteReuseStrategy {
   }
   override retrieve(route: ActivatedRouteSnapshot) {
     return this.here(route)?.handle ?? null;
+  }
+
+  private renewing = false;
+  /** Everything is somebody else's now: the page starts afresh, here or at `to`, and none from before comes back. */
+  async renew(to: string | null) {
+    this.forget();
+    this.renewing = true;
+    try {
+      await this.router.navigateByUrl(to ?? this.router.url.split('?')[0], { onSameUrlNavigation: 'reload', replaceUrl: true });
+    } finally {
+      this.renewing = false;
+    }
   }
 
   /** Somebody signed out: their pages go too. */

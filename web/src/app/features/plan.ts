@@ -7,14 +7,14 @@ import { PlanSession, PlannedExercise, SessionStatus, describeWeights, routineLa
 import { Store } from '../core/store';
 import { Thumb } from '../ui/exercise';
 import { Overlays } from '../ui/overlays';
-import { Dot, Facts, Icon, Loading, Menu, Page, Section, Segments, Tile, factsOf, statusLabel, thousands } from '../ui/parts';
+import { Dot, Empty, Facts, Icon, Loading, Menu, Page, Section, Segments, Tile, factsOf, statusLabel, thousands } from '../ui/parts';
 import { Invitation } from '../ui/plan';
 import { View } from '../ui/view';
 
 /** The training plan: week by week with every exercise, or all of it at a glance. */
 @Component({
   selector: 'p-plan',
-  imports: [Dot, Facts, Icon, Invitation, Loading, Menu, Page, RouterLink, Section, Segments, Thumb, Tile],
+  imports: [Dot, Empty, Facts, Icon, Invitation, Loading, Menu, Page, RouterLink, Section, Segments, Thumb, Tile],
   templateUrl: './plan.html',
   styles: `
     a.now { box-shadow: inset 0 0 0 2px var(--blue); }

@@ -19,6 +19,14 @@ export const kept = {
       // Then it only lasts as long as the page.
     }
   },
+  /** What is kept under names that begin like this. */
+  names(start: string) {
+    try {
+      return Object.keys(localStorage).filter((name) => name.startsWith(start));
+    } catch {
+      return [];
+    }
+  },
   remove(name: string) {
     try {
       localStorage.removeItem(name);

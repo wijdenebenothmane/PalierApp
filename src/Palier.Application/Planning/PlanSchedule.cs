@@ -44,8 +44,14 @@ public sealed class PlanSchedule(Plan plan, DateOnly today, Func<Guid, IReadOnly
         : _moves.TryGetValue(date, out var moved) ? plan.Days.FirstOrDefault(d => d.Id == moved)
         : UsualDay(date);
 
+    /// <summary>The fixed week as it now stands, or will once a change takes effect.</summary>
+    public IEnumerable<PlanDay> Weekdays => plan.Days.Where(d => !d.Own && d.Until is null);
+
     /// <summary>What the fixed week has on that weekday.</summary>
-    public PlanDay? UsualDay(DateOnly date) => plan.Days.FirstOrDefault(d => d.Weekday == date.DayOfWeek);
+    public PlanDay? UsualDay(DateOnly date) => plan.Days.FirstOrDefault(d => d.Weekday == date.DayOfWeek && d.IsActive(date));
+
+    /// <summary>The day of the fixed week that this session is, or takes the place of.</summary>
+    public PlanDay? Origin(PlanDay? day) => day is { Own: true } ? plan.Days.FirstOrDefault(d => d.Id == day.InsteadOfId) : day;
 
     /// <summary>Puts a session, or rest, on one date only.</summary>
     public void Place(DateOnly date, PlanDay? day)
@@ -55,6 +61,16 @@ public sealed class PlanSchedule(Plan plan, DateOnly today, Func<Guid, IReadOnly
         if (day == UsualDay(date)) return;
         plan.Moves.Add(new() { PlanId = plan.Id, Plan = plan, Date = date, PlanDayId = day?.Id, PlanDay = day });
         _moves[date] = day?.Id;
+    }
+
+    /// <summary>Drops the sessions made for one date that no date has any more.</summary>
+    public void Tidy()
+    {
+        foreach (var gone in plan.Days.Where(d => d.Own && plan.Moves.All(m => m.PlanDayId != d.Id)).ToList())
+        {
+            plan.Skips.RemoveAll(s => gone.Exercises.Any(e => e.Id == s.ItemId) || gone.Cardio.Any(c => c.Id == s.ItemId));
+            plan.Days.Remove(gone);
+        }
     }
 
     public bool IsSkipped(Guid itemId, DateOnly date) => plan.Skips.Any(s => s.ItemId == itemId && s.Date == date);
@@ -81,12 +97,13 @@ public sealed class PlanSchedule(Plan plan, DateOnly today, Func<Guid, IReadOnly
 
     /// <summary>The exercise in the plan on that day, whichever weekday it falls on.</summary>
     public PlanExercise? Find(Guid exerciseId, DateOnly date) =>
-        plan.Days.SelectMany(d => d.Exercises).FirstOrDefault(e => e.ExerciseId == exerciseId && e.IsActive(date));
+        plan.Days.Where(d => d.IsActive(date)).SelectMany(d => d.Exercises).FirstOrDefault(e => e.ExerciseId == exerciseId && e.IsActive(date));
 
     public PlanTarget Target(PlanExercise e, DateOnly date) => date < Start(e).On ? new(e.WeightsKg, e.Reps) : TargetIn(e, Period(date));
 
     public PlanTarget TargetIn(PlanExercise e, int period)
     {
+        if (e.PlanDay is { Own: true }) return new(e.WeightsKg, e.Reps);
         var start = Start(e);
         return period < Period(start.On) ? new(e.WeightsKg, e.Reps) : At(e, start.WeightsKg, Level(e, Math.Clamp(period, 0, Math.Max(0, Periods - 1))));
     }

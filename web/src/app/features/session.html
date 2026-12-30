@@ -1,6 +1,6 @@
 @if (day(); as d) {
   <p-page [back]="true" [title]="d.name" [subtitle]="subtitle()">
-    @if (d.focus) {
+    @if (d.focus && mine()) {
       <button actions class="icon-btn" (click)="router.navigate(['/plan/day', d.planDay])" [attr.aria-label]="t('Change the exercises', 'Modifier les exercices')" [title]="t('Change the exercises', 'Modifier les exercices')"><p-icon name="edit" /></button>
     }
     <p-facts class="ink2" [facts]="factsOf(d)" />
@@ -22,7 +22,7 @@
                   @if (e.leftOut; as why) {<span class="tiny ink3" style="display: block">{{ why }}</span>}
                   @if (e.raised) {<span class="tiny heavier" style="display: block">{{ t('New step: heavier than last period', 'Nouveau palier : plus dur que la période précédente') }}</span>}
                 </a>
-                @if (d.canTick && e.planned) {
+                @if (can() && e.planned) {
                   <button class="icon-btn" [class]="e.done ? 'green' : 'ink3'" (click)="all([e], !e.done)" [attr.aria-label]="e.done ? t(`Untick ${e.name}`, `Décocher ${e.name}`) : t(`Tick every set of ${e.name}`, `Valider toutes les séries : ${e.name}`)"><p-icon [name]="e.done ? 'check_circle' : 'done_all'" /></button>
                 }
               </div>
@@ -31,8 +31,8 @@
                 @for (s of e.sets; track $index) {
                   <div class="set">
                     <span class="nth small-strong ink3">{{ $index + 1 }}</span>
-                    <button class="what tap" [disabled]="!d.canTick" (click)="edit(e, $index)">@if (s.weightKg > 0) {<b class="load">{{ kg(s.weightKg) }}</b><span class="ink2"> kg&nbsp;&nbsp;×&nbsp;&nbsp;</span>}<b class="load">{{ s.reps }}</b><span class="ink2"> reps</span></button>
-                    <button class="tick" role="checkbox" [disabled]="!d.canTick" [attr.aria-checked]="s.done" [attr.aria-label]="t(`${e.name}, set ${$index + 1}`, `${e.name}, série ${$index + 1}`)" (click)="put(e, $index, { weightKg: s.weightKg, reps: s.reps, done: !s.done })"><i>@if (s.done) {<p-icon name="check" />}</i></button>
+                    <button class="what tap" [disabled]="!can()" (click)="edit(e, $index)">@if (s.weightKg > 0) {<b class="load">{{ kg(s.weightKg) }}</b><span class="ink2"> kg&nbsp;&nbsp;×&nbsp;&nbsp;</span>}<b class="load">{{ s.reps }}</b><span class="ink2"> reps</span></button>
+                    <button class="tick" role="checkbox" [disabled]="!can()" [attr.aria-checked]="s.done" [attr.aria-label]="t(`${e.name}, set ${$index + 1}`, `${e.name}, série ${$index + 1}`)" (click)="put(e, $index, { weightKg: s.weightKg, reps: s.reps, done: !s.done })"><i>@if (s.done) {<p-icon name="check" />}</i></button>
                   </div>
                 }
               </div>
@@ -41,13 +41,13 @@
           <p-swipe class="panel mb12" [right]="did(c)" [left]="undo(c)" [leaves]="!c.planCardioId" (swipedRight)="cardioSwiped(c)" (swipedLeft)="log.tick(d, c, false)">
             <div class="row g12" style="padding: 14px 8px 14px 14px">
               <a [routerLink]="['/cardio', c.machine]" [attr.aria-label]="machineName(c.machine)"><p-machine [slug]="c.machine" [size]="60" /></a>
-              <button class="grow" [disabled]="!d.canTick" (click)="log.adjust(d, c)">
+              <button class="grow" [disabled]="!can()" (click)="log.adjust(d, c)">
                 <span class="strong" style="display: block">{{ machineName(c.machine) }}</span><span class="small ink2" style="display: block">{{ describeEffort(c.machine, c.effort) }}</span>
                 <span class="tiny ink3" style="display: block">{{ c.kcal }} kcal{{ c.planCardioId ? '' : t(', not in the plan', ', hors planning') }}{{ isLeftOut(c) ? t(', skipped', ', non fait') : '' }}{{ c.note ? ' · ' + c.note : '' }}</span>
               </button>
               @if (c.planCardioId) {
-                <button class="tick" role="checkbox" [disabled]="!d.canTick" [attr.aria-checked]="!!c.entryId" [attr.aria-label]="machineName(c.machine)" (click)="log.tick(d, c)"><i>@if (c.entryId) {<p-icon name="check" />}</i></button>
-              } @else {
+                <button class="tick" role="checkbox" [disabled]="!can()" [attr.aria-checked]="!!c.entryId" [attr.aria-label]="machineName(c.machine)" (click)="log.tick(d, c)"><i>@if (c.entryId) {<p-icon name="check" />}</i></button>
+              } @else if (can()) {
                 <button class="icon-btn" (click)="log.tick(d, c, false)" [attr.aria-label]="t('Delete ', 'Supprimer ') + machineName(c.machine)"><p-icon name="delete_outline" [size]="20" /></button>
               }
             </div>
@@ -55,8 +55,8 @@
         }
       }
     </div>
-    @if (d.canTick) {<button class="btn outline mb12" style="width: 100%" (click)="log.add(d.date)"><p-icon name="directions_run" [size]="18" />{{ t('Add cardio', 'Ajouter du cardio') }}</button>}
-    @if (d.canTick && (open().length || openCardio().length)) {<button class="btn outline" style="width: 100%" (click)="whole()"><p-icon name="done_all" [size]="18" />{{ t('Tick the whole session', 'Valider toute la séance') }}</button>}
+    @if (can()) {<button class="btn outline mb12" style="width: 100%" (click)="log.add(d.date)"><p-icon name="directions_run" [size]="18" />{{ t('Add cardio', 'Ajouter du cardio') }}</button>}
+    @if (can() && (open().length || openCardio().length)) {<button class="btn outline" style="width: 100%" (click)="whole()"><p-icon name="done_all" [size]="18" />{{ t('Tick the whole session', 'Valider toute la séance') }}</button>}
     <p class="small ink3 mt14">
       @if (plan(); as p) {{{ t(`Rest ${p.restSeconds} s between sets, ${p.repPauseSeconds} s between reps.`, `Repos : ${p.restSeconds} s entre les séries, ${p.repPauseSeconds} s entre les répétitions.`) }}}
       {{ t('Calories are an estimate, from your weight and the time under effort.', `Les calories sont une estimation, d'après votre poids et la durée de l'effort.`) }}

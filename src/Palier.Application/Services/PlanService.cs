@@ -9,7 +9,7 @@ using static Palier.Application.Localization.Lang;
 namespace Palier.Application.Services;
 
 /// <summary>The training plan: made from the onboarding, read by day, changed by weekday, and ticked off into ordinary workouts.</summary>
-public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workouts, IUnitOfWork unitOfWork, TrainingContextLoader loader)
+public sealed partial class PlanService(IPlanRepository plans, IWorkoutRepository workouts, IUnitOfWork unitOfWork, TrainingContextLoader loader)
 {
     private const int MaxRangeDays = 62;
 
@@ -21,7 +21,7 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
         var plan = Build(context, request);
         // Nothing of this plan has been done yet, whatever the history says.
         var schedule = new PlanSchedule(plan, plan.StartsOn, _ => []);
-        return new([.. Ordered(plan).Select(d => ToDto(schedule, d, plan.StartsOn))], schedule.Sessions().Count(), plan.StartsOn, schedule.EndsOn);
+        return new([.. Ordered(schedule).Select(d => ToDto(schedule, d, plan.StartsOn))], schedule.Sessions().Count(), plan.StartsOn, schedule.EndsOn);
     }
 
     /// <summary>Takes the place of the plan before. Workouts already done stay in the journal.</summary>
@@ -32,8 +32,8 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
         if (context.Schedule is { } old)
         {
             // The questions are about lifting: the cardio of a weekday stays on it.
-            foreach (var day in plan.Days)
-                if (old.Plan.Days.FirstOrDefault(d => d.Weekday == day.Weekday) is { } before)
+            foreach (var day in plan.Days.Where(d => request.Days.All(r => r.Weekday != d.Weekday || r.Cardio is null)))
+                if (old.Weekdays.FirstOrDefault(d => d.Weekday == day.Weekday) is { } before)
                     foreach (var c in PlanSchedule.Cardio(before, context.Today)) Add(day, c.Machine, c.Effort, plan.StartsOn, c.Position);
             plans.Remove(old.Plan);
         }
@@ -62,30 +62,39 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
             Sets = r.Sets, Reps = r.Reps, RestSeconds = r.RestSeconds, RepPauseSeconds = r.RepPauseSeconds, Ramp = r.Ramp,
             Level = r.Level, BodyWeightKg = r.BodyWeightKg
         };
-        var chosen = (r.ExerciseIds ?? []).Distinct().Select(context.Require).ToList();
+        var chosen = r.ExerciseIds is { } ids ? ids.Distinct().Select(context.Require).ToList() : Usual(context);
         var shared = PlanBuilder.Share([.. r.Days.Select(d => d.Muscles.ToArray())], chosen, r.Sets);
         foreach (var (input, exercises) in r.Days.Zip(shared))
         {
             var day = new PlanDay { PlanId = plan.Id, Plan = plan, Weekday = input.Weekday, Focus = input.Focus, Muscles = [.. input.Muscles.Distinct()] };
             plan.Days.Add(day);
-            if (input.Exercises is { Count: > 0 } given)
-                foreach (var e in given) Add(day, context.Require(e.ExerciseId), e, startsOn);
-            else
-                foreach (var e in exercises) Add(day, e, Propose(context, plan, e), startsOn);
-            if (day.Exercises.Count == 0)
+            Fill(context, plan, day, input, exercises, startsOn);
+            if (day.Exercises.Count + day.Cardio.Count == 0)
                 throw new ValidationException("exerciseIds", T("One of your days has no exercise. Choose at least one for its muscles.",
                     "Un de vos jours n'a aucun exercice. Choisissez-en au moins un pour ses muscles."));
         }
         return plan;
     }
 
+    private static void Fill(TrainingContext context, Plan plan, PlanDay day, PlanDayInput input, IEnumerable<Exercise> otherwise, DateOnly from)
+    {
+        IEnumerable<PlanExerciseInput> exercises = input.Exercises is { Count: > 0 } given ? given
+            : (input.ExerciseIds?.Distinct().Select(context.Require) ?? otherwise).Select(e => Propose(context, plan, e));
+        Put(context, day, Sequence([.. exercises], input.Cardio ?? []), from);
+    }
+
+    /// <summary>What to choose from when nobody said: the plan so far, then what was trained most.</summary>
+    private static List<Exercise> Usual(TrainingContext context) =>
+        [.. (context.Schedule?.Weekdays.SelectMany(d => PlanSchedule.Exercises(d, Max(context.Today, d.From ?? context.Today))).Select(e => e.ExerciseId) ?? [])
+            .Concat(context.TrainedExerciseIds.OrderByDescending(id => context.Sessions(id).Count)).Distinct().Select(context.Find).OfType<Exercise>()];
+
     /// <summary>Starts from what the user lifts now, or else from a careful guess.</summary>
-    private static PlanExerciseInput Propose(TrainingContext context, Plan plan, Exercise e)
+    private static PlanExerciseInput Propose(TrainingContext context, Plan plan, Exercise e, DateOnly? on = null)
     {
         var step = StartingWeights.Step(e, context.Rules(e), context.Settings(e.Id)?.StepKg is not null);
         if (context.Schedule is { } old && old.Find(e.Id, context.Today) is { } current)
         {
-            var now = old.Target(current, context.Today);
+            var now = old.Target(current, on ?? context.Today);
             var same = old.Plan.Sets == plan.Sets && old.Plan.Ramp == plan.Ramp;
             var working = current.StepKg < 0 ? now.WeightsKg.Min() : now.WeightsKg.Max();
             return new(e.Id, same ? now.WeightsKg : StartingWeights.Sets(e, working, current.StepKg, plan.Sets, plan.Ramp), plan.Reps, current.StepKg);
@@ -225,7 +234,8 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
         if (rest) wanted = null;
         else if (planDay is not null || focus is not null)
         {
-            var fits = schedule.Plan.Days.Where(d => (planDay is null || d.Weekday == planDay) && (focus is null || d.Focus == focus)).ToList();
+            // One made for a single date can only move: it is not there to be done twice.
+            var fits = schedule.Weekdays.Concat(schedule.Plan.Days.Where(d => d.Own && (d == before || Places(d).Any()))).Where(d => (planDay is null || d.Weekday == planDay) && (focus is null || d.Focus == focus)).ToList();
             if (fits.Count == 0)
                 throw new NotFoundException(T("Your plan has no such session.", "Votre planning n'a pas cette séance."));
             wanted = fits.Contains(before!) ? before : fits.OrderBy(d => Rank(d)).First();
@@ -243,17 +253,18 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
         // What is over cannot be caught up on its old day: that one turns into rest.
         var takesIt = place is { } p && p >= context.Today;
         if (place is { } other) schedule.Place(other, takesIt ? before : null);
+        schedule.Tidy();
         await unitOfWork.SaveChangesAsync(ct);
 
         var said = wanted is null
             ? T($"{On(date)} is a rest day now.", $"{On(date)} devient un jour de repos.")
             : T($"{On(date)} is {Name(wanted)} now.", $"{On(date)} devient {Name(wanted)}.");
         if (before is not null && takesIt) said += T($" {Name(before)} moves to {On(place!.Value)}.", $" {Name(before)} passe à {On(place!.Value).ToLowerInvariant()}.");
-        var leftOver = before is not null && !takesIt && !IsDoneThisWeek(before) ? before : null;
+        var leftOver = takesIt ? null : LeftOver(schedule, date, before);
         if (leftOver is not null) said += T($" {Name(leftOver)} has no place this week any more.", $" {Name(leftOver)} n'a plus de place cette semaine.");
         return Result(true, said, leftOver);
 
-        IEnumerable<DateOnly> Week() => Enumerable.Range(0, 7).Select(PlanSchedule.Monday(date).AddDays);
+        IEnumerable<DateOnly> Week() => WeekOf(date);
 
         // Where the session stands this week without having been started: the next one first, else the last one missed.
         IEnumerable<DateOnly> Places(PlanDay day) => Week().Where(d => d != date && schedule.DayOn(d) == day && !IsStarted(context, day, d))
@@ -261,10 +272,8 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
 
         int Rank(PlanDay day) => Places(day).Select(d => d < context.Today ? 100 : d.DayNumber - date.DayNumber + 7).DefaultIfEmpty(200).First();
 
-        bool IsDoneThisWeek(PlanDay day) => Week().Any(d => d != date && schedule.DayOn(d) == day);
-
         PlanMoveDto Result(bool changed, string message, PlanDay? left) => new(changed, message, date, left?.Focus, left?.Weekday,
-            left is null ? [] : [.. Week().Where(d => d >= context.Today && d >= schedule.Plan.StartsOn && d <= schedule.EndsOn && schedule.DayOn(d) is null && !context.HasTrained(d))],
+            left is null ? [] : FreeDays(context, schedule, date),
             [.. Week().Where(d => schedule.DayOn(d) is not null).Select(d => Session(context, schedule, d, schedule.DayOn(d)!))]);
     }
 
@@ -340,14 +349,26 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
             PlanSchedule.Exercises(day, date).Any(x => x.ExerciseId == e.Id) ? 1 : day.Muscles.Contains(e.Muscle) ? 0.7 : 0);
 
         var planned = schedule.DayOn(date);
-        var best = schedule.Plan.Days.Where(d => d != planned).OrderByDescending(Fit)
+        var best = schedule.Weekdays.Where(d => d != planned).OrderByDescending(Fit)
             // Two alike: the one still to come this week.
             .ThenBy(d => ((int)d.Weekday - (int)date.DayOfWeek + 7) % 7).FirstOrDefault();
         return best is not null && Fit(best) >= 0.5 && Fit(best) > Fit(planned) + 0.2 ? best : null;
     }
 
     private static bool IsStarted(TrainingContext context, PlanDay day, DateOnly date) =>
-        PlanSchedule.Exercises(day, date).Any(e => context.SetsDone(e.ExerciseId, date) > 0);
+        PlanSchedule.Exercises(day, date).Any(e => context.SetsDone(e.ExerciseId, date) > 0)
+        || PlanSchedule.Cardio(day, date).Any(c => context.Cardio.Any(x => x.Date == date && x.Machine == c.Machine));
+
+    private static IEnumerable<DateOnly> WeekOf(DateOnly date) => Enumerable.Range(0, 7).Select(PlanSchedule.Monday(date).AddDays);
+
+    private static List<DateOnly> FreeDays(TrainingContext context, PlanSchedule schedule, DateOnly date) =>
+        [.. WeekOf(date).Where(d => d >= context.Today && d >= schedule.Plan.StartsOn && d <= schedule.EndsOn && schedule.DayOn(d) is null && !context.HasTrained(d))];
+
+    /// <summary>The session of the fixed week that was on that date and now has no day that week, neither as it is nor changed.</summary>
+    private static PlanDay? LeftOver(PlanSchedule schedule, DateOnly date, PlanDay? before) =>
+        schedule.Origin(before) is { } origin && !WeekOf(date).Any(d => schedule.DayOn(d) is { } day && schedule.Origin(day) == origin
+            // Changed so far that it is another session: not legs any more, but cardio.
+            && day.Focus == origin.Focus && (day == origin || day.Focus != PlanFocus.Custom || day.Muscles.Any(origin.Muscles.Contains))) ? origin : null;
 
     private static string On(DateOnly date)
     {
@@ -381,8 +402,7 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
     {
         var context = await loader.LoadAsync(userId, ct);
         var schedule = Require(context);
-        var day = schedule.Plan.Days.FirstOrDefault(d => d.Weekday == weekday)
-                  ?? throw new NotFoundException(T("There is no session on that day.", "Il n'y a pas de séance ce jour-là."));
+        var day = RequireDay(schedule, weekday);
         var shownOn = NextOn(context, schedule, day)
                       ?? throw new ConflictException(T("This plan is over. Make a new one.", "Ce planning est terminé. Créez-en un nouveau."));
         // The weights on screen are those of the next session, which may be in the next period.
@@ -422,8 +442,8 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
                 if (before.FirstOrDefault(b => b.ExerciseId == input.ExerciseId) is { } old) Close(day, old, from);
                 Add(day, exercise, input, from, position);
             }
-            foreach (var other in schedule.Plan.Days.Where(d => d != day))
-                foreach (var twin in PlanSchedule.Exercises(other, from).Where(e => e.ExerciseId == input.ExerciseId && !IsSame(schedule, e, shownOn, input)))
+            foreach (var other in schedule.Weekdays.Where(d => d != day))
+                foreach (var twin in PlanSchedule.Exercises(other, Max(from, other.From ?? from)).Where(e => e.ExerciseId == input.ExerciseId && !IsSame(schedule, e, shownOn, input)))
                 {
                     Close(other, twin, from);
                     Add(other, exercise, input, from, twin.Position);
@@ -433,27 +453,17 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
         return ToDto(await loader.LoadAsync(userId, ct));
     }
 
-    /// <summary>Adds, changes and takes out some exercises of a weekday, and leaves the others as they are.</summary>
-    public async Task<PlanDto> ChangeDayAsync(
-        Guid userId, DayOfWeek weekday, IReadOnlyList<Guid> remove, IReadOnlyList<PlanChange> put, Func<SavePlanDayRequest, Task> validate, CancellationToken ct)
+    /// <summary>Adds, changes, takes out and orders some of a weekday, and leaves the rest as it is.</summary>
+    public async Task<PlanDto> ChangeDayAsync(Guid userId, DayOfWeek weekday, PlanEdit edit, Func<SavePlanDayRequest, Task> validate, CancellationToken ct)
     {
         var context = await loader.LoadAsync(userId, ct);
         var schedule = Require(context);
-        var now = ToDto(context).Days.FirstOrDefault(d => d.Weekday == weekday)
-            ?? throw new NotFoundException(T("There is no session on that day.", "Il n'y a pas de séance ce jour-là."));
-        var list = now.Exercises.Select(e => new PlanExerciseInput(e.ExerciseId, e.WeightsKg, e.Reps, e.StepKg)).ToList();
-        foreach (var id in remove)
-            if (list.RemoveAll(e => e.ExerciseId == id) == 0)
-                throw new NotFoundException(T($"{context.Require(id).Name(Current)} is not in that session.", $"{context.Require(id).Name(Current)} n'est pas dans cette séance."));
-        foreach (var change in put)
-        {
-            var at = list.FindIndex(e => e.ExerciseId == change.ExerciseId);
-            var input = at >= 0 ? list[at] : Propose(context, schedule.Plan, context.Require(change.ExerciseId));
-            input = input with { WeightsKg = change.WeightsKg is { Count: > 0 } w ? w : input.WeightsKg, Reps = change.Reps ?? input.Reps };
-            if (at >= 0) list[at] = input;
-            else list.Add(input);
-        }
-        var request = new SavePlanDayRequest(list, [.. now.Cardio.Select(c => new PlanCardioInput(c.Machine, c.Effort, c.At))]);
+        RequireDay(schedule, weekday);
+        var now = ToDto(context).Days.First(d => d.Weekday == weekday);
+        var items = Sequence([.. now.Exercises.Select(e => new PlanExerciseInput(e.ExerciseId, e.WeightsKg, e.Reps, e.StepKg))],
+            [.. now.Cardio.Select(c => new PlanCardioInput(c.Machine, c.Effort, c.At))]);
+        Apply(context, items, edit, id => Propose(context, schedule.Plan, context.Require(id)));
+        var request = new SavePlanDayRequest(ExercisesOf(items), CardioOf(items));
         await validate(request);
         return await SaveDayAsync(userId, weekday, request, ct);
     }
@@ -477,7 +487,7 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
 
     private static DateOnly Max(DateOnly a, DateOnly b) => a > b ? a : b;
 
-    private static IEnumerable<PlanDay> Ordered(Plan plan) => plan.Days.OrderBy(d => ((int)d.Weekday + 6) % 7);
+    private static IEnumerable<PlanDay> Ordered(PlanSchedule schedule) => schedule.Weekdays.OrderBy(d => ((int)d.Weekday + 6) % 7);
 
     /// <summary>The next session of a weekday that is not already done; null when there is none left.</summary>
     private static DateOnly? NextOn(TrainingContext context, PlanSchedule schedule, PlanDay day)
@@ -537,7 +547,7 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
         any && all ? SessionStatus.Done : date == today ? SessionStatus.Today : date > today ? SessionStatus.Upcoming : any ? SessionStatus.Partial : SessionStatus.Missed;
 
     private static PlanSessionDto Session(TrainingContext context, PlanSchedule schedule, DateOnly date, PlanDay day) =>
-        new(date, day.Focus, Status(context, schedule, date), day.Weekday);
+        new(date, day.Focus, Status(context, schedule, date), day.Weekday, day.Own);
 
     private static PlanDto ToDto(TrainingContext context)
     {
@@ -551,7 +561,7 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
             sessions.Count(s => s.Status == SessionStatus.Done), sessions.Count(s => s.Status == SessionStatus.Missed),
             (int)Math.Round(Burned(context, schedule)),
             nextStep < schedule.Periods ? schedule.PeriodStart(nextStep) : null,
-            [.. Ordered(plan).Select(d => ToDto(schedule, d, NextOn(context, schedule, d) ?? schedule.EndsOn))], sessions);
+            [.. Ordered(schedule).Select(d => ToDto(schedule, d, NextOn(context, schedule, d) ?? schedule.EndsOn))], sessions);
     }
 
     private static PlanWeekdayDto ToDto(PlanSchedule schedule, PlanDay day, DateOnly on)
@@ -622,7 +632,7 @@ public sealed class PlanService(IPlanRepository plans, IWorkoutRepository workou
         foreach (var extra in more) cardio.Add(Cardio(null, extra, list.Count + cardio.Count));
 
         var status = asked.Count + askedCardio.Count == 0 ? SessionStatus.Done : Status(context.Today, date, any, all);
-        return new(date, day?.Focus, day?.Muscles ?? [], Math.Max(0, schedule.Week(date) + 1), status, list, day?.Weekday, cardio);
+        return new(date, day?.Focus, day?.Muscles ?? [], Math.Max(0, schedule.Week(date) + 1), status, list, day?.Weekday, cardio, day?.Own ?? false);
 
         PlannedCardioDto Cardio(PlanCardio? planned, CardioEntry? done, int at)
         {

@@ -3,11 +3,12 @@ import { Api, ApiError } from './api';
 import { Auth } from './auth';
 import { CardioEntry, PlanCardio, cardioJson, readCardio } from './cardio';
 import { isoDate, kept, mondayOf, parseDate, plusDays, t, today } from './i18n';
+import { Link, Viewing } from './links';
 import { Board, Equipment, Exercise, Json, Muscle, Stats, Workout, WorkoutExercise, readDetail, readExercise, readLogged, readStats, setJson } from './models';
 import { Plan, PlanDate, PlanDraft, PlanExercise, PlannedSet, setKcal, weekdayKey } from './plan';
 import { Reminders } from './reminders';
 
-const cacheKey = 'palier.cache', outboxKey = 'palier.outbox';
+const cacheKey = 'palier.cache', outboxKey = 'palier.outbox', linksKey = 'palier.links';
 
 /**
  * Training data for the screens: shown from the last copy at once, then refreshed.
@@ -43,11 +44,27 @@ export class Store {
   private readonly outbox = signal<readonly Json[]>([]);
   private owner: string | null = null;
 
+  /** The other accounts: linked, or waiting for an answer. */
+  readonly links = signal<readonly Link[]>([]);
+  readonly linked = computed(() => this.links().filter((l) => l.status === 'linked'));
+  /** Everybody whose training can be looked at, oneself (null) first. */
+  readonly people = computed<readonly (Link | null)[]>(() => [null, ...this.linked()]);
+  /** Whose training this is: null for one's own. */
+  readonly viewed = inject(Viewing).who;
+  /** Whether what is on screen can be changed: everybody changes only their own. */
+  readonly mine = computed(() => !this.viewed());
+  /** Goes up when the data becomes somebody else's: what was asked for before is no longer wanted. */
+  private turn = 0;
+
   /** Workouts kept until the connection is back. The ticks of one day are one workout. */
   readonly waiting = computed(() => {
-    const all = this.outbox();
+    const all = this.pending();
     return all.filter((e) => !e['tick']).length + new Set(all.map((e) => e['tick']).filter(Boolean)).size;
   });
+
+  /** What the server has not seen yet of the training on screen. */
+  private readonly pending = computed(() => (this.viewed() ? [] : this.outbox()));
+  private readonly cache = () => (this.viewed() ? `${cacheKey}.${this.viewed()!.userId}` : cacheKey);
 
   constructor() {
     effect(() => {
@@ -57,6 +74,12 @@ export class Store {
           if (this.owner !== null) void this.forget();
         } else if (this.owner === null) {
           this.owner = user?.email ?? 'offline';
+          try {
+            this.outbox.set(JSON.parse(kept.read(outboxKey) ?? '[]'));
+            this.links.set(JSON.parse(kept.read(linksKey) ?? '[]'));
+          } catch {
+            kept.remove(linksKey);
+          }
           this.restore();
           void this.refresh();
         }
@@ -66,8 +89,7 @@ export class Store {
 
   private restore() {
     try {
-      this.outbox.set(JSON.parse(kept.read(outboxKey) ?? '[]'));
-      const cached = kept.read(cacheKey);
+      const cached = kept.read(this.cache());
       if (cached) {
         const data = JSON.parse(cached);
         this.apply(data);
@@ -75,8 +97,63 @@ export class Store {
         this.applyPlan(data);
       }
     } catch {
-      kept.remove(cacheKey);
+      kept.remove(this.cache());
     }
+  }
+
+  /** Shows the training of a linked account, or one's own again. */
+  view(who: Link | null) {
+    if (who?.userId === this.viewed()?.userId) return;
+    this.clear();
+    this.viewed.set(who);
+    this.restore();
+    void this.refresh();
+  }
+
+  private clear() {
+    this.turn++;
+    this.loading.set(false);
+    this.again = false;
+    clearTimeout(this.soon);
+    for (const s of [this.board, this.stats, this.exercises, this.error, this.plan]) s.set(null);
+    this.cardio.set([]);
+    this.bodyWeight.set(70);
+    this.weightKnown.set(false);
+    this.dates.set(new Map());
+    this.datesLoaded.set(new Set());
+  }
+
+  // ── Linked accounts ──
+
+  private applyLinks(links: readonly Link[]) {
+    this.links.set(links);
+    kept.write(linksKey, JSON.stringify(links));
+    // Nothing stays here of somebody who is not linked any more.
+    for (const name of kept.names(`${cacheKey}.`)) if (!this.linked().some((l) => name.endsWith(l.userId))) kept.remove(name);
+    const who = this.viewed();
+    if (who && !this.linked().some((l) => l.userId === who.userId)) this.ended(who);
+  }
+  private ended(who: Link) {
+    this.view(null);
+    this.notice.set(t(`Your account is no longer linked to ${who.name}'s.`, `Votre compte n'est plus lié à celui de ${who.name}.`));
+  }
+  private async loadLinks() {
+    const { owner } = this, links = await this.api.get('/api/links');
+    if (owner && this.owner === owner) this.applyLinks(links);
+  }
+  /** Asks for a link, or accepts it when they had asked first. */
+  async link(email: string): Promise<Link> {
+    const link = await this.api.post('/api/links', { email });
+    await this.loadLinks();
+    return link;
+  }
+  async acceptLink(link: Link) {
+    await this.api.post(`/api/links/${link.id}/accept`);
+    await this.loadLinks();
+  }
+  async removeLink(link: Link) {
+    await this.api.delete(`/api/links/${link.id}`);
+    await this.loadLinks();
   }
 
   private apply(data: Json) {
@@ -91,7 +168,7 @@ export class Store {
     this.weightKnown.set(data['weightKnown']);
     this.cardio.set(data['entries'].map(readCardio));
     // What the server has not seen yet.
-    for (const e of this.outbox()) if (e['cardio']) this.place(e['cardio'], e['entry'] ? readCardio({ ...e['entry'], id: e['cardio'] }) : null, false);
+    for (const e of this.pending()) if (e['cardio']) this.place(e['cardio'], e['entry'] ? readCardio({ ...e['entry'], id: e['cardio'] }) : null, false);
   }
 
   /** Puts an entry on every screen, or takes it off. */
@@ -129,7 +206,7 @@ export class Store {
       dates.set(isoDate(day.date), day);
     }
     // Ticks the server has not seen yet.
-    for (const e of this.outbox()) {
+    for (const e of this.pending()) {
       const day = dates.get(e['tick']);
       if (day) dates.set(e['tick'], day.withSets(e['exerciseId'], e['sets']));
       if (e['cardio']) for (const [date, day] of dates) dates.set(date, this.placeOn(day, e['cardio'], e['entry'] ? readCardio({ ...e['entry'], id: e['cardio'] }) : null));
@@ -140,14 +217,11 @@ export class Store {
 
   private async forget() {
     this.owner = null;
-    for (const s of [this.board, this.stats, this.exercises, this.error, this.plan]) s.set(null);
-    this.cardio.set([]);
-    this.dates.set(new Map());
-    this.datesLoaded.set(new Set());
-    clearTimeout(this.soon);
+    this.clear();
+    this.viewed.set(null);
+    this.links.set([]);
     this.outbox.set([]);
-    kept.remove(cacheKey);
-    kept.remove(outboxKey);
+    for (const name of [...kept.names(cacheKey), linksKey, outboxKey]) kept.remove(name);
     this.dropPhotos();
     await this.reminders.clear();
   }
@@ -161,34 +235,40 @@ export class Store {
       return;
     }
     this.loading.set(true);
-    const { owner } = this;
+    const { turn } = this, who = this.viewed();
     try {
       await this.auth.retry();
       await this.flushOutbox();
+      if (turn !== this.turn) return;
       const { ticks } = this, monday = mondayOf(today()), from = isoDate(plusDays(monday, -7)), to = isoDate(plusDays(monday, 13));
-      const [board, stats, exercises, plan, list, cardio] = await Promise.all([
+      const [board, stats, exercises, plan, list, cardio, links] = await Promise.all([
         ...['/api/board', '/api/stats?weeks=12', '/api/exercises', '/api/plan', `/api/plan/dates?from=${from}&to=${to}`].map(this.api.get),
         // The site can be a few minutes ahead of the server.
-        this.api.get('/api/cardio').catch((e) => (e instanceof ApiError && e.status === 404 ? null : Promise.reject(e))),
+        ...['/api/cardio', '/api/links'].map((path) => this.api.get(path).catch((e) => (e instanceof ApiError && e.status === 404 ? null : Promise.reject(e)))),
       ]);
-      // Somebody signed out meanwhile: this is not theirs to see.
-      if (this.owner !== owner || !owner) return;
+      // Somebody signed out or went to another profile meanwhile: this is not what they look at.
+      if (turn !== this.turn || this.owner === null) return;
       const data = { board, stats, exercises, plan, cardio, dates: { from, to, list } };
       this.apply(data);
       // An answer from before a tick would undo it on screen.
       if (ticks === this.ticks) {
         this.applyCardio(cardio);
         this.applyPlan(data);
-      }      else this.again = true;
+      } else this.again = true;
       this.error.set(null);
-      kept.write(cacheKey, JSON.stringify(data));
+      kept.write(this.cache(), JSON.stringify(data));
+      if (links) this.applyLinks(links);
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;
-      if (this.owner === owner && owner) this.error.set(e.message);
+      if (turn !== this.turn || this.owner === null) return;
+      if (who && e.status === 403) {
+        await this.loadLinks().catch(() => {});
+        if (turn === this.turn) this.ended(who);
+      } else this.error.set(e.message);
     } finally {
-      this.loading.set(false);
+      if (turn === this.turn) this.loading.set(false);
     }
-    if (this.again) {
+    if (turn === this.turn && this.again) {
       this.again = false;
       await this.refresh();
     }
@@ -223,7 +303,8 @@ export class Store {
   }
 
   private async flush() {
-    while (this.outbox().length) {
+    // Only ever one's own, and so only from there.
+    while (this.mine() && this.outbox().length) {
       const first = this.outbox()[0], date = first['tick'];
       try {
         if (first['cardio']) await (first['entry'] ? this.api.put(`/api/cardio/${first['cardio']}`, first['entry']) : this.api.delete(`/api/cardio/${first['cardio']}`));
@@ -302,8 +383,8 @@ export class Store {
   }
 
   async loadDates(from: Date, to: Date) {
-    const { ticks } = this, list = await this.api.get(`/api/plan/dates?from=${isoDate(from)}&to=${isoDate(to)}`);
-    if (ticks !== this.ticks && this.datesKnown(from, to)) return;
+    const { ticks, turn } = this, list = await this.api.get(`/api/plan/dates?from=${isoDate(from)}&to=${isoDate(to)}`);
+    if (turn !== this.turn || (ticks !== this.ticks && this.datesKnown(from, to))) return;
     this.addDates(list, from, to);
   }
 

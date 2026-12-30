@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../core/i18n.dart';
 import '../core/store.dart';
+import '../ui/people.dart';
 import '../ui/theme.dart';
 import 'auth_page.dart';
 
@@ -46,7 +47,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     final child = TickerMode(enabled: ModalRoute.isCurrentOf(context) ?? true, child: widget.child);
     if (_wide(context)) return WithSidebar(location: widget.location, child: child);
 
-    final c = context.c;
+    final c = context.c, mine = context.select<TrainingStore, bool>((s) => s.mine);
     final tabs = _tabs();
     Widget item(int i) {
       final on = widget.location == tabs[i].$1;
@@ -63,7 +64,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                 const SizedBox(height: 3),
                 // Five names on a narrow phone: the longest one shrinks a little rather than touch the edge.
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
                   child: FittedBox(fit: BoxFit.scaleDown, child: Text(tabs[i].$3, style: Type.tiny.copyWith(color: on ? c.ink : c.ink3), maxLines: 1)),
                 ),
               ]),
@@ -74,19 +75,22 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     }
 
     return Scaffold(
-      body: child,
-      bottomNavigationBar: Material(
+      body: GuestFrame(location: widget.location, child: child),
+      bottomNavigationBar: SwipeWho(
+        location: widget.location,
+        child: Material(
         color: c.panel,
         child: SafeArea(
           top: false,
           child: Row(children: [
             item(0),
             item(1),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
+            if (mine)
+              Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
               child: IconButton.filled(
                 tooltip: t('Log a workout', 'Noter une séance'),
-                style: IconButton.styleFrom(backgroundColor: c.blue, foregroundColor: c.onBlue, minimumSize: const Size(56, 46), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+                style: IconButton.styleFrom(backgroundColor: c.blue, foregroundColor: c.onBlue, minimumSize: const Size(48, 46), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
                 onPressed: () => context.push('/log'),
                 icon: const Icon(Icons.add, size: 26),
               ),
@@ -94,8 +98,10 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             item(2),
             item(3),
             item(4),
+            SizedBox(width: 52, child: WhoButton(location: widget.location)),
           ]),
         ),
+      ),
       ),
     );
   }
@@ -137,7 +143,7 @@ class WithSidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!_wide(context)) return child;
+    if (!_wide(context)) return GuestFrame(location: location, child: child);
     return Scaffold(
       body: Row(children: [
         SizedBox(
@@ -152,14 +158,15 @@ class WithSidebar extends StatelessWidget {
               for (final (i, tab) in _tabs().indexed)
                 _SideItem(icon: _TabIcon(tab.$2, on: location == tab.$1, counts: i == 0), label: tab.$3, on: location == tab.$1, onTap: () => context.go(tab.$1)),
               const SizedBox(height: 16),
-              FilledButton.icon(onPressed: () => context.push('/log'), icon: const Icon(Icons.add), label: Text(t('Log a workout', 'Noter une séance'))),
+              if (context.select<TrainingStore, bool>((s) => s.mine)) FilledButton.icon(onPressed: () => context.push('/log'), icon: const Icon(Icons.add), label: Text(t('Log a workout', 'Noter une séance'))),
               const Spacer(),
-              _SideItem(icon: Icon(Icons.settings_outlined, color: context.c.ink3), label: t('Profile', 'Profil'), on: location == '/profile', onTap: () => context.go('/profile')),
+              _SideItem(icon: Icon(Icons.settings_outlined, color: context.c.ink3), label: t('Settings', 'Réglages'), on: location == '/profile', onTap: () => context.go('/profile')),
+              WhoButton(location: location, beside: true),
             ]),
           ),
         ),
         VerticalDivider(width: 1, color: context.c.line),
-        Expanded(child: child),
+        Expanded(child: GuestFrame(location: location, child: child)),
       ]),
     );
   }

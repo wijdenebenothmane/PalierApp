@@ -92,6 +92,16 @@ public interface ICardioRepository
     Task<List<CardioEntry>> ListAsync(Guid userId, CancellationToken ct);
 }
 
+public interface ILinkRepository
+{
+    void Add(ProfileLink link);
+    void Remove(ProfileLink link);
+    /// <summary>Tracked, asked by them or of them, with both people.</summary>
+    Task<List<ProfileLink>> ListAsync(Guid userId, CancellationToken ct);
+    /// <summary>Whether they agreed, whoever asked.</summary>
+    Task<bool> AreLinkedAsync(Guid one, Guid other, CancellationToken ct);
+}
+
 public interface IFigureRepository
 {
     void Add(Figure figure);
@@ -103,6 +113,7 @@ public interface IFigureRepository
 
 public interface ICurrentUser
 {
+    /// <summary>Whose training this is about: the caller, or the linked account they are looking at.</summary>
     Guid RequireId();
     string? Language { get; }
 }

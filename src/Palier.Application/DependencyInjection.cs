@@ -12,6 +12,7 @@ public static class DependencyInjection
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<AccountService>();
         services.AddScoped<FigureService>();
+        services.AddScoped<LinkService>();
         services.AddScoped<TrainingContextLoader>();
         services.AddScoped<ExerciseService>();
         services.AddScoped<WorkoutService>();

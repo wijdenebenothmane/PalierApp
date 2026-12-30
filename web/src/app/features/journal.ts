@@ -19,7 +19,7 @@ import { View } from '../ui/view';
   imports: [DaysHeatmap, Icon, Loading, MachinePicture, Page, Remark, RouterLink, Section, SwipeRow, Thumb],
   template: `
     <p-page title="Journal" [subtitle]="subtitle()" [refresh]="reload">
-      <a actions class="btn text" routerLink="/log" [queryParams]="{ on: iso(date()) }"><p-icon name="add" [size]="18" />{{ t('Add', 'Ajouter') }}</a>
+      @if (store.mine()) {<a actions class="btn text" routerLink="/log" [queryParams]="{ on: iso(date()) }"><p-icon name="add" [size]="18" />{{ t('Add', 'Ajouter') }}</a>}
       <div class="row mb8">
         <label class="btn text month"><p-icon name="calendar_month" [size]="20" /><span>{{ monthName(date()) }}</span>
           <input #day type="date" [value]="iso(date())" [max]="iso(now)" (change)="pick(day.value)" (click)="day.showPicker()" [attr.aria-label]="t('Choose a day', 'Choisir un jour')" /></label>
@@ -39,7 +39,7 @@ import { View } from '../ui/view';
         @if (some()) {
           <div trailing class="row">
             <a class="btn text" [routerLink]="['/workout', iso(date())]">{{ t('See all', 'Voir tout') }}</a>
-            <button class="icon-btn" (click)="removeDay()" [attr.aria-label]="t('Delete this day', 'Supprimer cette journée')" [title]="t('Delete this day', 'Supprimer cette journée')"><p-icon name="delete_outline" [size]="20" /></button>
+            @if (store.mine()) {<button class="icon-btn" (click)="removeDay()" [attr.aria-label]="t('Delete this day', 'Supprimer cette journée')" [title]="t('Delete this day', 'Supprimer cette journée')"><p-icon name="delete_outline" [size]="20" /></button>}
           </div>
         }
         <div class="panel">
@@ -52,27 +52,27 @@ import { View } from '../ui/view';
           } @else if (!some()) {
             <div class="none">
               <p class="body ink2">{{ sameDay(date(), now) ? t('Nothing noted yet today.', "Rien de noté pour l'instant aujourd'hui.") : t('Nothing noted on this day.', 'Rien de noté ce jour-là.') }}</p>
-              <a class="btn mt14" routerLink="/log" [queryParams]="{ on: iso(date()) }"><p-icon name="add" [size]="18" />{{ t('Log a workout', 'Noter une séance') }}</a>
+              @if (store.mine()) {<a class="btn mt14" routerLink="/log" [queryParams]="{ on: iso(date()) }"><p-icon name="add" [size]="18" />{{ t('Log a workout', 'Noter une séance') }}</a>}
             </div>
           } @else {
             <div class="rows">
               @for (e of workout()?.exercises; track e.exerciseId) {
-                <p-swipe [right]="swipes.edit()" [left]="swipes.remove()" [leaves]="false" (swipedRight)="edit(e)" (swipedLeft)="drop(e)"><div class="one">
+                <p-swipe [right]="store.mine() ? swipes.edit() : null" [left]="store.mine() ? swipes.remove() : null" [leaves]="false" (swipedRight)="edit(e)" (swipedLeft)="drop(e)"><div class="one">
                   <p-thumb [exerciseId]="e.exerciseId" [name]="e.name" [equipment]="e.equipment" [size]="56" />
                   <a class="grow" [routerLink]="['/exercise', e.exerciseId]">
                     <span class="strong">{{ e.name }}</span><span class="small-strong green">{{ store.kcalOf(e) }} kcal</span><span class="small ink2">{{ describeSets(e.sets) }}</span>
                     @if (unsure(e)) {<p-remark kind="assumed">{{ t('To confirm', 'À confirmer') }}</p-remark>}
                   </a>
-                  <button class="btn text" (click)="edit(e)" [attr.aria-label]="t('Edit ', 'Modifier ') + e.name">{{ t('Edit', 'Modifier') }}</button>
+                  @if (store.mine()) {<button class="btn text" (click)="edit(e)" [attr.aria-label]="t('Edit ', 'Modifier ') + e.name">{{ t('Edit', 'Modifier') }}</button>}
                 </div></p-swipe>
               }
               @for (e of cardio(); track e.id) {
-                <p-swipe [right]="swipes.edit()" [left]="swipes.delete()" (swipedRight)="log.edit(e)" (swipedLeft)="log.remove(e)"><div class="one">
+                <p-swipe [right]="store.mine() ? swipes.edit() : null" [left]="store.mine() ? swipes.delete() : null" (swipedRight)="log.edit(e)" (swipedLeft)="log.remove(e)"><div class="one">
                   <p-machine [slug]="e.machine" [size]="56" />
                   <a class="grow" [routerLink]="['/cardio', e.machine]">
                     <span class="strong">{{ machineName(e.machine) }}</span><span class="small-strong green">{{ kcal(e) }} kcal</span><span class="small ink2">{{ describeEffort(e.machine, e.effort) }}</span>
                   </a>
-                  <button class="btn text" (click)="log.edit(e)" [attr.aria-label]="t('Edit ', 'Modifier ') + machineName(e.machine)">{{ t('Edit', 'Modifier') }}</button>
+                  @if (store.mine()) {<button class="btn text" (click)="log.edit(e)" [attr.aria-label]="t('Edit ', 'Modifier ') + machineName(e.machine)">{{ t('Edit', 'Modifier') }}</button>}
                 </div></p-swipe>
               }
             </div>
@@ -80,7 +80,7 @@ import { View } from '../ui/view';
         </div>
       </p-section>
       @if (store.stats()?.days?.size) {
-        <p-section [title]="t('Your last months', 'Vos derniers mois')"><div class="panel pad"><p-heatmap [days]="store.stats()!.days" [today]="store.stats()!.today" /></div></p-section>
+        <p-section [title]="t('Last months', 'Les derniers mois')"><div class="panel pad"><p-heatmap [days]="store.stats()!.days" [today]="store.stats()!.today" /></div></p-section>
       }
     </p-page>
   `,

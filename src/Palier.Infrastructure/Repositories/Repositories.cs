@@ -123,6 +123,16 @@ public sealed class CardioRepository(AppDbContext db) : ICardioRepository
     public Task<List<CardioEntry>> ListAsync(Guid userId, CancellationToken ct) => db.CardioEntries.AsNoTracking().Where(e => e.UserId == userId).ToListAsync(ct);
 }
 
+public sealed class LinkRepository(AppDbContext db) : ILinkRepository
+{
+    public void Add(ProfileLink link) => db.ProfileLinks.Add(link);
+    public void Remove(ProfileLink link) => db.ProfileLinks.Remove(link);
+    public Task<List<ProfileLink>> ListAsync(Guid userId, CancellationToken ct) =>
+        db.ProfileLinks.Include(l => l.From).Include(l => l.To).Where(l => l.FromId == userId || l.ToId == userId).OrderBy(l => l.CreatedAt).ToListAsync(ct);
+    public Task<bool> AreLinkedAsync(Guid one, Guid other, CancellationToken ct) =>
+        db.ProfileLinks.AnyAsync(l => l.AcceptedAt != null && (l.FromId == one && l.ToId == other || l.FromId == other && l.ToId == one), ct);
+}
+
 public sealed class FigureRepository(AppDbContext db) : IFigureRepository
 {
     public void Add(Figure figure) => db.Figures.Add(figure);

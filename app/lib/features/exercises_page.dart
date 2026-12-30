@@ -73,7 +73,7 @@ class _ExercisesPageState extends State<ExercisesPage> {
           ]),
         ),
         if (all == null) LoadingOrError(error: store.error, onRetry: store.refresh),
-        if (mine.isNotEmpty) Section(title: t('Yours', 'Les vôtres'), child: Panel(children: [for (final e in mine) row(e)])),
+        if (mine.isNotEmpty) Section(title: store.mine ? t('Yours', 'Les vôtres') : t('Already done', 'Déjà faits'), child: Panel(children: [for (final e in mine) row(e)])),
         if (others.isNotEmpty) Section(title: mine.isEmpty ? t('Catalogue', 'Catalogue') : t('Not tried yet', 'Pas encore essayés'), child: Panel(children: [for (final e in others) row(e)])),
         if (machines.isNotEmpty)
           Section(
@@ -87,7 +87,7 @@ class _ExercisesPageState extends State<ExercisesPage> {
         if (all != null && found.isEmpty && machines.isEmpty)
           EmptyNote(
             title: t('No exercise matches', 'Aucun exercice trouvé'),
-            text: store.auth.user?.isAdmin ?? false
+            text: !store.mine ? '' : store.auth.user?.isAdmin ?? false
                 ? t('Ask Claude to add it for everybody, or log it under any name and only you will have it.', "Demandez à Claude de l'ajouter pour tout le monde, ou notez-le sous le nom de votre choix : vous seul l'aurez.")
                 : t('Log it under any name and it will be added, for you only.', 'Notez-le sous le nom de votre choix : il sera ajouté, pour vous seul.'),
           ),

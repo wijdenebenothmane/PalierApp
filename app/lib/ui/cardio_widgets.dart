@@ -246,6 +246,7 @@ void _save(BuildContext context, CardioEntry entry) {
 
 /// Asks for the machine, unless it is known, then for what was done on it.
 Future<void> addCardio(BuildContext context, {DateTime? date, String? slug}) async {
+  if (!context.read<TrainingStore>().mine) return;
   final machine = slug ?? await pickMachine(context);
   if (machine == null || !context.mounted) return;
   final done = await _open(context, _EffortSheet(slug: machine, start: _usual(context.read<TrainingStore>(), machine), date: date));
@@ -253,6 +254,7 @@ Future<void> addCardio(BuildContext context, {DateTime? date, String? slug}) asy
 }
 
 Future<void> editCardio(BuildContext context, CardioEntry entry) async {
+  if (!context.read<TrainingStore>().mine) return;
   final done = await _open(context, _EffortSheet(slug: entry.machine, start: entry.effort, date: entry.date, note: entry.note, entryId: entry.id));
   if (done == null || !context.mounted) return;
   // On another day it is no longer that of the plan.
@@ -261,13 +263,14 @@ Future<void> editCardio(BuildContext context, CardioEntry entry) async {
 
 void removeCardio(BuildContext context, CardioEntry entry) {
   final store = context.read<TrainingStore>();
+  if (!store.mine) return;
   store.deleteCardio(entry);
   toast(context, t('${entry.name} removed', '${entry.name} : retiré'), action: SnackBarAction(label: t('Undo', 'Annuler'), onPressed: () => store.saveCardio(entry)));
 }
 
 /// Done as asked, or not done after all.
 void tickCardio(BuildContext context, PlanDate day, PlannedCardio c, bool done) {
-  if (done == c.done) return;
+  if (done == c.done || !context.read<TrainingStore>().mine) return;
   final entry = c.entryOn(day.date);
   done ? _save(context, entry) : removeCardio(context, entry);
 }
@@ -289,15 +292,15 @@ class CardioRows extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.c, weight = context.watch<TrainingStore>().bodyWeightKg;
+    final c = context.c, store = context.watch<TrainingStore>(), weight = store.bodyWeightKg, mine = store.mine;
     return Panel(children: [
       for (final e in entries)
         SwipeRow(
           key: ValueKey(e.id),
-          right: SwipeAction.edit(context, () => editCardio(context, e)),
-          left: SwipeAction.delete(context, () => removeCardio(context, e)),
+          right: !mine ? null : SwipeAction.edit(context, () => editCardio(context, e)),
+          left: !mine ? null : SwipeAction.delete(context, () => removeCardio(context, e)),
           child: InkWell(
-            onTap: () => editCardio(context, e),
+            onTap: !mine ? null : () => editCardio(context, e),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
               child: Row(children: [
@@ -310,7 +313,7 @@ class CardioRows extends StatelessWidget {
                     Text(['${cardioKcal(e.machine, e.effort, weight)} kcal', ?e.note].join(' · '), style: Type.tiny.copyWith(color: c.ink3)),
                   ]),
                 ),
-                IconButton(tooltip: t('Delete ${e.name}', 'Supprimer ${e.name}'), onPressed: () => removeCardio(context, e), icon: Icon(Icons.delete_outline, size: 20, color: c.ink2)),
+                if (mine) IconButton(tooltip: t('Delete ${e.name}', 'Supprimer ${e.name}'), onPressed: () => removeCardio(context, e), icon: Icon(Icons.delete_outline, size: 20, color: c.ink2)),
               ]),
             ),
           ),
@@ -327,10 +330,10 @@ class CardioDay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final entries = context.watch<TrainingStore>().cardioOn(date);
+    final store = context.watch<TrainingStore>(), entries = store.cardioOn(date);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (entries.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: CardioRows(entries: entries)),
-      OutlinedButton.icon(onPressed: () => addCardio(context, date: date), icon: const Icon(Icons.directions_run), label: Text(t('Add cardio', 'Ajouter du cardio'))),
+      if (store.mine) OutlinedButton.icon(onPressed: () => addCardio(context, date: date), icon: const Icon(Icons.directions_run), label: Text(t('Add cardio', 'Ajouter du cardio'))),
     ]);
   }
 }

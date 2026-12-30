@@ -13,7 +13,7 @@ using Palier.Domain.Enums;
 namespace Palier.Tests;
 
 /// <summary>The plan: who gets which exercise, when weights climb, and what ticking a set does.</summary>
-public class PlanTests
+public partial class PlanTests
 {
     // A Monday.
     private static readonly DateOnly Start = new(2026, 3, 2);
@@ -453,9 +453,9 @@ public class PlanTests
     public async Task One_exercise_of_a_day_can_change_and_the_others_stay()
     {
         await Ppl();
-        var plan = await _plans.ChangeDayAsync(_db.Sam.Id, DayOfWeek.Wednesday, [PullUp], [new(Row, [50, 50, 50], null), new(Curl, null, 12)], _ => Task.CompletedTask, Ct);
+        var plan = await _plans.ChangeDayAsync(_db.Sam.Id, DayOfWeek.Wednesday, new(Remove: [new(PullUp)], Put: [new(Row, [50, 50, 50], null), new(Curl, null, 12)]), _ => Task.CompletedTask, Ct);
         Assert.Equal([("Dumbbell curl", 12, 8m), ("Barbell row", 10, 50m)], plan.Days[1].Exercises.Select(e => (e.Name, e.Reps, e.WeightsKg[0])));
-        await Assert.ThrowsAsync<NotFoundException>(() => _plans.ChangeDayAsync(_db.Sam.Id, DayOfWeek.Wednesday, [Squat], [], _ => Task.CompletedTask, Ct));
+        await Assert.ThrowsAsync<NotFoundException>(() => _plans.ChangeDayAsync(_db.Sam.Id, DayOfWeek.Wednesday, new(Remove: [new(Squat)]), _ => Task.CompletedTask, Ct));
     }
 
     // ── Cardio ─────────────────────────────────────────────────────────────

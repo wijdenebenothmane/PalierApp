@@ -16,7 +16,7 @@ import { View } from '../ui/view';
     <p-page [back]="true" [title]="name()" [subtitle]="t('Cardio', 'Cardio')">
       @if (days().length) {<p-menu actions [label]="t('Add to the plan', 'Ajouter au planning')" [items]="days()" />}
       <p-machine class="picture" [slug]="slug()" />
-      <button class="btn mt16" style="width: 100%" (click)="log.add(undefined, slug())"><p-icon name="add" [size]="18" />{{ t('Log a session', 'Noter une séance') }}</button>
+      @if (mine()) {<button class="btn mt16" style="width: 100%" (click)="log.add(undefined, slug())"><p-icon name="add" [size]="18" />{{ t('Log a session', 'Noter une séance') }}</button>}
       @if (entries().length) {
         <p-section [title]="t('Records', 'Records')">
           <div class="records">
@@ -25,7 +25,7 @@ import { View } from '../ui/view';
         </p-section>
         <p-section [title]="t('History', 'Historique')" [hint]="total()"><p-cardio-rows [entries]="entries()" [dated]="true" /></p-section>
       } @else {
-        <p class="body ink2 mt16">{{ t('Log it once and your records start here.', 'Notez une première séance : vos records commencent ici.') }}</p>
+        <p class="body ink2 mt16">{{ mine() ? t('Log it once and your records start here.', 'Notez une première séance : vos records commencent ici.') : t('Not done yet.', 'Pas encore fait.') }}</p>
       }
     </p-page>
   `,
@@ -39,6 +39,7 @@ export class MachinePage extends View {
   private readonly store = inject(Store);
   private readonly overlays = inject(Overlays);
   protected readonly log = inject(CardioLog);
+  protected readonly mine = this.store.mine;
   protected readonly name = computed(() => machineName(this.slug()));
   protected readonly entries = computed(() => this.store.cardio().filter((e) => e.machine === this.slug()));
   protected readonly records = computed(() => cardioRecords(this.slug(), this.entries(), this.store.bodyWeight()));
@@ -48,7 +49,7 @@ export class MachinePage extends View {
   });
 
   protected readonly days = computed(() =>
-    (this.store.plan()?.days ?? []).map((d) => ({ label: t(`Every ${weekdayName(d.weekday)}`, `Tous les ${weekdayName(d.weekday).toLowerCase()}s`), run: () => this.plan(d.weekday) })),
+    ((this.mine() && this.store.plan()?.days) || []).map((d) => ({ label: t(`Every ${weekdayName(d.weekday)}`, `Tous les ${weekdayName(d.weekday).toLowerCase()}s`), run: () => this.plan(d.weekday) })),
   );
   private async plan(weekday: number) {
     const asked = await this.log.ask(this.slug()), day = this.store.plan()?.on(weekday);

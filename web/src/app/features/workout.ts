@@ -43,7 +43,7 @@ export class WorkoutPage extends View implements OnInit {
 
   ngOnInit() {
     void this.load().then(() => {
-      if (!this.change() || !this.workout()) return;
+      if (!this.change() || !this.workout() || !this.store.mine()) return;
       this.edit();
       const at = this.workout()!.exercises.findIndex((e) => e.exerciseId === this.change());
       if (at > 0) afterNextRender(() => this.host.querySelectorAll('.sortable > *')[at]?.scrollIntoView({ block: 'center' }), { injector: this.injector });

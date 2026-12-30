@@ -1,9 +1,9 @@
 @if (workout(); as w) {
   <p-page [back]="true" [title]="w.name" [subtitle]="fullDay(w.date)">
-    <div actions class="row">
+    @if (store.mine()) {<div actions class="row">
       @if (!editing()) {<button class="icon-btn" (click)="edit()" [attr.aria-label]="t('Edit', 'Modifier')" [title]="t('Edit', 'Modifier')"><p-icon name="edit" /></button>}
       <button class="icon-btn" [disabled]="saving()" (click)="remove()" [attr.aria-label]="t('Delete', 'Supprimer')" [title]="t('Delete', 'Supprimer')"><p-icon name="delete_outline" /></button>
-    </div>
+    </div>}
     @if (editing(); as list) {
       <label class="field on-page mb16"><input #title maxlength="80" [value]="name()" [placeholder]="w.name" (input)="name.set(title.value)" /><span>{{ t('Title', 'Titre') }}</span></label>
       <label class="field mb16"><textarea #notesField maxlength="1000" rows="1" style="field-sizing: content; max-height: 7em" placeholder=" " [value]="notes()" (input)="notes.set(notesField.value)"></textarea><span>Notes</span></label>
@@ -21,7 +21,7 @@
       @if (w.notes) {<p class="body mt8" style="white-space: pre-line">{{ w.notes }}</p>}
       <div class="panel rows mt16">
         @for (e of w.exercises; track $index) {
-          <p-swipe [right]="swipes.edit()" [left]="swipes.remove()" [leaves]="false" (swipedRight)="edit()" (swipedLeft)="drop(e)"><div class="row top g14 pad lead">
+          <p-swipe [right]="store.mine() ? swipes.edit() : null" [left]="store.mine() ? swipes.remove() : null" [leaves]="false" (swipedRight)="edit()" (swipedLeft)="drop(e)"><div class="row top g14 pad lead">
             <p-thumb class="own" [exerciseId]="e.exerciseId" [name]="e.name" [equipment]="e.equipment" />
             <div class="grow">
               <a class="strong cover" [routerLink]="['/exercise', e.exerciseId]">{{ e.name }}</a>
@@ -42,5 +42,5 @@
     <div class="bottom"><div><button class="btn outline grow" (click)="done()">{{ t('Cancel', 'Annuler') }}</button><button class="btn grow" [disabled]="saving() || !list.length" (click)="save(list)">{{ t('Save', 'Enregistrer') }}</button></div></div>
   }
 } @else {
-  <p-page [back]="true" [title]="fullDay(at())">@if (none()) {@if (!cardio().length) {<p-empty [title]="t('No workout on this day', 'Aucune séance ce jour-là')" [text]="t('You can still add the cardio you did.', 'Vous pouvez quand même ajouter le cardio que vous avez fait.')" />}<p-cardio-day [date]="at()" />} @else {<p-loading [error]="error()" (retry)="load()" />}</p-page>
+  <p-page [back]="true" [title]="fullDay(at())">@if (none()) {@if (!cardio().length) {<p-empty [title]="t('No workout on this day', 'Aucune séance ce jour-là')" [text]="!store.mine() ? '' : t('You can still add the cardio you did.', 'Vous pouvez quand même ajouter le cardio que vous avez fait.')" />}<p-cardio-day [date]="at()" />} @else {<p-loading [error]="error()" (retry)="load()" />}</p-page>
 }
